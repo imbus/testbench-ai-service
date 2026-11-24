@@ -29,6 +29,12 @@ export const de = {
   jobStepsNoMatch: 'Keine Treffer in diesem Schritt.',
   jobStepsDropped_one: '{{count}} weitere Zeile ausgelassen',
   jobStepsDropped_other: '{{count}} weitere Zeilen ausgelassen',
+  reportViewMode: 'Darstellung des Berichts',
+  reportViewFormatted: 'Aufbereitet',
+  reportViewJson: 'JSON',
+  reportYes: 'Ja',
+  reportNo: 'Nein',
+  reportShowDetails: 'Details anzeigen',
   jobViewExpired:
     'Dieser Link ist abgelaufen oder wurde bereits verwendet. Öffne den Job erneut aus TestBench.',
   jobViewLoadFailed: 'Der Job konnte nicht geladen werden. Öffne ihn erneut aus TestBench.',
