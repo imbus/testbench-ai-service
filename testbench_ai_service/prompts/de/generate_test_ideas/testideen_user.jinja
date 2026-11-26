@@ -5,6 +5,14 @@
 </requirement>
 
 {% endfor %}
+{% if agent.other_requirements %}
+# Übrige Anforderungen des Testthemas
+Werden getrennt behandelt. Schreibe keine Testideen für sie.
+<other_requirements>
+{{ agent.other_requirements }}
+</other_requirements>
+
+{% endif %}
 # Zieltestthema
 Das Testthema, in das diese Ideen geschrieben werden, und was bereits darunter liegt. Wiederhole nicht, was die vorhandenen Testfallsätze abdecken.
 <existing_tests>

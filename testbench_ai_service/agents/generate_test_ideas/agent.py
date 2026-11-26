@@ -9,23 +9,34 @@ or the responsibility of someone else, no or too many requirements) with a trans
 warning, so the user sees why (409) instead of an accepted run that silently writes
 nothing. What it loaded
 is handed to ``run`` on the instance: ``load_agent`` builds one per request.
+
+``run`` asks the model in two steps of the prompt variant. ``grouping`` reads all
+requirements once and answers which of them belong together. ``ideas`` is then
+asked once per group, the groups in parallel, and what the groups return is
+merged into one result that is written to TestBench.
 """
 
 import asyncio
+from typing import ClassVar
 
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
 from testbench_ai_service.agents.base import Agent
 from testbench_ai_service.agents.generate_test_ideas.context import (
+    GroupingAgentData,
     RequirementAgentData,
     assemble_context,
+    assemble_grouping_context,
+    requirement_identifier,
 )
 from testbench_ai_service.agents.generate_test_ideas.model import (
     Requirement,
     RequirementAgentArgs,
+    RequirementGrouping,
     TestIdeaResult,
     ThemeContext,
     apply_guardrails,
+    normalize_grouping,
 )
 from testbench_ai_service.agents.generate_test_ideas.utils import (
     CREATE_TEST_CASE_SETS_MIN_VERSION,
@@ -45,7 +56,7 @@ from testbench_ai_service.agents.generate_test_ideas.utils import (
 from testbench_ai_service.jobs.handle import current_job
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
-from testbench_ai_service.models.agent import ExecutionContext, PrecheckResult
+from testbench_ai_service.models.agent import AgentData, ExecutionContext, PrecheckResult
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.testbench import (
     PermissionWithCode,
@@ -63,9 +74,18 @@ from testbench_ai_service.utils.testbench import (
     post_project_tov_structure,
 )
 
+#: Step that decides which requirements are looked at together.
+STEP_GROUPING = "grouping"
+#: Step that derives the test ideas for one group of requirements.
+STEP_IDEAS = "ideas"
+
 
 class RequirementAgent(Agent):
     AGENT_DATA_CLASS = RequirementAgentData
+    STEP_DATA_CLASSES: ClassVar[dict[str, type[AgentData]]] = {
+        STEP_GROUPING: GroupingAgentData,
+        STEP_IDEAS: RequirementAgentData,
+    }
     ARGS_CLASS = RequirementAgentArgs
     args: RequirementAgentArgs
     # ModifyTestStructureElements (creating the test case sets, TestBench 5.0) is
@@ -253,8 +273,9 @@ class RequirementAgent(Agent):
     ) -> None:
         """Mark the theme as in progress, then gather, generate and write, rolling back on failure.
 
-        All requirements of the theme go into a single prompt, so the model sees
-        them together and is asked once per theme rather than once per requirement.
+        The model first groups the theme's requirements and is then asked once per
+        group, see :meth:`_generate_test_ideas`. TestBench is written to only after
+        every group has answered, so the rollback stays one step.
 
         Args:
             tree: The test structure tree loaded below the theme.
@@ -418,10 +439,12 @@ class RequirementAgent(Agent):
         context: ExecutionContext,
         llm_client: LLMClient,
     ) -> TestIdeaResult:
-        """Ask the AI, in one prompt, for test ideas for all requirements of a theme.
+        """Group the theme's requirements, then ask the AI for test ideas per group in parallel.
 
-        The model answers with JSON; its grouping is then normalised by
-        :func:`apply_guardrails` rather than trusted to follow the prompt.
+        A group whose request fails costs only its own ideas, as long as another
+        group answers: the job gets a warning naming its requirements. The merged
+        answer is normalised by :func:`apply_guardrails` rather than trusted to
+        follow the prompt.
 
         Args:
             theme: The theme the ideas are for.
@@ -430,20 +453,65 @@ class RequirementAgent(Agent):
             llm_client: Initialised LLM client.
 
         Returns:
-            The generated test ideas, possibly none.
+            The generated test ideas of all groups, possibly none.
 
         Raises:
-            StructuredOutputError: The answer was invalid even after the repair retry.
+            StructuredOutputError: The grouping was invalid even after the repair retry.
+            Exception: What the first group raised, if no group could be answered.
         """
-        agent_data = assemble_context(theme_context)
-        result = await self.get_structured_ai_response(
-            llm_client, context.llm_config, context.prompt_config, TestIdeaResult, agent_data
+        job = current_job()
+        await job.progress(0, 1, _job_text(context, "progress.grouping"))
+        groups = await self._group_requirements(theme_context.requirements, context, llm_client)
+
+        total = len(groups)
+        progress_text = _job_text(context, "progress.ideas")
+        await job.progress(0, total, progress_text)
+        semaphore = asyncio.Semaphore(self.args.max_parallel_groups)
+        answered = 0
+        # The job store writes off the event loop: unguarded, the report of an
+        # earlier group could land after that of a later one and stay.
+        progress_lock = asyncio.Lock()
+
+        async def _for_group(group: list[Requirement]) -> TestIdeaResult:
+            nonlocal answered
+            async with semaphore:
+                result = await self._ideas_for_group(group, theme_context, context, llm_client)
+            async with progress_lock:
+                answered += 1
+                await job.progress(answered, total, progress_text)
+            return result
+
+        answers = await asyncio.gather(
+            *(_for_group(group) for group in groups), return_exceptions=True
         )
+        results: list[TestIdeaResult] = []
+        failures: list[Exception] = []
+        failed_groups: list[str] = []
+        for group, answer in zip(groups, answers, strict=True):
+            if isinstance(answer, TestIdeaResult):
+                results.append(answer)
+                continue
+            if not isinstance(answer, Exception):
+                raise answer
+            failures.append(answer)
+            identifiers = ", ".join(requirement_identifier(requirement) for requirement in group)
+            logger.error(
+                "Test idea generation failed for requirements %s of theme '%s': %r",
+                identifiers,
+                theme.base.name,
+                answer,
+            )
+            failed_groups.append(identifiers)
+        if failures and not results:
+            raise failures[0]
+        for identifiers in failed_groups:
+            await job.warn(_job_text(context, "group_failed", requirements=identifiers))
+
+        merged = TestIdeaResult(groups=[group for result in results for group in result.groups])
         ideas = apply_guardrails(
-            result,
+            merged,
             allowed_requirements={
-                requirement.external_ref or requirement.key
-                for requirement in theme_context.requirements
+                requirement_identifier(requirement) for requirement in theme_context.requirements
             },
             existing_theme_names={
                 path.rsplit("/", 1)[-1] for path in theme_context.existing_subthemes
@@ -451,14 +519,90 @@ class RequirementAgent(Agent):
             max_ideas=self.args.max_ideas_per_theme,
         )
         logger.debug(
-            "Test ideas for requirements %s into theme '%s' (%d of %d kept):\n\t%s",
-            [requirement.external_ref for requirement in theme_context.requirements],
+            "Test ideas for %d requirement group(s) into theme '%s' (%d of %d kept):\n\t%s",
+            total,
             theme.base.name,
             len(ideas.ideas),
-            len(result.ideas),
+            len(merged.ideas),
             ideas.model_dump_json(),
         )
         return ideas
+
+    async def _group_requirements(
+        self,
+        requirements: list[Requirement],
+        context: ExecutionContext,
+        llm_client: LLMClient,
+    ) -> list[list[Requirement]]:
+        """Ask the AI which requirements of the theme belong together.
+
+        A single requirement is its own group, without asking. The model's answer
+        is made a partition by :func:`normalize_grouping`.
+
+        Args:
+            requirements: The theme's requirements.
+            context: The resolved execution context.
+            llm_client: Initialised LLM client.
+
+        Returns:
+            The groups, each a non-empty list; together they hold every requirement once.
+
+        Raises:
+            StructuredOutputError: The answer was invalid even after the repair retry.
+        """
+        by_identifier = {
+            requirement_identifier(requirement): requirement for requirement in requirements
+        }
+        # Two requirements under one identifier cannot be told apart in the answer.
+        if len(requirements) == 1 or len(by_identifier) < len(requirements):
+            return [list(requirements)]
+        grouping = await self.get_structured_ai_response(
+            llm_client,
+            context.llm_config,
+            context.prompt_config,
+            RequirementGrouping,
+            assemble_grouping_context(requirements),
+            step=STEP_GROUPING,
+        )
+        groups = normalize_grouping(grouping, list(by_identifier))
+        logger.info(
+            "Grouped %d requirements into %d group(s): %s", len(requirements), len(groups), groups
+        )
+        return [[by_identifier[identifier] for identifier in group] for group in groups]
+
+    async def _ideas_for_group(
+        self,
+        group: list[Requirement],
+        theme_context: ThemeContext,
+        context: ExecutionContext,
+        llm_client: LLMClient,
+    ) -> TestIdeaResult:
+        """Ask the AI, in one prompt, for test ideas for one group of requirements.
+
+        Args:
+            group: The requirements to derive ideas for.
+            theme_context: The theme, all its requirements and what is already below it.
+            context: The resolved execution context.
+            llm_client: Initialised LLM client.
+
+        Returns:
+            The group's test ideas, covering requirements of the group only.
+
+        Raises:
+            StructuredOutputError: The answer was invalid even after the repair retry.
+        """
+        result = await self.get_structured_ai_response(
+            llm_client,
+            context.llm_config,
+            context.prompt_config,
+            TestIdeaResult,
+            assemble_context(theme_context, group),
+            step=STEP_IDEAS,
+        )
+        allowed = {requirement_identifier(requirement) for requirement in group}
+        for idea in result.ideas:
+            idea.covered_requirements = [ref for ref in idea.covered_requirements if ref in allowed]
+        return result
 
 
 def _check_theme(theme: object, context: ExecutionContext) -> PrecheckResult | None:
@@ -501,6 +645,12 @@ def _refused(language: LanguageOption, key: str, **kwargs: object) -> PrecheckRe
     return PrecheckResult(passed=False, warnings=[message])
 
 
+def _job_text(context: ExecutionContext, key: str, **values: str) -> str:
+    """The translation of ``requirement.job.<key>``."""
+    text: str = get_translation(f"requirement.job.{key}", context.language, **values)
+    return text
+
+
 async def _fail_job(context: ExecutionContext, key: str, **values: str) -> None:
     """End the run's job as failed, with the translation of ``requirement.job.<key>``."""
-    await current_job().fail(get_translation(f"requirement.job.{key}", context.language, **values))
+    await current_job().fail(_job_text(context, key, **values))

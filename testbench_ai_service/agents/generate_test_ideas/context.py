@@ -6,7 +6,7 @@ is rendered in full, followed by what the theme already contains.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from testbench_ai_service.agents.generate_test_ideas.model import Requirement, ThemeContext
 from testbench_ai_service.models.agent import AgentData
@@ -22,7 +22,14 @@ class RequirementAgentData(AgentData):
     """
 
     requirements: list[str]
+    other_requirements: str
     existing_tests: str
+
+
+class GroupingAgentData(AgentData):
+    """Template variables of the ``grouping`` step."""
+
+    requirements: list[str]
 
 
 #: Requirement attributes rendered on the detail line, in order.
@@ -134,20 +141,40 @@ def render_existing_tests(theme_context: ThemeContext) -> str:
     return "\n".join(lines)
 
 
-def assemble_context(theme_context: ThemeContext) -> RequirementAgentData:
-    """Assemble one prompt context covering every requirement of the theme.
+def requirement_identifier(requirement: Requirement) -> str:
+    """The identifier a requirement is shown to the model with, and named by in its answers."""
+    return requirement.external_ref or requirement.key
+
+
+def assemble_grouping_context(requirements: Sequence[Requirement]) -> GroupingAgentData:
+    """Assemble the context of the ``grouping`` step: every requirement of the theme, in full."""
+    return {"requirements": [render_requirement(requirement) for requirement in requirements]}
+
+
+def assemble_context(
+    theme_context: ThemeContext, group: Sequence[Requirement] | None = None
+) -> RequirementAgentData:
+    """Assemble the prompt context for one group of the theme's requirements.
 
     Args:
         theme_context: The target theme, its requirements and what is below it.
+        group: The requirements to derive ideas for; all of the theme's if ``None``.
+            The theme's other requirements are listed by identifier and title only.
 
     Returns:
         The rendered template variables.
     """
     coverage = theme_context.coverage()
+    targets = theme_context.requirements if group is None else group
+    target_identifiers = {requirement_identifier(requirement) for requirement in targets}
     return {
         "requirements": [
-            render_requirement(requirement, coverage[requirement.key])
-            for requirement in theme_context.requirements
+            render_requirement(requirement, coverage[requirement.key]) for requirement in targets
         ],
+        "other_requirements": "\n".join(
+            f"- {requirement_identifier(requirement)}: {requirement.title}"
+            for requirement in theme_context.requirements
+            if requirement_identifier(requirement) not in target_identifiers
+        ),
         "existing_tests": render_existing_tests(theme_context),
     }

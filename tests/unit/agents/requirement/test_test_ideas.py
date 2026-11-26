@@ -5,9 +5,12 @@ import pytest
 from testbench_ai_service.agents.generate_test_ideas.model import (
     IdeaGroup,
     Requirement,
+    RequirementGroup,
+    RequirementGrouping,
     TestIdea,
     TestIdeaResult,
     apply_guardrails,
+    normalize_grouping,
 )
 from testbench_ai_service.agents.generate_test_ideas.utils import render_test_ideas
 from testbench_ai_service.models.language import LanguageOption
@@ -198,3 +201,51 @@ class TestRenderTestIdeas:
         )
 
         assert text == "Test ideas for:\nER_1: Discount\n\nNo new test ideas were generated."
+
+
+class TestNormalizeGrouping:
+    @staticmethod
+    def _groups(*groups: list[str]) -> RequirementGrouping:
+        return RequirementGrouping(
+            groups=[RequirementGroup(requirements=group) for group in groups]
+        )
+
+    def test_keeps_a_grouping_that_is_a_partition(self):
+        grouping = self._groups(["ER_1", "ER_3"], ["ER_2"])
+
+        assert normalize_grouping(grouping, ["ER_1", "ER_2", "ER_3"]) == [
+            ["ER_1", "ER_3"],
+            ["ER_2"],
+        ]
+
+    def test_parses_the_documented_shape(self):
+        grouping = RequirementGrouping.model_validate_json(
+            '{"groups": [{"requirements": [" ER_1 ", " "], "reason": "Stands alone."}]}'
+        )
+
+        assert grouping.groups[0].requirements == ["ER_1"]
+
+    def test_drops_identifiers_the_theme_does_not_have(self):
+        grouping = self._groups(["ER_1", "ER_9"], ["ER_8"])
+
+        assert normalize_grouping(grouping, ["ER_1"]) == [["ER_1"]]
+
+    def test_a_requirement_named_twice_stays_in_its_first_group(self):
+        grouping = self._groups(["ER_1", "ER_2", "ER_1"], ["ER_2", "ER_3"])
+
+        assert normalize_grouping(grouping, ["ER_1", "ER_2", "ER_3"]) == [
+            ["ER_1", "ER_2"],
+            ["ER_3"],
+        ]
+
+    def test_a_requirement_left_out_gets_a_group_of_its_own(self):
+        grouping = self._groups(["ER_2"])
+
+        assert normalize_grouping(grouping, ["ER_1", "ER_2", "ER_3"]) == [
+            ["ER_2"],
+            ["ER_1"],
+            ["ER_3"],
+        ]
+
+    def test_an_empty_answer_separates_every_requirement(self):
+        assert normalize_grouping(RequirementGrouping(), ["ER_1", "ER_2"]) == [["ER_1"], ["ER_2"]]
