@@ -5,6 +5,14 @@
 </requirement>
 
 {% endfor %}
+{% if agent.other_requirements %}
+# Other Requirements of the Test Theme
+Handled separately. Write no test ideas for them.
+<other_requirements>
+{{ agent.other_requirements }}
+</other_requirements>
+
+{% endif %}
 # Target Test Theme
 The test theme these ideas will be written to, and what is already below it. Do not repeat what the existing test case sets cover.
 <existing_tests>

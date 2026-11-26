@@ -53,8 +53,10 @@ To create the test case sets (TestBench 5.0 and later), the token also needs `Mo
 4. The service collects the context for the prompt:
    - **Requirement details.** If an `rm_service_url` is configured, each requirement's description, status, priority, owner and documents are fetched from the RM service. Every baseline of the requirement's repository in the TOV is tried, and the first one that knows the requirement wins. TestBench lists a TOV's baselines only on its legacy API, which a JWT cannot use, so with a JWT (or if that lookup fails) the service searches the RM service's own baselines instead: those of the projects in `rm_projects`, in that order, or of every RM project if it is unset. Within a project the `CURRENT` baseline is tried first. The match is on the requirement's ID and version, so a baseline other than the one the TOV references may answer. If the RM service is not configured, cannot be reached, or does not know a requirement, that requirement falls back to its TOV data (without a description). This never makes the run fail.
    - **Existing tests.** The theme's own attributes (path, priority, tags, user-defined fields, description, review comment), the subthemes below it, and every test case set below it with a short description and the requirements it is linked to.
-5. All requirements of the theme go into **one** prompt, so the model treats them as a unit. The model answers with JSON, which is validated against a schema. If it is invalid, the model is asked once more to repair it.
-6. The answer is normalised deterministically (see [Guardrails](#guardrails)).
+5. The model is asked in two steps (see [Steps](#steps)). Every answer is JSON, which is validated against a schema. If it is invalid, the model is asked once more to repair it.
+   - **Grouping.** The model reads all requirements of the theme and answers which of them have to be looked at together. A theme with a single requirement skips this step.
+   - **Ideas.** The model is asked once per group, up to `max_parallel_groups` groups at the same time. Each request holds the group's requirements in full, the theme's other requirements by identifier and title, and the existing tests.
+6. The answers of all groups are merged in the order of the groups and normalised deterministically (see [Guardrails](#guardrails)). Nothing is written to TestBench before every group has answered.
 7. **TestBench 5.0 and later** (unless `create_test_case_sets = false`): one test case set is created per idea, directly below the triggered theme, in the order of the ideas. See [Test case sets](#test-case-sets).
 8. The ideas are rendered as plain text and written into the theme's description below the previous description. If test case sets were created in step 7, nothing is added to the theme: its description is set back to exactly what it was before the run. The theme's lock is restored: a theme the triggering user had locked stays locked for them, any other theme is unlocked.
 9. If anything fails after step 3, the test case sets created so far are deleted again, the previous description is restored with a *"generation failed"* notice and the theme's lock is restored as in step 8.
@@ -63,13 +65,23 @@ To create the test case sets (TestBench 5.0 and later), the token also needs `Mo
 If a check from step 1 or 2 fails, the endpoint answers `409 Conflict` and the reason is shown to the user; nothing is written to TestBench. Otherwise it answers `202 Accepted` and the rest runs in the background.
 :::
 
+### Steps
+
+The grouping only decides what the model sees together; the service makes sure every requirement is handled exactly once:
+
+- An identifier the theme does not have is ignored.
+- A requirement the model names in several groups stays in the first one.
+- A requirement the model leaves out gets a group of its own.
+
+If the request of one group fails, the ideas of the other groups are still written, and the job shows a warning naming the requirements without ideas. If the grouping fails, or no group could be answered, the run fails as described in step 9. The job's progress counts the answered groups.
+
 ### Guardrails
 
 Whatever the model returns, the service enforces these rules before writing:
 
-- `covered_requirements` keeps only the theme's own requirements, without duplicates.
+- `covered_requirements` keeps only the requirements of the idea's own group, without duplicates.
 - Ideas without a title, and ideas that repeat an earlier title, are dropped.
-- Subthemes with the same name are merged. At most `max_ideas_per_theme` ideas are kept (if set).
+- Subthemes with the same name are merged, also across groups. At most `max_ideas_per_theme` ideas are kept (if set), counted in the order of the groups.
 - A subtheme with fewer than two ideas is dissolved, and its ideas move directly under the theme.
 - A subtheme name that already exists below the theme gets a numeric suffix, e.g. `Discount thresholds (2)`.
 - Subthemes are one level deep. Ideas directly under the theme come last.
@@ -129,6 +141,7 @@ file = "generate_test_ideas/prompt.yaml"
 max_requirements = 20
 max_ideas_per_theme = 30
 # create_test_case_sets = false
+# max_parallel_groups = 4
 # rm_service_url = "https://rm.example.com/api/"
 # rm_username = "rm-user"
 # rm_password = "rm-password"
@@ -146,6 +159,7 @@ The agent accepts the following options in its `args` table. They are validated 
 | `max_requirements`    | Integer | no limit | Skip themes with more requirements than this. Must be greater than 0.                                        |
 | `max_ideas_per_theme` | Integer | no limit | Keep at most this many test ideas per theme. Must be greater than 0.                                         |
 | `create_test_case_sets` | Boolean | `true` | From TestBench 5.0, also create a test case set below the theme for every idea. Ignored before 5.0. |
+| `max_parallel_groups` | Integer | `4` | Ask the model for at most this many requirement groups at once. Must be greater than 0. |
 | `rm_service_url`      | String  | unset    | Base URL of the RM service to fetch requirement details from. If unset, only the TOV requirement data is used. |
 | `rm_username`         | String  | unset    | User name for HTTP basic auth against the RM service. Required if `rm_service_url` is set.                   |
 | `rm_password`         | String  | unset    | Password for HTTP basic auth against the RM service. Required if `rm_service_url` is set.                    |
@@ -155,11 +169,12 @@ For every requirement, the RM service is called with `POST {rm_service_url}proje
 
 ### Agent data
 
-The following variables are generated by the agent and are accessible in prompt templates as `{{ agent.<key> }}`:
+The following variables are generated by the agent and are accessible in prompt templates as `{{ agent.<key> }}`. The `grouping` step only has `agent.requirements`, there with all requirements of the theme and without the linked test case sets; the `ideas` step has all three:
 
 | Variable                 | Type            | Description                                                                                                                                                                                      |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `agent.requirements`   | List of strings | One rendered block per requirement: identifier and title, attributes (version, status, priority, owner), full description, and the test case sets below the theme that are already linked to it. |
+| `agent.requirements`   | List of strings | One rendered block per requirement of the group: identifier and title, attributes (version, status, priority, owner), full description, and the test case sets below the theme that are already linked to it. |
+| `agent.other_requirements` | String      | The theme's requirements outside the group, one line each with identifier and title. Empty if there are none. |
 | `agent.existing_tests` | String          | The target theme: name, path, priority, tags, user-defined fields, current description (without earlier test ideas), review comment, and the subthemes and test case sets already below it.     |
 
 ### Project-specific override
@@ -181,6 +196,8 @@ The built-in prompt file (`generate_test_ideas/prompt.yaml`) ships with the foll
 
 | Variant                  | Model       | Description                                                                                                                                                                                     |
 | ------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Test Ideas` (default) | `gpt-5.5` | Derives test ideas from the requirements and the existing tests, structured like a TestBench test structure. Test cases are grouped under subthemes where they share a functional aspect. Uses a system+user message structure and asks for a JSON answer. |
+| `Test Ideas` (default) | `gpt-5.5` | Derives test ideas from the requirements and the existing tests, structured like a TestBench test structure. Test cases are grouped under subthemes where they share a functional aspect. Has the two steps `grouping` and `ideas`, each with a system and a user message asking for a JSON answer. |
 
-If you write your own variant, it must still answer with JSON in the `{"groups": [{"theme_name": ..., "ideas": [{"title", "description", "covered_requirements"}]}]}` format. See [Prompts](../prompts.md) for details on how to customize or create your own variants.
+The step names are fixed by the agent: a variant of your own must offer both, otherwise the service refuses to start. A prompt file from before the steps existed (one `messages` list) has to be changed accordingly. The `grouping` step must answer with `{"groups": [{"requirements": [...], "reason": ...}]}`.
+
+For the `ideas` step, a variant must still answer with JSON in the `{"groups": [{"theme_name": ..., "ideas": [{"title", "description", "covered_requirements"}]}]}` format. See [Prompts](../prompts.md) for details on how to customize or create your own variants.

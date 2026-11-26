@@ -22,7 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     idea, all or nothing; `create_test_case_sets = false` switches that off, and a token without
     `ModifyTestStructureElements` falls back to the description with a job warning. Like the
     Test Case Set Reviewer, it refuses a theme another user is responsible for, with a localized
-    precheck warning naming that user.
+    precheck warning naming that user. The model is asked in two steps: it first groups the
+    requirements that have to be looked at together, then derives the ideas per group, up to
+    `max_parallel_groups` groups at once. A group that fails costs only its own ideas and shows as
+    a job warning. The prompt variant carries the steps `grouping` and `ideas`; a customized
+    prompt file with a single `messages` list has to be changed to these steps.
   - **Test Planner** (`test_planner`): plans the most diverse test selection of a cycle via
     embeddings and sets the selected test cases to Planned.
   - **Coverage Checker** (`coverage_checker`): checks whether the test case sets linked to a

@@ -1,0 +1,9 @@
+{% for requirement in agent.requirements %}
+# Anforderung {{ loop.index }} von {{ loop.length }}
+<requirement>
+{{ requirement }}
+</requirement>
+
+{% endfor %}
+# Anweisung
+Gruppiere jetzt diese Anforderungen und antworte ausschließlich mit dem JSON-Objekt.

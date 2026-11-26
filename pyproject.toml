@@ -9,7 +9,7 @@ authors = [{ name = "imbus AG", email = "support@imbus.de" }]
 readme = "README.md"
 license = { file = "LICENSE" }
 dynamic = ["version"]
-requires-python = ">=3.11,<3.15"
+requires-python = ">=3.11,<3.16"
 keywords = [
   "testbench",
   "ai-proxy",

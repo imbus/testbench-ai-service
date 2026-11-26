@@ -98,6 +98,7 @@ file = "defect_explainer/prompt.yaml"
 # max_requirements = 20
 # max_ideas_per_theme = 30
 # create_test_case_sets = false                 # TestBench 5.0+: only write the text, no sets
+# max_parallel_groups = 4                       # requirement groups asked at once
 # rm_service_url = "https://rm.example.com/api/"   # unset: requirements without description
 # rm_username = "rm-user"
 # rm_password = "rm-password"

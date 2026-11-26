@@ -2,6 +2,7 @@
 
 from testbench_ai_service.agents.generate_test_ideas.context import (
     assemble_context,
+    assemble_grouping_context,
     html_text,
     render_existing_tests,
     render_requirement,
@@ -237,6 +238,38 @@ def test_assemble_context_renders_one_entry_per_requirement_in_order():
         "- ER_2: Automatic discount",
     ]
     assert agent_data["requirements"][1].splitlines()[-1] == "  existing test case sets: TCS 1"
+    assert agent_data["other_requirements"] == ""
     assert agent_data["existing_tests"] == (
         "Test theme: Discounts\nTest case sets already below this theme:\n- TCS 1"
     )
+
+
+def test_assemble_context_for_a_group_lists_the_other_requirements_by_title():
+    first, second = _requirement("ER_1", key="1"), _requirement("ER_2", key="2")
+
+    agent_data = assemble_context(
+        ThemeContext(
+            theme=Theme(key="1", title="Discounts"),
+            requirements=[first, second],
+            existing_test_case_sets=[_test_case_set("TCS 1", ["2"])],
+        ),
+        [second],
+    )
+
+    assert [entry.splitlines()[0] for entry in agent_data["requirements"]] == [
+        "- ER_2: Automatic discount"
+    ]
+    assert agent_data["requirements"][0].splitlines()[-1] == "  existing test case sets: TCS 1"
+    assert agent_data["other_requirements"] == "- ER_1: Automatic discount"
+
+
+def test_assemble_grouping_context_renders_every_requirement_without_coverage():
+    agent_data = assemble_grouping_context(
+        [_requirement("ER_1", key="1"), _requirement("ER_2", key="2")]
+    )
+
+    assert [entry.splitlines()[0] for entry in agent_data["requirements"]] == [
+        "- ER_1: Automatic discount",
+        "- ER_2: Automatic discount",
+    ]
+    assert not any("existing test case sets" in entry for entry in agent_data["requirements"])
