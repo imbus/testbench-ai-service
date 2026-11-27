@@ -83,9 +83,7 @@ class ThemeContext(BaseModel):
 class RequirementGroup(BaseModel):
     """Requirements the model wants looked at together, as it returns them."""
 
-    #: Identifiers of the requirements in the group.
     requirements: list[str] = Field(default_factory=list)
-    #: Why they belong together; only logged.
     reason: str = ""
 
     @field_validator("requirements", mode="after")
@@ -132,7 +130,6 @@ class TestIdea(BaseModel):
 
     title: str
     description: str = ""
-    #: Identifiers of the requirements the idea covers, for traceability.
     covered_requirements: list[str] = Field(default_factory=list)
 
     @field_validator("title", "description", mode="after")
@@ -149,7 +146,6 @@ class TestIdea(BaseModel):
 class IdeaGroup(BaseModel):
     """Test ideas under a common subtheme, or directly under the theme."""
 
-    #: Name of the subtheme, or ``None`` for ideas directly under the theme.
     theme_name: str | None = None
     ideas: list[TestIdea] = Field(default_factory=list)
 
@@ -172,7 +168,6 @@ class TestIdeaResult(BaseModel):
         return [idea for group in self.groups for idea in group.ideas]
 
 
-#: Fewest ideas a subtheme must hold; a smaller group is dissolved into the theme.
 MIN_IDEAS_PER_GROUP = 2
 
 

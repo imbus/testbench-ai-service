@@ -74,9 +74,7 @@ from testbench_ai_service.utils.testbench import (
     post_project_tov_structure,
 )
 
-#: Step that decides which requirements are looked at together.
 STEP_GROUPING = "grouping"
-#: Step that derives the test ideas for one group of requirements.
 STEP_IDEAS = "ideas"
 
 
@@ -88,9 +86,6 @@ class RequirementAgent(Agent):
     }
     ARGS_CLASS = RequirementAgentArgs
     args: RequirementAgentArgs
-    # ModifyTestStructureElements (creating the test case sets, TestBench 5.0) is
-    # deliberately missing: a token of an older TestBench cannot carry it, and
-    # without it the run falls back to writing the ideas as text only.
     REQUIRED_PERMISSIONS = frozenset(
         {
             PermissionWithCode.ReadOwnUserDetails,
@@ -112,7 +107,6 @@ class RequirementAgent(Agent):
 
     def __init__(self, args: RequirementAgentArgs | None = None):
         super().__init__(args)
-        # Loaded by precheck() and used by run(); see the module docstring.
         self._tree: TestStructureTree | None = None
         self._theme: TestThemeNode | None = None
         self._assignments: list[RequirementAssignment] = []
@@ -151,8 +145,6 @@ class RequirementAgent(Agent):
         theme = tree.root
         if refusal := _check_theme(theme, context):
             return refusal
-        # The structure node carries the locker only; the responsible person is
-        # part of the theme's details.
         spec = await get_theme_spec(conn, context.project_key, theme)
         if refusal := _check_responsible(theme.base.name, spec, context):
             return refusal
@@ -218,7 +210,6 @@ class RequirementAgent(Agent):
                 [assignment.extendedId for assignment in assignments],
                 error,
             )
-            # The theme shows the failure notice; the job must not report success.
             await _fail_job(context, "generation_failed", theme=theme.base.name)
 
     def _check_requirements(
@@ -291,9 +282,6 @@ class RequirementAgent(Agent):
                 previous description has been restored.
         """
         previous_description = strip_html_body_tags(spec.description)
-        # A theme the user had locked stays locked for them after the run (precheck
-        # refuses a theme locked by anyone else). The details carry no locker; the
-        # structure node read in precheck does.
         keep_locked = theme.spec is not None and theme.spec.locker is not None
         created: list[CreatedTestCaseSet] = []
 
@@ -332,8 +320,6 @@ class RequirementAgent(Agent):
                     created=created,
                 )
             if created:
-                # The ideas live in the new test case sets; the theme keeps only
-                # the description it had before the run.
                 await patch_previous_description(
                     conn=conn,
                     project_key=context.project_key,
@@ -468,8 +454,6 @@ class RequirementAgent(Agent):
         await job.progress(0, total, progress_text)
         semaphore = asyncio.Semaphore(self.args.max_parallel_groups)
         answered = 0
-        # The job store writes off the event loop: unguarded, the report of an
-        # earlier group could land after that of a later one and stay.
         progress_lock = asyncio.Lock()
 
         async def _for_group(group: list[Requirement]) -> TestIdeaResult:
@@ -553,7 +537,6 @@ class RequirementAgent(Agent):
         by_identifier = {
             requirement_identifier(requirement): requirement for requirement in requirements
         }
-        # Two requirements under one identifier cannot be told apart in the answer.
         if len(requirements) == 1 or len(by_identifier) < len(requirements):
             return [list(requirements)]
         grouping = await self.get_structured_ai_response(

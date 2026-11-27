@@ -111,7 +111,8 @@ def _set_fields(test_case_set: TestCaseSet, cases: Iterable) -> dict:
     }
 
 
-def _linked_set(test_case_set: TestCaseSet, requirement_key: str) -> LinkedSet:
+def linked_set(test_case_set: TestCaseSet, requirement_key: str) -> LinkedSet:
+    """The set with only the test cases that count as linked to the requirement."""
     whole, cases = linked_test_cases(test_case_set, requirement_key)
     return LinkedSet(**_set_fields(test_case_set, cases), linked_as_whole=whole)
 
@@ -201,7 +202,7 @@ async def load_requirement_context(
     wanted = set(linked_set_keys(catalog, requirement.key))
     linked_sets = sorted(
         (
-            _linked_set(tcs, requirement.key)
+            linked_set(tcs, requirement.key)
             for tcs in catalog.values()
             if tcs.details.key in wanted
         ),

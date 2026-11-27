@@ -35,15 +35,17 @@ class WriteOutcome(str, Enum):
     FAILED = "failed"
 
 
-def block_pattern(headings: Iterable[str], requirement_ref: str) -> re.Pattern[str]:
+def block_pattern(headings: Iterable[str], requirement_ref: str | None) -> re.Pattern[str]:
     """Match the block of *requirement_ref* under any of *headings*, and nothing else.
 
     The ref must be followed by whitespace and ``-``, so ``REQ-4`` never matches the
-    block of ``REQ-42``.
+    block of ``REQ-42``. Without a ref the heading itself must be followed by them:
+    the block of an agent that writes one block per set, not one per requirement.
     """
     heading = "|".join(re.escape(escape(text)) for text in headings)
+    ref = "" if requirement_ref is None else rf"\s+{re.escape(escape(requirement_ref))}"
     return re.compile(
-        rf"<b>\s*(?:{heading})\s+{re.escape(escape(requirement_ref))}\s+-[^<]*</b>\s*<br\s*/?>\s*"
+        rf"<b>\s*(?:{heading}){ref}\s+-[^<]*</b>\s*<br\s*/?>\s*"
         r"<div style=[\"']white-space:\s*pre-wrap;?[\"']>.*?</div>\s*"
         r"<div style=[\"']padding-top:\s*5px;?[\"']>\s*<div[^>]*>.*?</div>\s*</div>",
         re.DOTALL | re.IGNORECASE,
@@ -51,11 +53,12 @@ def block_pattern(headings: Iterable[str], requirement_ref: str) -> re.Pattern[s
 
 
 def render_block(
-    heading: str, requirement_ref: str, body: str, disclaimer: str, timestamp: str
+    heading: str, requirement_ref: str | None, body: str, disclaimer: str, timestamp: str
 ) -> str:
     """The block's HTML; *body* is plain text and keeps its line breaks."""
+    title = heading if requirement_ref is None else f"{heading} {requirement_ref}"
     return (
-        f"<b>{escape(heading)} {escape(requirement_ref)} - {escape(timestamp)}</b><br/>"
+        f"<b>{escape(title)} - {escape(timestamp)}</b><br/>"
         f"<div style='white-space: pre-wrap;'>{escape(body)}</div>"
         f"{build_disclaimer_html(escape(disclaimer))}"
     )
