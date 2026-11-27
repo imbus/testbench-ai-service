@@ -40,10 +40,6 @@ DETAIL_ATTRIBUTES: tuple[tuple[str, Callable[[Requirement], str | None]], ...] =
     ("owner", lambda requirement: requirement.owner),
 )
 
-#: A block of test ideas written by an earlier run, as ``template.jinja`` renders it:
-#: the bold heading, the pre-wrapped ideas and the disclaimer below them. Matched by
-#: structure rather than wording so both languages are recognised, and tolerant of
-#: the quoting and whitespace TestBench normalises stored HTML to.
 GENERATED_IDEAS_BLOCK = re.compile(
     r"<b>[^<]*</b>\s*<br\s*/?>\s*"
     r"<div style=[\"']white-space:\s*pre-wrap;?[\"']>.*?</div>\s*"
@@ -51,8 +47,6 @@ GENERATED_IDEAS_BLOCK = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 
-#: A ``<head>`` or ``<header>`` element with its content. A requirement's description
-#: may open with a ``<header>`` banner (title, version) that says nothing about what to test.
 HTML_HEADER = re.compile(r"<(head|header)\b[^>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
 
 

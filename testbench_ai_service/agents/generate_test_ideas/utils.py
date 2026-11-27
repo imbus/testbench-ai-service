@@ -47,22 +47,11 @@ from testbench_ai_service.utils.testbench import (
 )
 from testbench_ai_service.utils.time_utils import current_time
 
-#: Agent key used to resolve this agent's write-back templates.
 AGENT_KEY = "requirement"
-
-#: Upper bound on the requests to TestBench in flight at once.
 TB_MAX_CONCURRENT_REQUESTS = 4
-
-#: Length a test case set's description is cut to in the prompt.
 DESCRIPTION_SHORT_MAX_CHARS = 300
-
-#: First TestBench version with an endpoint to create test case sets.
 CREATE_TEST_CASE_SETS_MIN_VERSION = [5, 0]
-
-#: Characters TestBench rejects in the name of a new test case set (422).
 FORBIDDEN_NAME_CHARS = re.compile(r"[/.,'<;>&]")
-
-#: Longest name TestBench accepts for a test case set.
 NAME_MAX_CHARS = 255
 
 
