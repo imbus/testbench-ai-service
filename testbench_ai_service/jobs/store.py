@@ -298,8 +298,14 @@ class JobStore:
             ).first()
         if row is None:
             return None
+        report_json = (
+            None if row.report is None else json.dumps(row.report, indent=2, ensure_ascii=False)
+        )
         return JobDetail(
-            **_summary_fields(row), report=row.report, steps=_steps(row.steps, row.status)
+            **_summary_fields(row),
+            report=row.report,
+            report_json=report_json,
+            steps=_steps(row.steps, row.status),
         )
 
     def list_for_user(

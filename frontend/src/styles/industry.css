@@ -884,3 +884,22 @@ textarea.input {
 .testrun-hint {
   font-size: 12px;
 }
+
+/* Job error text keeps its line breaks and wraps instead of widening the page. */
+.job-error-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Prose in a job report: Markdown folds a single line break into a space, which
+   turns an agent's plain multi-line text into one run-on line. */
+.report-prose p,
+.report-prose li {
+  white-space: pre-line;
+}
+.report-prose,
+.report-prose pre {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
