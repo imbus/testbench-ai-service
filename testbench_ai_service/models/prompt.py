@@ -60,12 +60,32 @@ class MessageTemplate(BaseModel):
         return file_path.read_text(encoding="utf-8")
 
 
+class PromptStep(BaseModel):
+    """One step of a multi-step variant: a name for people and the messages to send.
+
+    The agent addresses a step by its position in the variant's ``steps`` list,
+    so the name is free text and may be translated.
+    """
+
+    name: str
+    messages: list[MessageTemplate]
+
+    @model_validator(mode="after")
+    def validate_step(self) -> "PromptStep":
+        if not self.name.strip():
+            raise ValueError("Step names must not be empty.")
+        if not self.messages:
+            raise ValueError(f"Step '{self.name}' has no messages.")
+        return self
+
+
 class PromptVariant(BaseModel):
     """A variant of a prompt with specific model, variable declarations, and messages.
 
     A variant either sends one prompt (``messages``) or drives an agent that asks
-    the model several times (``steps``: one message list per named step). Using
-    both at once is rejected, so it is always clear what an agent renders.
+    the model several times (``steps``: an ordered list of named steps, each with
+    its own messages). Using both at once is rejected, so it is always clear what
+    an agent renders.
     """
 
     name: str
@@ -73,29 +93,35 @@ class PromptVariant(BaseModel):
     model: str | None = None
     vars: dict[str, PromptVariableDefinition] = {}
     messages: list[MessageTemplate]
-    steps: dict[str, list[MessageTemplate]] = {}
+    steps: list[PromptStep] = []
 
     @model_validator(mode="after")
     def validate_messages_or_steps(self) -> "PromptVariant":
         if self.messages and self.steps:
             raise ValueError("A variant uses either 'messages' or 'steps', not both.")
-        empty = sorted(name for name, templates in self.steps.items() if not templates)
-        if empty:
-            raise ValueError(f"Steps without messages: {', '.join(empty)}")
+        # The web console shows and saves steps by name, so a name identifies one step.
+        names = [step.name for step in self.steps]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"Duplicate step names: {', '.join(duplicates)}")
         return self
 
-    def templates_for(self, step: str | None) -> list[MessageTemplate]:
-        """The message templates of *step*, or the plain ``messages`` without one.
+    def templates_for(self, step: int | None) -> list[MessageTemplate]:
+        """The message templates of step number *step*, or the plain ``messages`` without one.
+
+        Args:
+            step: Zero-based position in ``steps``; ``None`` for the variant's ``messages``.
 
         Raises:
-            ValueError: The variant has no such step.
+            ValueError: The variant has no step at that position.
         """
         if step is None:
             return self.messages
-        try:
-            return self.steps[step]
-        except KeyError:
-            raise ValueError(f"Step '{step}' not found in variant '{self.name}'.") from None
+        if not 0 <= step < len(self.steps):
+            raise ValueError(
+                f"Variant '{self.name}' has no step {step + 1}; it has {len(self.steps)} step(s)."
+            )
+        return self.steps[step].messages
 
 
 class PromptDefinition(BaseModel):

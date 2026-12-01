@@ -60,7 +60,7 @@ def build_messages(
 def build_prompt(
     prompt_config: PromptConfig,
     agent_data: AgentData | None = None,
-    step: str | None = None,
+    step: int | None = None,
 ) -> Prompt:
     """
     Builds and returns a Prompt object by loading, rendering, and preparing prompt data.
@@ -75,7 +75,8 @@ def build_prompt(
     Args:
         prompt_config: Configuration containing file path, name, variant, and user vars.
         agent_data: Agent-generated variable values (``agent.*`` namespace).
-        step: Name of the variant step to render; ``None`` renders the variant's ``messages``.
+        step: Zero-based position of the variant step to render; ``None`` renders the
+            variant's ``messages``.
 
     Returns:
         Prompt: A fully initialized Prompt object ready for use with an LLM.

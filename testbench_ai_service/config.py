@@ -8,6 +8,7 @@ import jsonschema
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from testbench_ai_service.log import logger
+from testbench_ai_service.models.agent import step_data_classes
 from testbench_ai_service.models.config import (
     AgentConfig,
     AgentPackagesConfig,
@@ -447,9 +448,7 @@ class AppConfig(BaseModel):
                 "Failed to validate template: variables are incompatible with the agent."
             )
         agent_class = getattr(module, class_name)
-        step_errors = step_agent_variable_errors(
-            prompt_path, getattr(agent_class, "STEP_DATA_CLASSES", {})
-        )
+        step_errors = step_agent_variable_errors(prompt_path, step_data_classes(agent_class))
         if step_errors:
             raise ValueError(
                 f"Failed to validate the steps of '{prompt_path}': {' | '.join(step_errors)}"

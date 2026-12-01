@@ -347,11 +347,13 @@ def _previous_template_refs(prompt_path: Path, prompts_dir: Path) -> set[Path]:
     return refs
 
 
-def _steps_on_disk(prompt_path: Path) -> dict[str, dict[str, Any]]:
-    """Each variant's raw ``steps`` mapping as the file on disk has it, by variant name.
+def _steps_on_disk(prompt_path: Path) -> dict[str, list[dict[str, Any]]]:
+    """Each variant's raw ``steps`` list as the file on disk has it, by variant name.
 
-    A save that sends no steps for a variant (an older console, say) carries
-    them over from here, so it cannot drop them by omission.
+    A save takes the order of a variant's steps from here, because the agent runs
+    them by position and the console sends them as a mapping. A save that sends
+    no steps for a variant (an older console, say) carries them over entirely, so
+    it cannot drop them by omission.
     """
     try:
         document = yaml.safe_load(Path(prompt_path).read_text(encoding="utf-8"))
@@ -364,13 +366,29 @@ def _steps_on_disk(prompt_path: Path) -> dict[str, dict[str, Any]]:
         for variant in document["variants"]
         if isinstance(variant, dict)
         and isinstance(variant.get("name"), str)
-        and isinstance(variant.get("steps"), dict)
+        and isinstance(variant.get("steps"), list)
         and variant["steps"]
     }
 
 
+def _ordered_steps(
+    sent: dict[str, list[dict[str, Any]]], disk_steps: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The steps a save writes: *sent* (name to messages) in the order of *disk_steps*.
+
+    Steps the file does not have yet (a variant created in the console) follow in
+    the order they were sent.
+    """
+    disk_names = [step.get("name") for step in disk_steps if isinstance(step, dict)]
+    names = [name for name in disk_names if name in sent]
+    names += [name for name in sent if name not in names]
+    return [{"name": name, "messages": sent[name]} for name in names]
+
+
 def _variant_entry(
-    variant: PromptVariantDoc, messages: list[dict[str, Any]], steps: dict[str, Any] | None
+    variant: PromptVariantDoc,
+    messages: list[dict[str, Any]],
+    steps: list[dict[str, Any]] | None,
 ) -> dict[str, Any]:
     """The YAML mapping for one saved variant."""
     entry: dict[str, Any] = {
@@ -386,7 +404,7 @@ def _variant_entry(
 
 
 def _step_template_targets(
-    disk_steps: dict[str, dict[str, Any]], prompt_path: Path, prompts_dir: Path
+    disk_steps: dict[str, list[dict[str, Any]]], prompt_path: Path, prompts_dir: Path
 ) -> set[Path]:
     """Templates the carried-over on-disk steps reference, which a save never deletes."""
     from testbench_ai_service.webui.template_refs import message_refs  # noqa: PLC0415
@@ -478,8 +496,8 @@ def read_prompt_document(
                 vars=variant.vars,
                 messages=messages,
                 steps={
-                    step: [_message_doc(m, prompt_path, base) for m in templates]
-                    for step, templates in variant.steps.items()
+                    step.name: [_message_doc(m, prompt_path, base) for m in step.messages]
+                    for step in variant.steps
                 },
             )
         )
@@ -835,14 +853,17 @@ def build_write_set(request: PromptSaveRequest, prompt_path: Path, prompts_dir: 
     }
 
     # Steps whose variant the request sends without any are carried over from disk.
-    carried_steps: dict[str, dict[str, Any]] = {}
+    carried_steps: dict[str, list[dict[str, Any]]] = {}
     for variant in request.variants:
         messages = [_message_entry(message, targets) for message in variant.messages]
         if variant.steps:
-            steps: dict[str, Any] | None = {
-                step: [_message_entry(message, targets) for message in templates]
-                for step, templates in variant.steps.items()
-            }
+            steps: list[dict[str, Any]] | None = _ordered_steps(
+                {
+                    step: [_message_entry(message, targets) for message in templates]
+                    for step, templates in variant.steps.items()
+                },
+                disk_steps.get(variant.name, []),
+            )
         else:
             steps = disk_steps.get(variant.name)
             if steps:

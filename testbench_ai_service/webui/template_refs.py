@@ -37,14 +37,18 @@ class TemplateScan(BaseModel):
 
 
 def _message_lists(variant: dict) -> list[list]:
-    """The variant's ``messages`` and every list under its ``steps``, shape unchecked."""
+    """The variant's ``messages`` and the ``messages`` of each of its ``steps``, shape unchecked."""
     lists: list[list] = []
     messages = variant.get("messages")
     if isinstance(messages, list):
         lists.append(messages)
     steps = variant.get("steps")
-    if isinstance(steps, dict):
-        lists.extend(templates for templates in steps.values() if isinstance(templates, list))
+    if isinstance(steps, list):
+        lists.extend(
+            step["messages"]
+            for step in steps
+            if isinstance(step, dict) and isinstance(step.get("messages"), list)
+        )
     return lists
 
 

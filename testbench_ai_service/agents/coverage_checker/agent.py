@@ -9,7 +9,7 @@ elements are never changed.
 """
 
 import asyncio
-from typing import ClassVar
+from functools import partial
 
 from pydantic import ValidationError
 from testbench_cli_reporter.testbench import Connection as TBConnection
@@ -20,7 +20,7 @@ from testbench_ai_service.agents.coverage_checker.formatting import (
     render_report,
     render_set_block,
 )
-from testbench_ai_service.agents.coverage_checker.gaps import GapsData, explain_gaps
+from testbench_ai_service.agents.coverage_checker.gaps import GAPS, explain_gaps
 from testbench_ai_service.agents.coverage_checker.matrix import SetResult, build_matrix
 from testbench_ai_service.agents.coverage_checker.model import (
     CoverageCheckerArgs,
@@ -33,7 +33,7 @@ from testbench_ai_service.jobs.handle import current_job
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import (
-    AgentData,
+    AskStep,
     ElementType,
     ExecutionContext,
     PrecheckResult,
@@ -44,6 +44,7 @@ from testbench_ai_service.models.testbench import (
     RequirementAssignment,
 )
 from testbench_ai_service.utils.agent import check_min_testbench_version
+from testbench_ai_service.utils.fan_out import fan_out
 from testbench_ai_service.utils.i18n import get_translation
 from testbench_ai_service.utils.testbench import (
     get_requirements,
@@ -51,7 +52,7 @@ from testbench_ai_service.utils.testbench import (
 )
 from testbench_ai_service.utils.time_utils import current_time
 from testbench_ai_service.utils.traceability.aspects import (
-    AspectsData,
+    ASPECTS,
     decompose,
     render_requirement,
 )
@@ -60,15 +61,14 @@ from testbench_ai_service.utils.traceability.context import (
     load_requirement_context,
 )
 from testbench_ai_service.utils.traceability.interpretation import (
-    InterpretationData,
+    INTERPRETATION,
     interpret_set,
 )
 from testbench_ai_service.utils.traceability.models import (
-    AskStep,
     Aspect,
+    AspectEvidence,
     LinkedSet,
     RequirementContext,
-    T,
 )
 from testbench_ai_service.utils.traceability.review_writer import (
     WriteOutcome,
@@ -104,11 +104,7 @@ def _without_linked_tests(loaded: RequirementContext) -> CoverageResult:
 
 class CoverageChecker(Agent):
     AGENT_DATA_CLASS = CoverageCheckerData
-    STEP_DATA_CLASSES: ClassVar[dict[str, type[AgentData]]] = {
-        "aspects": AspectsData,
-        "interpretation": InterpretationData,
-        "gaps": GapsData,
-    }
+    STEPS = (ASPECTS, INTERPRETATION, GAPS)
     ARGS_CLASS = CoverageCheckerArgs
     args: CoverageCheckerArgs
     REQUIRED_PERMISSIONS = frozenset(
@@ -268,7 +264,7 @@ class CoverageChecker(Agent):
             await current_job().warn(
                 self._job_text(context, "reduced_mode", requirement=loaded.requirement_ref)
             )
-        ask = self._ask(context, llm_client)
+        ask: AskStep = partial(self.ask_step, context=context, llm_client=llm_client)
         n_sets = len(loaded.linked_sets)
         await current_job().progress(0, n_sets, self._job_text(context, "progress.aspects"))
         try:
@@ -321,19 +317,6 @@ class CoverageChecker(Agent):
     async def _fail_job(self, context: ExecutionContext, key: str, **values: str | None) -> None:
         await current_job().fail(self._job_text(context, key, **values))
 
-    def _ask(self, context: ExecutionContext, llm_client: LLMClient) -> AskStep:
-        async def ask(step: str, schema: type[T], agent_data: AgentData) -> T:
-            return await self.get_structured_ai_response(
-                llm_client,
-                context.llm_config,
-                context.prompt_config,
-                schema,
-                agent_data,
-                step=step,
-            )
-
-        return ask
-
     async def _interpret_sets(
         self,
         ask: AskStep,
@@ -342,34 +325,36 @@ class CoverageChecker(Agent):
         context: ExecutionContext,
     ) -> list[SetResult]:
         """Interpret the linked sets in parallel; a failing set does not stop the others."""
-        semaphore = asyncio.Semaphore(self.args.max_parallel_sets)
         requirement = render_requirement(loaded.requirement)
-        total = len(loaded.linked_sets)
         text = self._job_text(context, "progress.sets")
-        interpreted = 0
 
-        async def interpret(linked_set: LinkedSet) -> SetResult:
-            async with semaphore:
-                try:
-                    evidence = await interpret_set(
-                        ask, requirement, aspects, linked_set, self.args.max_test_cases_per_call
-                    )
-                except Exception as error:
-                    logger.error(
-                        "Interpreting test case set '%s' failed: %r", linked_set.path, error
-                    )
-                    evidence = None
-            nonlocal interpreted
-            interpreted += 1
-            await current_job().progress(interpreted, total, text)
-            return SetResult(
-                set_key=linked_set.key,
-                spec_status=linked_set.spec_status,
-                has_test_cases=bool(linked_set.test_cases),
-                evidence=evidence,
+        async def interpret(linked_set: LinkedSet) -> list[AspectEvidence]:
+            return await interpret_set(
+                ask, requirement, aspects, linked_set, self.args.max_test_cases_per_call
             )
 
-        return list(await asyncio.gather(*(interpret(s) for s in loaded.linked_sets)))
+        async def report(done: int, total: int) -> None:
+            await current_job().progress(done, total, text)
+
+        answers = await fan_out(
+            loaded.linked_sets,
+            interpret,
+            max_parallel=self.args.max_parallel_sets,
+            on_done=report,
+        )
+        results = []
+        for linked_set, answer in zip(loaded.linked_sets, answers, strict=True):
+            if isinstance(answer, Exception):
+                logger.error("Interpreting test case set '%s' failed: %r", linked_set.path, answer)
+            results.append(
+                SetResult(
+                    set_key=linked_set.key,
+                    spec_status=linked_set.spec_status,
+                    has_test_cases=bool(linked_set.test_cases),
+                    evidence=None if isinstance(answer, Exception) else answer,
+                )
+            )
+        return results
 
     async def _write_comments(
         self,

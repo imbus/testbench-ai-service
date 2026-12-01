@@ -6,12 +6,10 @@ An aspect must quote the requirement text, so aspects the model adds from experi
 """
 
 from testbench_ai_service.log import logger
-from testbench_ai_service.models.agent import AgentData
+from testbench_ai_service.models.agent import AgentData, AskStep, Step
 from testbench_ai_service.utils.html_utils import html_to_structured_text
 from testbench_ai_service.utils.rm_service import Requirement
-from testbench_ai_service.utils.traceability.models import AskStep, Aspect, AspectList
-
-STEP = "aspects"
+from testbench_ai_service.utils.traceability.models import Aspect, AspectList
 
 
 class AspectsData(AgentData):
@@ -19,6 +17,9 @@ class AspectsData(AgentData):
 
     requirement: str
     max_aspects: str
+
+
+ASPECTS = Step(AspectsData, AspectList)
 
 
 class NoAspectsError(ValueError):
@@ -96,8 +97,7 @@ async def decompose(ask: AskStep, requirement: Requirement, max_aspects: int) ->
         StructuredOutputError: The answer was not valid JSON even after the repair retry.
     """
     answer = await ask(
-        STEP,
-        AspectList,
+        ASPECTS,
         AspectsData(requirement=render_requirement(requirement), max_aspects=str(max_aspects)),
     )
     aspects = validate_aspects(answer, requirement_text(requirement), max_aspects)

@@ -25,13 +25,17 @@ from testbench_ai_service.exceptions import (
     handle_requests_http_error,
     handle_requests_transport_error,
 )
+from testbench_ai_service.jobs.handle import PrecheckRecorder, job_scope
 from testbench_ai_service.jobs.store import JobStore, get_job_store
 from testbench_ai_service.llm.factory import LLMFactory
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import (
     AgentArgs,
+    ExecutionContext,
+    PrecheckResult,
     TriggerAgentRequest,
     TriggerAgentResponse,
+    step_data_classes,
 )
 from testbench_ai_service.models.config import AgentConfig
 from testbench_ai_service.models.prompt import PromptDefinition
@@ -238,8 +242,71 @@ async def trigger_agent_execution(
         msg = get_translation("routes.error.insufficient_permissions", context.language)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
+    precheck_log = PrecheckRecorder(get_translation("jobs.step.precheck", context.language))
+    with job_scope(precheck_log):
+        precheck_result = await _checked_precheck(agent_key, agent, context, conn)
+
+    job_id = uuid4().hex
+    await job_store.run(
+        job_store.create,
+        job_id,
+        agent_key=agent_key,
+        user_key=context.user_key,
+        project_key=context.project_key,
+        project_name=context.project_name,
+        root_key=context.root_key,
+        root_uid=context.root_uid,
+        item_ids=precheck_result.items,
+        warnings=precheck_result.warnings,
+    )
+    precheck_steps = precheck_log.steps()
+    await job_store.run(job_store.set_steps, job_id, precheck_steps)
+
+    background_tasks.add_task(
+        _tracked_run_agent,
+        registry,
+        agent_key=agent_key,
+        agent=agent,
+        context=context,
+        conn=conn,
+        llm_factory=llm_factory,
+        item_ids=precheck_result.items,
+        usage_store=usage_store,
+        job_id=job_id,
+        job_store=job_store,
+        precheck_steps=precheck_steps,
+    )
+    logger.debug("Scheduled background task for agent '%s'", agent_key)
+
+    return TriggerAgentResponse(status="accepted", warnings=precheck_result.warnings, job_id=job_id)
+
+
+async def _checked_precheck(
+    agent_key: str, agent: Agent, context: ExecutionContext, conn: TBConnection
+) -> PrecheckResult:
+    """Check the user's roles and the prompt, then run the agent's precheck.
+
+    Every line logged here, TestBench calls included, ends up in the job's
+    precheck step.
+
+    Raises:
+        HTTPException 403: The user has none of the agent's roles.
+        HTTPException 409: The precheck failed.
+    """
+    logger.info(
+        "Precheck of agent '%s' on %s '%s' in project '%s'",
+        agent_key,
+        context.element_type,
+        context.root_key or context.root_uid,
+        context.project_name,
+    )
     if agent.ALLOWED_ROLES is not None:
         project_roles = set(get_project_roles(conn, context.project_key))
+        logger.info(
+            "Project roles of the user: %s",
+            ", ".join(sorted(str(getattr(role, "value", role)) for role in project_roles))
+            or "none",
+        )
         if project_roles.isdisjoint(agent.ALLOWED_ROLES):
             sorted_roles = sorted(agent.ALLOWED_ROLES, key=lambda r: (type(r).__name__, r.value))
             translated_roles = [
@@ -269,6 +336,13 @@ async def trigger_agent_execution(
         precheck_duration,
     )
     logger.debug("Precheck result for agent '%s': %s", agent_key, precheck_result)
+    logger.info(
+        "Precheck %s in %.2f s: %d items to process, %d warnings",
+        "passed" if precheck_result.passed else "failed",
+        precheck_duration,
+        len(precheck_result.items),
+        len(precheck_result.warnings),
+    )
 
     if not precheck_result.passed:
         logger.debug("Conflict: The precheck failed for agent '%s'.", agent_key)
@@ -282,37 +356,7 @@ async def trigger_agent_execution(
             status_code=status.HTTP_409_CONFLICT,
             detail=detail,
         )
-
-    job_id = uuid4().hex
-    await job_store.run(
-        job_store.create,
-        job_id,
-        agent_key=agent_key,
-        user_key=context.user_key,
-        project_key=context.project_key,
-        project_name=context.project_name,
-        root_key=context.root_key,
-        root_uid=context.root_uid,
-        item_ids=precheck_result.items,
-        warnings=precheck_result.warnings,
-    )
-
-    background_tasks.add_task(
-        _tracked_run_agent,
-        registry,
-        agent_key=agent_key,
-        agent=agent,
-        context=context,
-        conn=conn,
-        llm_factory=llm_factory,
-        item_ids=precheck_result.items,
-        usage_store=usage_store,
-        job_id=job_id,
-        job_store=job_store,
-    )
-    logger.debug("Scheduled background task for agent '%s'", agent_key)
-
-    return TriggerAgentResponse(status="accepted", warnings=precheck_result.warnings, job_id=job_id)
+    return precheck_result
 
 
 async def _tracked_run_agent(registry: TaskRegistry, agent_key: str, **kwargs) -> None:
@@ -362,7 +406,7 @@ def validate_template_and_agent_vars(context, agent):
         logger.error(error_msg)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error_msg)
 
-    step_errors = step_agent_variable_errors(prompt_file, getattr(agent, "STEP_DATA_CLASSES", {}))
+    step_errors = step_agent_variable_errors(prompt_file, step_data_classes(agent))
     if step_errors:
         error_msg = (
             f"Step variable validation failed for '{prompt_file}'. "

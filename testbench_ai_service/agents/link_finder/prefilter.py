@@ -6,7 +6,6 @@ is never looked at again. Batches run in parallel; a failing batch is logged and
 sets are lost for this run, the others still count.
 """
 
-import asyncio
 from collections.abc import Mapping
 from typing import Protocol
 
@@ -20,12 +19,11 @@ from testbench_ai_service.agents.link_finder.model import (
     TestCaseSetSummary,
 )
 from testbench_ai_service.log import logger
-from testbench_ai_service.models.agent import AgentData
+from testbench_ai_service.models.agent import AgentData, AskStep, Step
+from testbench_ai_service.utils.fan_out import fan_out
 from testbench_ai_service.utils.html_utils import visible_text
 from testbench_ai_service.utils.traceability.interpretation import batches, render_aspects
-from testbench_ai_service.utils.traceability.models import AskStep, Aspect
-
-STEP = "prefilter"
+from testbench_ai_service.utils.traceability.models import Aspect
 
 #: Characters of the set description the prefilter sees.
 SHORT_DESCRIPTION_LENGTH = 300
@@ -37,6 +35,9 @@ class PrefilterData(AgentData):
     requirement: str
     aspects: str
     test_case_sets: str
+
+
+PREFILTER = Step(PrefilterData, PrefilterAnswer)
 
 
 class Prefilter(Protocol):
@@ -112,40 +113,34 @@ class LlmPrefilter:
     async def run(
         self, requirement: str, aspects: list[Aspect], sets: list[TestCaseSetSummary]
     ) -> PrefilterResult:
-        semaphore = asyncio.Semaphore(self.max_parallel)
         rendered_aspects = render_aspects(aspects)
 
-        async def screen(batch: list[TestCaseSetSummary]) -> list[PrefilterHit] | None:
-            async with semaphore:
-                try:
-                    answer = await self.ask(
-                        STEP,
-                        PrefilterAnswer,
-                        PrefilterData(
-                            requirement=requirement,
-                            aspects=rendered_aspects,
-                            test_case_sets=render_summaries(batch),
-                        ),
-                    )
-                except Exception as error:
-                    logger.error(
-                        "Prefiltering %d test case sets (%s ...) failed: %r",
-                        len(batch),
-                        batch[0].path,
-                        error,
-                    )
-                    return None
+        async def screen(batch: list[TestCaseSetSummary]) -> list[PrefilterHit]:
+            answer = await self.ask(
+                PREFILTER,
+                PrefilterData(
+                    requirement=requirement,
+                    aspects=rendered_aspects,
+                    test_case_sets=render_summaries(batch),
+                ),
+            )
             return answer.hits
 
         chunks = batches(sets, self.batch_size)
-        answers = await asyncio.gather(*(screen(chunk) for chunk in chunks))
-        hits = [hit for answer in answers if answer for hit in answer]
-        unscreened = [
-            summary.key
-            for chunk, answer in zip(chunks, answers, strict=True)
-            if answer is None
-            for summary in chunk
-        ]
+        answers = await fan_out(chunks, screen, max_parallel=self.max_parallel)
+        hits: list[PrefilterHit] = []
+        unscreened: list[str] = []
+        for chunk, answer in zip(chunks, answers, strict=True):
+            if isinstance(answer, Exception):
+                logger.error(
+                    "Prefiltering %d test case sets (%s ...) failed: %r",
+                    len(chunk),
+                    chunk[0].path,
+                    answer,
+                )
+                unscreened.extend(summary.key for summary in chunk)
+            else:
+                hits.extend(answer)
         return PrefilterResult(
             hits=validate_hits(hits, sets, self.max_candidates),
             sets_screened=len(sets),

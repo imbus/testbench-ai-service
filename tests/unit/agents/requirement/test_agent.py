@@ -11,7 +11,11 @@ import requests
 import testbench_ai_service
 from testbench_ai_service.agents.generate_test_ideas import agent as agent_module
 from testbench_ai_service.agents.generate_test_ideas import utils as utils_module
-from testbench_ai_service.agents.generate_test_ideas.agent import RequirementAgent
+from testbench_ai_service.agents.generate_test_ideas.agent import (
+    GROUPING,
+    IDEAS,
+    RequirementAgent,
+)
 from testbench_ai_service.agents.generate_test_ideas.model import (
     ExtendedRequirement,
     IdeaGroup,
@@ -169,15 +173,20 @@ def _wire_test_case_sets(monkeypatch, state: SimpleNamespace) -> None:
     monkeypatch.setattr(utils_module, "delete_test_case_set", _delete)
 
 
+#: The positions the agent asks its steps at, as ``get_structured_ai_response`` gets them.
+STEP_GROUPING = RequirementAgent.STEPS.index(GROUPING)
+STEP_IDEAS = RequirementAgent.STEPS.index(IDEAS)
+
+
 def _answer(state: SimpleNamespace, schema, agent_data, step):
-    """What the faked model answers to a step of the prompt."""
-    if step == "grouping":
+    """What the faked model answers to a step of the prompt, named by its position."""
+    if step == STEP_GROUPING:
         assert schema is RequirementGrouping
         state.grouping_calls.append(agent_data)
         if state.grouping_error is not None:
             raise state.grouping_error
         return state.grouping_result
-    assert step == "ideas"
+    assert step == STEP_IDEAS
     assert schema is TestIdeaResult
     state.ai_calls.append(agent_data)
     if state.ai_error is not None:
@@ -930,7 +939,7 @@ class TestGrouping:
 
         async def _slow(self, llm_client, llm_config, prompt_config, schema, agent_data, step):
             nonlocal running, most_at_once
-            if step == "grouping":
+            if step == STEP_GROUPING:
                 return RequirementGrouping()
             running += 1
             most_at_once = max(most_at_once, running)

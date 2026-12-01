@@ -6,6 +6,8 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 JobStatus = Literal["running", "succeeded", "failed"]
+StepStatus = Literal["running", "succeeded", "failed"]
+LogLevelName = Literal["info", "warning", "error"]
 
 
 class JobProgress(BaseModel):
@@ -36,10 +38,36 @@ class JobSummary(BaseModel):
     finished_at: datetime | None
 
 
+class JobLogLine(BaseModel):
+    """One line of a step's log."""
+
+    at: datetime
+    level: LogLevelName
+    message: str
+
+
+class JobStep(BaseModel):
+    """One phase of a job, as the job page lists it, with what was logged during it.
+
+    ``done``/``total`` are the job's progress while the step ran; ``dropped``
+    counts the log lines left out once the step's log was full.
+    """
+
+    name: str
+    status: StepStatus
+    started_at: datetime
+    finished_at: datetime | None = None
+    done: int | None = None
+    total: int | None = None
+    lines: list[JobLogLine] = []
+    dropped: int = 0
+
+
 class JobDetail(JobSummary):
-    """A job including its report."""
+    """A job including its report and its steps."""
 
     report: Any | None = None
+    steps: list[JobStep] = []
 
 
 class JobViewTicket(BaseModel):

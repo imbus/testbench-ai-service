@@ -352,6 +352,31 @@ export interface JobSummary {
 /** `report` is stored as the agent returned it; its shape depends on `report_type`. */
 export interface JobDetail extends JobSummary {
   report: unknown
+  /** Absent from a service from before steps were kept. */
+  steps?: JobStep[]
+}
+
+/** A step has the same three states as its job. */
+export type StepStatus = JobStatus
+
+export interface JobLogLine {
+  at: string
+  level: 'info' | 'warning' | 'error'
+  message: string
+}
+
+/** One phase of a job with what the service logged during it. */
+export interface JobStep {
+  name: string
+  status: StepStatus
+  started_at: string
+  finished_at: string | null
+  /** The job's progress while the step ran. */
+  done: number | null
+  total: number | null
+  lines: JobLogLine[]
+  /** Log lines left out once the step's log was full. */
+  dropped: number
 }
 
 export type AspectKind = 'happy_path' | 'negative' | 'boundary' | 'non_functional'

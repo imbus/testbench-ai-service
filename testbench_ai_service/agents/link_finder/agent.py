@@ -11,7 +11,7 @@ hint for a human to decide on.
 
 import asyncio
 from collections.abc import Mapping
-from typing import ClassVar
+from functools import partial
 
 from pydantic import ValidationError
 from testbench2robotframework.json_reader import TestCaseSet
@@ -33,8 +33,8 @@ from testbench_ai_service.agents.link_finder.model import (
     resolve_run_options,
 )
 from testbench_ai_service.agents.link_finder.prefilter import (
+    PREFILTER,
     LlmPrefilter,
-    PrefilterData,
     summarize,
 )
 from testbench_ai_service.agents.link_finder.scoring import (
@@ -46,7 +46,7 @@ from testbench_ai_service.jobs.handle import current_job
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import (
-    AgentData,
+    AskStep,
     ElementType,
     ExecutionContext,
     PrecheckResult,
@@ -58,6 +58,7 @@ from testbench_ai_service.models.testbench import (
     RequirementAssignment,
 )
 from testbench_ai_service.utils.agent import check_min_testbench_version
+from testbench_ai_service.utils.fan_out import fan_out
 from testbench_ai_service.utils.html_utils import has_visible_text
 from testbench_ai_service.utils.i18n import get_translation
 from testbench_ai_service.utils.rm_service import Requirement
@@ -68,7 +69,7 @@ from testbench_ai_service.utils.testbench import (
 )
 from testbench_ai_service.utils.time_utils import current_time
 from testbench_ai_service.utils.traceability.aspects import (
-    AspectsData,
+    ASPECTS,
     decompose,
     render_requirement,
 )
@@ -81,14 +82,12 @@ from testbench_ai_service.utils.traceability.context import (
     test_case_set_detail,
 )
 from testbench_ai_service.utils.traceability.interpretation import (
-    InterpretationData,
+    INTERPRETATION,
     interpret_set,
 )
 from testbench_ai_service.utils.traceability.models import (
-    AskStep,
     Aspect,
     AspectEvidence,
-    T,
     TestCaseSetDetail,
 )
 from testbench_ai_service.utils.traceability.review_writer import (
@@ -127,11 +126,7 @@ def other_requirements(
 
 class LinkFinder(Agent):
     AGENT_DATA_CLASS = LinkFinderData
-    STEP_DATA_CLASSES: ClassVar[dict[str, type[AgentData]]] = {
-        "aspects": AspectsData,
-        "prefilter": PrefilterData,
-        "interpretation": InterpretationData,
-    }
+    STEPS = (ASPECTS, PREFILTER, INTERPRETATION)
     ARGS_CLASS = LinkFinderArgs
     args: LinkFinderArgs
     REQUIRED_PERMISSIONS = frozenset(
@@ -334,7 +329,7 @@ class LinkFinder(Agent):
             await self._fail_job(context, "no_sets_loaded", requirement=ref)
             return None
 
-        ask = self._ask(context, llm_client)
+        ask: AskStep = partial(self.ask_step, context=context, llm_client=llm_client)
         await current_job().progress(0, 3, self._job_text(context, "progress.aspects"))
         try:
             aspects = await decompose(ask, requirement, self.args.max_aspects)
@@ -447,19 +442,6 @@ class LinkFinder(Agent):
     async def _fail_job(self, context: ExecutionContext, key: str, **values: str | None) -> None:
         await current_job().fail(self._job_text(context, key, **values))
 
-    def _ask(self, context: ExecutionContext, llm_client: LLMClient) -> AskStep:
-        async def ask(step: str, schema: type[T], agent_data: AgentData) -> T:
-            return await self.get_structured_ai_response(
-                llm_client,
-                context.llm_config,
-                context.prompt_config,
-                schema,
-                agent_data,
-                step=step,
-            )
-
-        return ask
-
     async def _interpret_candidates(
         self,
         ask: AskStep,
@@ -468,26 +450,23 @@ class LinkFinder(Agent):
         candidates: list[TestCaseSetDetail],
     ) -> list[tuple[TestCaseSetDetail, list[AspectEvidence] | None]]:
         """Interpret the candidates in parallel; ``None`` for a candidate that failed."""
-        semaphore = asyncio.Semaphore(self.args.max_parallel_sets)
 
-        async def interpret(
-            candidate: TestCaseSetDetail,
-        ) -> tuple[TestCaseSetDetail, list[AspectEvidence] | None]:
-            async with semaphore:
-                try:
-                    evidence = await interpret_set(
-                        ask, requirement, aspects, candidate, self.args.max_test_cases_per_call
-                    )
-                except Exception as error:
-                    logger.error(
-                        "Interpreting candidate test case set '%s' failed: %r",
-                        candidate.path,
-                        error,
-                    )
-                    evidence = None
-            return candidate, evidence
+        async def interpret(candidate: TestCaseSetDetail) -> list[AspectEvidence]:
+            return await interpret_set(
+                ask, requirement, aspects, candidate, self.args.max_test_cases_per_call
+            )
 
-        return list(await asyncio.gather(*(interpret(c) for c in candidates)))
+        answers = await fan_out(candidates, interpret, max_parallel=self.args.max_parallel_sets)
+        interpreted: list[tuple[TestCaseSetDetail, list[AspectEvidence] | None]] = []
+        for candidate, answer in zip(candidates, answers, strict=True):
+            if isinstance(answer, Exception):
+                logger.error(
+                    "Interpreting candidate test case set '%s' failed: %r", candidate.path, answer
+                )
+                interpreted.append((candidate, None))
+            else:
+                interpreted.append((candidate, answer))
+        return interpreted
 
     def _score(
         self,

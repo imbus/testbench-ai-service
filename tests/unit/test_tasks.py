@@ -12,13 +12,15 @@ from testbench2robotframework.json_reader import TestBenchJsonReader
 
 from testbench_ai_service.agents.test_case_set_reviewer.agent import TestCaseSetReviewer
 from testbench_ai_service.config import DEFAULT_AGENTS, AppConfig
-from testbench_ai_service.jobs.handle import current_job
+from testbench_ai_service.jobs.handle import PrecheckRecorder, current_job
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.llm.base import LLMClient, NoLLMClient
+from testbench_ai_service.llm.job_log import JobLoggingClient
 from testbench_ai_service.log import LogContextFilter, log_run_id
 from testbench_ai_service.log import logger as service_logger
 from testbench_ai_service.models.agent import AgentResult, ExecutionContext
 from testbench_ai_service.models.config import LLMConfig, PromptConfig
+from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.testbench import (
     OptionalUser,
     RichTextInfo,
@@ -451,7 +453,9 @@ class TestRunAgentWithoutLLM:
                 item_ids=[],
             )
 
-        assert agent.run.call_args.kwargs["llm_client"] is llm_factory.get_client.return_value
+        llm_client = agent.run.call_args.kwargs["llm_client"]
+        assert isinstance(llm_client, JobLoggingClient)
+        assert llm_client.inner is llm_factory.get_client.return_value
 
     async def test_the_configured_model_picks_the_client(self):
         # An agent model of another provider than the prompt's default must
@@ -503,6 +507,10 @@ class TestRunAgentJobLifecycle:
         agent.USES_LLM = False
         agent.run = AsyncMock()
         return agent
+
+    @pytest.fixture(autouse=True)
+    def translations(self):
+        load_translations()
 
     @pytest.fixture
     def ctx(self):
@@ -567,6 +575,56 @@ class TestRunAgentJobLifecycle:
         finally:
             service_logger.removeFilter(spy)
         assert run_ids == ["j1"]
+
+    async def test_run_records_steps_with_agent_phases_and_logs(self, agent, ctx, store):
+        ctx.language = LanguageOption.GERMAN
+
+        async def run(**_):
+            await current_job().progress(0, 2, "Aspekte")
+            service_logger.warning("one set is locked")
+
+        agent.run.side_effect = run
+        await self._run(agent, ctx, store)
+        steps = store.get("j1", "u1").steps
+        assert [(s.name, s.status) for s in steps] == [
+            ("Vorbereiten", "succeeded"),
+            ("Aspekte", "succeeded"),
+        ]
+        assert ("warning", "one set is locked") in [
+            (line.level, line.message) for line in steps[1].lines
+        ]
+
+    async def test_the_precheck_step_comes_first(self, agent, ctx, store):
+        ctx.language = LanguageOption.ENGLISH
+        recorder = PrecheckRecorder("Precheck")
+        recorder.log("info", "Found 2 test case sets")
+
+        await run_agent(
+            "a",
+            agent,
+            ctx,
+            MagicMock(),
+            MagicMock(),
+            ["i"],
+            job_id="j1",
+            job_store=store,
+            precheck_steps=recorder.steps(),
+        )
+
+        steps = store.get("j1", "u1").steps
+        assert [(s.name, s.status) for s in steps] == [
+            ("Precheck", "succeeded"),
+            ("Prepare", "succeeded"),
+        ]
+        assert [line.message for line in steps[0].lines] == ["Found 2 test case sets"]
+
+    async def test_failing_run_marks_the_running_step_failed(self, agent, ctx, store):
+        ctx.language = LanguageOption.ENGLISH
+        agent.run.side_effect = RuntimeError("boom")
+        await self._run(agent, ctx, store)
+        last = store.get("j1", "u1").steps[-1]
+        assert (last.name, last.status) == ("Prepare", "failed")
+        assert any(line.level == "error" and "boom" in line.message for line in last.lines)
 
     async def test_without_job_store_behaves_as_before(self, agent, ctx):
         await run_agent("a", agent, ctx, MagicMock(), MagicMock(), ["i"])

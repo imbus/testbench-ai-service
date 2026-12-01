@@ -1,6 +1,7 @@
 """Reading the linked test cases against the aspects."""
 
 from testbench_ai_service.utils.traceability.interpretation import (
+    INTERPRETATION,
     batches,
     interpret_set,
     render_test_case,
@@ -104,9 +105,8 @@ def test_a_test_case_renders_parameters_phases_and_checks():
 async def test_a_large_set_is_interpreted_in_batches_and_merged():
     seen_batches = []
 
-    async def ask(step, schema, agent_data):
-        assert step == "interpretation"
-        assert schema is SetInterpretation
+    async def ask(step, agent_data):
+        assert step is INTERPRETATION
         keys = [
             line.split()[-1]
             for line in agent_data["test_cases"].splitlines()
@@ -128,7 +128,7 @@ async def test_a_large_set_is_interpreted_in_batches_and_merged():
 
 
 async def test_a_set_without_test_cases_asks_nothing():
-    async def ask(step, schema, agent_data):
+    async def ask(step, agent_data):
         raise AssertionError("must not be called")
 
     assert await interpret_set(ask, "REQ-42: Login", ASPECTS, _set(0), batch_size=2) == []

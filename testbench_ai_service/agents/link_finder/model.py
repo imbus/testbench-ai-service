@@ -164,5 +164,5 @@ class LinkFinderResult(BaseModel):
 class LinkFinderData(AgentData):
     """Template variables of the variant's ``messages``, which this agent leaves empty.
 
-    Each step has its own data class; see ``LinkFinder.STEP_DATA_CLASSES``.
+    Each step has its own data class; see ``LinkFinder.STEPS``.
     """

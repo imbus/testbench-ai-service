@@ -11,6 +11,7 @@ import type {
 import { type Lang, type Translations, useLang } from '../../i18n'
 import { formatActivityTime } from '../Status'
 import { CoverageReport } from './CoverageReport'
+import { JobSteps } from './JobSteps'
 import { LinkFinderReport } from './LinkFinderReport'
 
 export const STATUS_COLORS: Record<JobStatus, string> = {
@@ -154,8 +155,9 @@ export function JobDetailView({ job }: { job: JobDetail }) {
       </div>
       <div>
         <StatusLabel job={job} />
-        <Progress job={job} />
+        {!job.steps?.length && <Progress job={job} />}
       </div>
+      {!!job.steps?.length && <JobSteps steps={job.steps} />}
       {job.error && (
         <div style={{ color: STATUS_COLORS.failed }}>
           <span className="card-kicker">{t('jobError')}</span>

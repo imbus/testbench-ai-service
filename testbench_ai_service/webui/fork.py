@@ -149,7 +149,9 @@ def build_fork(
             "messages": copy(variant.messages),
         }
         if variant.steps:
-            forked["steps"] = {step: copy(templates) for step, templates in variant.steps.items()}
+            forked["steps"] = [
+                {"name": step.name, "messages": copy(step.messages)} for step in variant.steps
+            ]
         document["variants"].append(forked)
 
     target_prompt = target_dir / "prompt.yaml"

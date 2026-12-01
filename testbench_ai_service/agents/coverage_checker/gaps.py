@@ -5,10 +5,7 @@ exists and the titles of the linked sets, not the whole context.
 """
 
 from testbench_ai_service.agents.coverage_checker.model import AspectCoverage, GapList
-from testbench_ai_service.models.agent import AgentData
-from testbench_ai_service.utils.traceability.models import AskStep
-
-STEP = "gaps"
+from testbench_ai_service.models.agent import AgentData, AskStep, Step
 
 
 class GapsData(AgentData):
@@ -17,6 +14,9 @@ class GapsData(AgentData):
     requirement: str
     gaps: str
     test_case_sets: str
+
+
+GAPS = Step(GapsData, GapList)
 
 
 def render_gaps(coverages: list[AspectCoverage]) -> str:
@@ -54,8 +54,7 @@ async def explain_gaps(
     if all(coverage.status == "covered" for coverage in coverages):
         return coverages
     answer = await ask(
-        STEP,
-        GapList,
+        GAPS,
         GapsData(
             requirement=requirement,
             gaps=render_gaps(coverages),

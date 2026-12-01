@@ -23,6 +23,7 @@ from testbench_cli_reporter.testbench import Connection as TBConnection
 
 from testbench_ai_service.auth import is_jwt
 from testbench_ai_service.log import logger
+from testbench_ai_service.middlewares import label_outbound_session
 from testbench_ai_service.models.agent import AgentArgs
 from testbench_ai_service.models.testbench import RequirementAssignment
 from testbench_ai_service.transport import (
@@ -446,6 +447,7 @@ def _rm_session(rm_service: RmServiceArgs) -> requests.Session:
     )
     session.mount("http://", adapter)
     session.mount("https://", adapter)
+    label_outbound_session(session, "RM service")
     return session
 
 

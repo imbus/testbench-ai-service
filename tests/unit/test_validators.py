@@ -202,9 +202,10 @@ variants:
   - name: "A"
     messages: []
     steps:
-      aspects:
-        - role: "system"
-          file: "aspects_system.jinja"
+      - name: "Aspects"
+        messages:
+          - role: "system"
+            file: "aspects_system.jinja"
 """
 
 BOTH_PROMPT = """\
@@ -217,9 +218,10 @@ variants:
       - role: "user"
         text: "hi"
     steps:
-      aspects:
-        - role: "user"
-          text: "hi"
+      - name: "Aspects"
+        messages:
+          - role: "user"
+            text: "hi"
 """
 
 

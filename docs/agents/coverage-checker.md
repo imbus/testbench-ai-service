@@ -80,4 +80,4 @@ max_parallel_sets = 4
 max_test_cases_per_call = 20
 ```
 
-The prompt uses one variant with three **steps** (`aspects`, `interpretation`, `gaps`). The web console shows the steps read-only; edit their template files directly.
+The prompt uses one variant with three **steps**, run in this order: aspects, interpretation, gaps. The web console shows the steps read-only; edit their template files directly.

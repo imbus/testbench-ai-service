@@ -90,6 +90,133 @@ def remove_block(comment_html: str, pattern: re.Pattern[str]) -> str | None:
     return separated.sub("", inner, count=1).strip()
 
 
+_DIV_TAG = re.compile(r"<(/?)div\b[^>]*>", re.IGNORECASE)
+
+
+def _marked_div_span(html: str, block_id: str) -> tuple[int, int] | None:
+    """Start and end of the ``<div id=block_id>`` element in *html*, or ``None``.
+
+    The element holds further ``div`` elements, so its end is found by counting the
+    opening and closing tags, not by a pattern. A ``div`` that is never closed runs
+    to the end of the text.
+    """
+    opening = re.compile(
+        rf"<div\b[^>]*?\bid\s*=\s*([\"']?){re.escape(block_id)}\1(?=[\s>/])[^>]*>", re.IGNORECASE
+    )
+    start = opening.search(html)
+    if start is None:
+        return None
+    depth = 1
+    for tag in _DIV_TAG.finditer(html, start.end()):
+        depth += -1 if tag.group(1) else 1
+        if depth == 0:
+            return start.start(), tag.end()
+    return start.start(), len(html)
+
+
+def has_marked_block(comment_html: str | None, block_id: str) -> bool:
+    """Whether the comment holds the block of the agent that marks its block with *block_id*."""
+    return _marked_div_span(comment_html or "", block_id) is not None
+
+
+def render_marked_block(
+    block_id: str, heading: str, body: str, disclaimer: str, timestamp: str
+) -> str:
+    """One block per set, wrapped in ``<div id=block_id>`` so it is found again by its ID.
+
+    *body* is plain text and keeps its line breaks. The ID does not depend on the
+    language, so a run in one language replaces the block written in another.
+    """
+    return f"<div id='{escape(block_id)}'>{render_block(heading, None, body, disclaimer, timestamp)}</div>"
+
+
+def render_marked_html_block(
+    block_id: str, heading: str, body_html: str, disclaimer: str, timestamp: str
+) -> str:
+    """Like :func:`render_marked_block`, but *body_html* is markup the caller escaped itself."""
+    return (
+        f"<div id='{escape(block_id)}'>"
+        f"<b>{escape(heading)} - {escape(timestamp)}</b><br/>"
+        f"<div>{body_html}</div>"
+        f"{build_disclaimer_html(escape(disclaimer))}"
+        f"</div>"
+    )
+
+
+def replace_marked_block(comment_html: str, block_id: str, block: str) -> str:
+    """The comment with the block marked *block_id* replaced, or *block* put on top.
+
+    Returns the inner HTML, without ``<html>``/``<body>`` wrapper.
+    """
+    inner = strip_html_body_tags(comment_html or "").strip()
+    span = _marked_div_span(inner, block_id)
+    if span is not None:
+        return f"{inner[: span[0]]}{block}{inner[span[1] :]}"
+    if not has_visible_text(inner):
+        return block
+    return f"{block}<br/>{inner}"
+
+
+def remove_marked_block(comment_html: str, block_id: str) -> str | None:
+    """The comment without the block marked *block_id*, or ``None`` if it has none.
+
+    The ``<br/>`` that separated the block from the rest of the comment goes with it.
+    Returns the inner HTML, without ``<html>``/``<body>`` wrapper.
+    """
+    inner = strip_html_body_tags(comment_html or "").strip()
+    span = _marked_div_span(inner, block_id)
+    if span is None:
+        return None
+    rest = re.sub(r"^\s*<br\s*/?>", "", inner[span[1] :], count=1, flags=re.IGNORECASE)
+    return f"{inner[: span[0]]}{rest}".strip()
+
+
+async def write_marked_review_block(
+    conn: TBConnection,
+    project_key: str,
+    tov_key: str,
+    user_key: str,
+    test_case_set: TestCaseSetDetail,
+    block_id: str,
+    block: str,
+) -> WriteOutcome:
+    """Put *block* into the set's review comment, replacing the one marked *block_id*.
+
+    Same locking and error handling as :func:`write_review_block`.
+    """
+    return await _update_review_comment(
+        conn,
+        project_key,
+        tov_key,
+        user_key,
+        test_case_set,
+        lambda comment: replace_marked_block(comment, block_id, block),
+    )
+
+
+async def remove_marked_review_block(
+    conn: TBConnection,
+    project_key: str,
+    tov_key: str,
+    user_key: str,
+    test_case_set: TestCaseSetDetail,
+    block_id: str,
+) -> WriteOutcome:
+    """Remove the block marked *block_id* from the set's review comment, if it is there.
+
+    Same locking and error handling as :func:`write_review_block`; a comment without
+    the block is left as it is and reported as written.
+    """
+    return await _update_review_comment(
+        conn,
+        project_key,
+        tov_key,
+        user_key,
+        test_case_set,
+        lambda comment: remove_marked_block(comment, block_id),
+    )
+
+
 async def _patch_review_comment(
     conn: TBConnection, project_key: str, spec_key: str, html: str
 ) -> None:

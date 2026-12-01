@@ -1,4 +1,5 @@
 import time
+from typing import Any
 from uuid import uuid4
 
 from testbench_cli_reporter.testbench import Connection as TBConnection
@@ -8,10 +9,12 @@ from testbench_ai_service.jobs.handle import JobHandle, current_job, job_scope
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.llm.base import LLMClient, NoLLMClient
 from testbench_ai_service.llm.factory import LLMFactory
+from testbench_ai_service.llm.job_log import JobLoggingClient
 from testbench_ai_service.log import log_context, logger
 from testbench_ai_service.models.agent import ExecutionContext
 from testbench_ai_service.usage import UsageRecordingClient, UsageStore
 from testbench_ai_service.utils.build_prompt_utils import get_prompt_model
+from testbench_ai_service.utils.i18n import get_translation
 
 _MAX_ERROR_LENGTH = 500
 
@@ -26,6 +29,8 @@ async def run_agent(
     usage_store: UsageStore | None = None,
     job_id: str | None = None,
     job_store: JobStore | None = None,
+    *,
+    precheck_steps: list[dict[str, Any]] | None = None,
 ):
     """
     Resolves the LLM client and delegates execution to the agent.
@@ -41,6 +46,8 @@ async def run_agent(
         job_id:    Id of the job tracking this run; also the log run id. A fresh id
                    is made when ``None``.
         job_store: Where the job is kept; ``None`` tracks no job.
+        precheck_steps: The job's steps recorded during the precheck; the run's
+                   steps follow them.
 
     Every record logged during the run carries the triggering user, the
     project, the agent and a fresh run id, which is what lets the console show
@@ -56,18 +63,20 @@ async def run_agent(
         if job_store is None:
             await _run_agent(agent_key, agent, context, conn, llm_factory, item_ids, usage_store)
             return
-        with job_scope(JobHandle(run_id, job_store)):
-            await _run_agent(
-                agent_key,
-                agent,
-                context,
-                conn,
-                llm_factory,
-                item_ids,
-                usage_store,
-                run_id,
-                job_store,
-            )
+        handle = JobHandle(run_id, job_store, steps=precheck_steps)
+        with job_scope(handle):
+            async with handle.live():
+                await _run_agent(
+                    agent_key,
+                    agent,
+                    context,
+                    conn,
+                    llm_factory,
+                    item_ids,
+                    usage_store,
+                    run_id,
+                    job_store,
+                )
 
 
 async def _run_agent(
@@ -82,6 +91,9 @@ async def _run_agent(
     job_store: JobStore | None = None,
 ):
     start_time = time.time()
+    job = current_job()
+    if job_store is not None:
+        await job.step(get_translation("jobs.step.prepare", context.language))
     logger.info(
         "Agent started | agent='%s' | project='%s'",
         agent_key,
@@ -99,18 +111,20 @@ async def _run_agent(
             if usage_store is not None:
                 provider = llm_factory.resolve_provider(context.llm_config, prompt_model)
                 llm_client = UsageRecordingClient(llm_client, usage_store, str(provider))
+            llm_client = JobLoggingClient(llm_client)
         else:
             llm_client = NoLLMClient()
         logger.debug("Initialised llm_client for agent '%s': %s", agent_key, llm_client.__class__)
 
         await agent.run(context=context, conn=conn, llm_client=llm_client, item_ids=item_ids)
+        await job.end("succeeded")
         if job_store is not None and job_id is not None:
             await job_store.run(job_store.finish, job_id, "succeeded")
 
         duration = time.time() - start_time
         logger.info(
             "Agent completed%s | agent='%s' | project='%s' | duration=%.2fs",
-            ", job failed" if current_job().failed else "",
+            ", job failed" if job.failed else "",
             agent_key,
             context.project_name,
             duration,
@@ -123,6 +137,7 @@ async def _run_agent(
             e,
             exc_info=True,
         )
+        await job.end("failed")
         if job_store is not None and job_id is not None:
             # A fail() the agent called before already ended the job; finish keeps that first outcome.
             await job_store.run(job_store.finish, job_id, "failed", repr(e)[:_MAX_ERROR_LENGTH])

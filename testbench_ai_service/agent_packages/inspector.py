@@ -25,6 +25,7 @@ from testbench_ai_service import __version__
 from testbench_ai_service.agent_packages.models import AgentReport, InspectionReport
 from testbench_ai_service.agent_packages.wheel import ENTRY_POINT_GROUP
 from testbench_ai_service.agents.base import Agent
+from testbench_ai_service.models.agent import step_data_classes
 from testbench_ai_service.utils.prompt_utils import (
     step_agent_variable_errors,
     template_variables,
@@ -148,7 +149,7 @@ def _check_prompts(folder: Path, report: AgentReport, agent_class: type[Agent]) 
         if not validate_agent_variable(used, report.data_fields):
             undeclared = sorted(used - {f"agent.{name}" for name in report.data_fields})
             report.errors.append(f"{relative} uses undeclared agent variables: {undeclared}")
-        for error in step_agent_variable_errors(prompt_file, agent_class.STEP_DATA_CLASSES):
+        for error in step_agent_variable_errors(prompt_file, step_data_classes(agent_class)):
             report.errors.append(f"{relative}: {error}")
 
 
@@ -204,10 +205,9 @@ def _inspect_agent(name: str, value: str) -> AgentReport:
         else:
             report.data_fields = _field_names(data_class)
             report.context_sample = agent_data_sample(data_class)
-        report.step_fields = {
-            step: _field_names(step_class)
-            for step, step_class in agent_class.STEP_DATA_CLASSES.items()
-        }
+        report.step_fields = [
+            _field_names(step_class) for step_class in step_data_classes(agent_class)
+        ]
         report.uses_llm = bool(agent_class.USES_LLM)
         endpoint_path = getattr(agent_class, "DEFAULT_ENDPOINT_PATH", None)
         report.default_endpoint_path = endpoint_path if isinstance(endpoint_path, str) else None

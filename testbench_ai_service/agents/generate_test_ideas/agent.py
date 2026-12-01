@@ -10,14 +10,14 @@ warning, so the user sees why (409) instead of an accepted run that silently wri
 nothing. What it loaded
 is handed to ``run`` on the instance: ``load_agent`` builds one per request.
 
-``run`` asks the model in two steps of the prompt variant. ``grouping`` reads all
-requirements once and answers which of them belong together. ``ideas`` is then
-asked once per group, the groups in parallel, and what the groups return is
-merged into one result that is written to TestBench.
+``run`` asks the model in the two steps of the prompt variant, in the order
+``prompt.yaml`` lists them. The first reads all requirements once and answers which
+of them belong together. The second is then asked once per group, the groups in
+parallel, and what the groups return is merged into one result that is written to
+TestBench.
 """
 
 import asyncio
-from typing import ClassVar
 
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
@@ -56,7 +56,7 @@ from testbench_ai_service.agents.generate_test_ideas.utils import (
 from testbench_ai_service.jobs.handle import current_job
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
-from testbench_ai_service.models.agent import AgentData, ExecutionContext, PrecheckResult
+from testbench_ai_service.models.agent import ExecutionContext, PrecheckResult, Step
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.testbench import (
     PermissionWithCode,
@@ -74,16 +74,14 @@ from testbench_ai_service.utils.testbench import (
     post_project_tov_structure,
 )
 
-STEP_GROUPING = "grouping"
-STEP_IDEAS = "ideas"
+#: The steps of the prompt variant, in the order ``prompt.yaml`` lists them.
+GROUPING = Step(GroupingAgentData, RequirementGrouping)
+IDEAS = Step(RequirementAgentData, TestIdeaResult)
 
 
 class RequirementAgent(Agent):
     AGENT_DATA_CLASS = RequirementAgentData
-    STEP_DATA_CLASSES: ClassVar[dict[str, type[AgentData]]] = {
-        STEP_GROUPING: GroupingAgentData,
-        STEP_IDEAS: RequirementAgentData,
-    }
+    STEPS = (GROUPING, IDEAS)
     ARGS_CLASS = RequirementAgentArgs
     args: RequirementAgentArgs
     REQUIRED_PERMISSIONS = frozenset(
@@ -452,31 +450,25 @@ class RequirementAgent(Agent):
         total = len(groups)
         progress_text = _job_text(context, "progress.ideas")
         await job.progress(0, total, progress_text)
-        semaphore = asyncio.Semaphore(self.args.max_parallel_groups)
-        answered = 0
-        progress_lock = asyncio.Lock()
 
-        async def _for_group(group: list[Requirement]) -> TestIdeaResult:
-            nonlocal answered
-            async with semaphore:
-                result = await self._ideas_for_group(group, theme_context, context, llm_client)
-            async with progress_lock:
-                answered += 1
-                await job.progress(answered, total, progress_text)
-            return result
+        async def report(done: int, total: int) -> None:
+            await job.progress(done, total, progress_text)
 
-        answers = await asyncio.gather(
-            *(_for_group(group) for group in groups), return_exceptions=True
+        answers = await self.ask_many(
+            IDEAS,
+            [assemble_context(theme_context, group) for group in groups],
+            context=context,
+            llm_client=llm_client,
+            max_parallel=self.args.max_parallel_groups,
+            on_done=report,
         )
         results: list[TestIdeaResult] = []
         failures: list[Exception] = []
         failed_groups: list[str] = []
         for group, answer in zip(groups, answers, strict=True):
-            if isinstance(answer, TestIdeaResult):
-                results.append(answer)
-                continue
             if not isinstance(answer, Exception):
-                raise answer
+                results.append(_within_group(answer, group))
+                continue
             failures.append(answer)
             identifiers = ", ".join(requirement_identifier(requirement) for requirement in group)
             logger.error(
@@ -539,13 +531,11 @@ class RequirementAgent(Agent):
         }
         if len(requirements) == 1 or len(by_identifier) < len(requirements):
             return [list(requirements)]
-        grouping = await self.get_structured_ai_response(
-            llm_client,
-            context.llm_config,
-            context.prompt_config,
-            RequirementGrouping,
+        grouping = await self.ask_step(
+            GROUPING,
             assemble_grouping_context(requirements),
-            step=STEP_GROUPING,
+            context=context,
+            llm_client=llm_client,
         )
         groups = normalize_grouping(grouping, list(by_identifier))
         logger.info(
@@ -553,39 +543,13 @@ class RequirementAgent(Agent):
         )
         return [[by_identifier[identifier] for identifier in group] for group in groups]
 
-    async def _ideas_for_group(
-        self,
-        group: list[Requirement],
-        theme_context: ThemeContext,
-        context: ExecutionContext,
-        llm_client: LLMClient,
-    ) -> TestIdeaResult:
-        """Ask the AI, in one prompt, for test ideas for one group of requirements.
 
-        Args:
-            group: The requirements to derive ideas for.
-            theme_context: The theme, all its requirements and what is already below it.
-            context: The resolved execution context.
-            llm_client: Initialised LLM client.
-
-        Returns:
-            The group's test ideas, covering requirements of the group only.
-
-        Raises:
-            StructuredOutputError: The answer was invalid even after the repair retry.
-        """
-        result = await self.get_structured_ai_response(
-            llm_client,
-            context.llm_config,
-            context.prompt_config,
-            TestIdeaResult,
-            assemble_context(theme_context, group),
-            step=STEP_IDEAS,
-        )
-        allowed = {requirement_identifier(requirement) for requirement in group}
-        for idea in result.ideas:
-            idea.covered_requirements = [ref for ref in idea.covered_requirements if ref in allowed]
-        return result
+def _within_group(result: TestIdeaResult, group: list[Requirement]) -> TestIdeaResult:
+    """The group's test ideas, covering requirements of the group only."""
+    allowed = {requirement_identifier(requirement) for requirement in group}
+    for idea in result.ideas:
+        idea.covered_requirements = [ref for ref in idea.covered_requirements if ref in allowed]
+    return result
 
 
 def _check_theme(theme: object, context: ExecutionContext) -> PrecheckResult | None:
