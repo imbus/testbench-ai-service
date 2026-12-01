@@ -628,10 +628,10 @@ class TestPackageAgents:
     def test_appconfig_rejects_steps_the_report_lacks(self, tmp_path):
         install_package(
             tmp_path,
-            report=rater_report(data_fields=REVIEWER_FIELDS, step_fields={"plan": ["title"]}),
+            report=rater_report(data_fields=REVIEWER_FIELDS, step_fields=[["title"]]),
         )
 
-        with pytest.raises(ValidationError, match="Step 'plan' is missing"):
+        with pytest.raises(ValidationError, match=r"has 0 step\(s\), the agent runs 1"):
             self._config(tmp_path)
 
     def test_appconfig_rejects_args_against_report_schema(self, tmp_path):

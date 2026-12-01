@@ -168,10 +168,19 @@ def test_step_templates_count_as_references():
         "variants": [
             {
                 "messages": [],
-                "steps": {
-                    "aspects": [{"role": "system", "file": "aspects_system.jinja"}],
-                    "gaps": [{"role": "user", "text": "inline"}, {"file": "gaps_user.jinja"}],
-                },
+                "steps": [
+                    {
+                        "name": "Aspects",
+                        "messages": [{"role": "system", "file": "aspects_system.jinja"}],
+                    },
+                    {
+                        "name": "Gaps",
+                        "messages": [
+                            {"role": "user", "text": "inline"},
+                            {"file": "gaps_user.jinja"},
+                        ],
+                    },
+                ],
             }
         ]
     }
@@ -180,4 +189,5 @@ def test_step_templates_count_as_references():
 
 
 def test_malformed_steps_are_ignored():
-    assert message_refs({"variants": [{"messages": [], "steps": ["not", "a", "map"]}]}) == []
+    assert message_refs({"variants": [{"messages": [], "steps": {"not": "a list"}}]}) == []
+    assert message_refs({"variants": [{"messages": [], "steps": ["no", {"messages": 1}]}]}) == []

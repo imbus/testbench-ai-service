@@ -92,15 +92,16 @@ def test_the_document_lists_step_templates_read_only(tmp_path):
     agent.mkdir(parents=True)
     (agent / "prompt.yaml").write_text(
         'name: "x"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n'
-        '  - name: "A"\n    messages: []\n    steps:\n      aspects:\n'
-        '        - role: "system"\n          file: "aspects_system.jinja"\n',
+        '  - name: "A"\n    messages: []\n    steps:\n      - name: "Aspects"\n'
+        '        messages:\n          - role: "system"\n'
+        '            file: "aspects_system.jinja"\n',
         encoding="utf-8",
     )
     (agent / "aspects_system.jinja").write_text("split it", encoding="utf-8")
 
     document = read_prompt_document(agent / "prompt.yaml", tmp_path, "de", "coverage")
 
-    (step_message,) = document.variants[0].steps["aspects"]
+    (step_message,) = document.variants[0].steps["Aspects"]
     assert step_message.file == "aspects_system.jinja"
     assert step_message.content == "split it"
     assert document.variants[0].messages == []
@@ -111,8 +112,9 @@ def test_the_context_skeleton_covers_step_templates(tmp_path):
     agent.mkdir(parents=True)
     (agent / "prompt.yaml").write_text(
         'name: "x"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n'
-        '  - name: "A"\n    messages: []\n    steps:\n      aspects:\n'
-        '        - role: "user"\n          text: "{{ agent.requirement }}"\n',
+        '  - name: "A"\n    messages: []\n    steps:\n      - name: "Aspects"\n'
+        '        messages:\n          - role: "user"\n'
+        '            text: "{{ agent.requirement }}"\n',
         encoding="utf-8",
     )
     doc = read_prompt_document(agent / "prompt.yaml", tmp_path, "de", "finder")

@@ -5,20 +5,13 @@ Each class whose name starts with ``Test`` sets ``__test__ = False``, or pytest 
 try to collect it wherever a test module imports it.
 """
 
-from typing import Literal, Protocol, TypeVar
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel
 
-from testbench_ai_service.models.agent import AgentData
 from testbench_ai_service.utils.rm_service import Requirement
 
 T = TypeVar("T", bound=BaseModel)
-
-
-class AskStep(Protocol):
-    """Asks the model one step of the agent's prompt and validates the JSON answer."""
-
-    async def __call__(self, step: str, schema: type[T], agent_data: AgentData) -> T: ...
 
 
 class TestCall(BaseModel):

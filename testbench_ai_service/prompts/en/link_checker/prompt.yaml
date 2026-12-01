@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../../prompt.schema.json
+
+name: "Link Checker"
+summary: "Check whether a test case set tests the requirements linked to it"
+description: >
+  This agent runs on a test case set or on a test theme (every test case set below it). It
+  splits each requirement linked to a set into testable aspects and reads the set's test
+  cases against them. The findings (partially covered, not covered, not assessable) are
+  written with a suggestion into the set's review comment and replace those of the previous
+  run. Links and test elements are never changed.
+default_model: "gpt-5.5"
+default_variant: "Link check"
+variants:
+  - name: "Link check"
+    description: "Checks every linked requirement against the test cases of the set and suggests what to change."
+    messages: []
+    steps:
+      - name: "Aspects"
+        messages:
+          - role: "system"
+            file: "aspects_system.jinja"
+          - role: "user"
+            file: "aspects_user.jinja"
+      - name: "Interpretation"
+        messages:
+          - role: "system"
+            file: "interpretation_system.jinja"
+          - role: "user"
+            file: "interpretation_user.jinja"
+      - name: "Findings"
+        messages:
+          - role: "system"
+            file: "findings_system.jinja"
+          - role: "user"
+            file: "findings_user.jinja"

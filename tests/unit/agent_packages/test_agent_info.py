@@ -53,7 +53,7 @@ def test_agent_info_uses_report_when_not_loaded(tmp_path):
         tmp_path,
         report=rater_report(
             data_fields=["foo"],
-            step_fields={"plan": ["bar"]},
+            step_fields=[["bar"]],
             args_schema={"type": "object"},
             context_sample={"foo": "<str>"},
         ),
@@ -63,7 +63,7 @@ def test_agent_info_uses_report_when_not_loaded(tmp_path):
 
     assert info.agent_class is None
     assert info.data_fields == ["foo"]
-    assert info.step_fields == {"plan": ["bar"]}
+    assert info.step_fields == [["bar"]]
     assert info.args_schema == {"type": "object"}
     assert info.context_sample == {"foo": "<str>"}
     assert "acme" not in sys.modules

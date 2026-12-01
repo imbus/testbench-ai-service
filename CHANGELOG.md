@@ -10,6 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- **Job steps**: a job is now divided into steps like a CI run. Every job starts with
+  *Prepare* and *Run agent*, and each new progress phase of an agent starts a new step; what
+  the service logs during a step (INFO and above, credentials masked) is that step's log.
+  `GET /jobs/{job_id}` returns them as `steps`. The job page in the console and in the browser
+  lists the steps with a toggle in the step's status color (orange running, red failed, green
+  succeeded) that folds the log open; running and failed steps are open from the start, and the
+  logs can be searched. Documented in `docs/agents/index.md`.
+- **Link Checker** (`link_checker`, opt-in): runs on a test case set or a test theme and checks
+  whether each set tests the requirements linked to it. Every linked requirement is judged
+  covered, partially covered, not covered or not assessable; the findings and a suggestion go
+  into one block of the set's review comment, which the next run replaces. Needs a JSON-based
+  TOV and an RM service. Documented in `docs/agents/link-checker.md`.
 - The console can restart the service. When a change needs a restart, an administrator clicks
   **Restart now** in the "restart needed" strip. The restart runs inside the service process
   (graceful shutdown, configuration and agent packages read again, new server), so it works in a
@@ -25,16 +37,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     precheck warning naming that user. The model is asked in two steps: it first groups the
     requirements that have to be looked at together, then derives the ideas per group, up to
     `max_parallel_groups` groups at once. A group that fails costs only its own ideas and shows as
-    a job warning. The prompt variant carries the steps `grouping` and `ideas`; a customized
-    prompt file with a single `messages` list has to be changed to these steps.
+    a job warning. The prompt variant carries two steps, the grouping first and the ideas
+    second; a customized prompt file with a single `messages` list has to be changed to these
+    steps.
   - **Test Planner** (`test_planner`): plans the most diverse test selection of a cycle via
     embeddings and sets the selected test cases to Planned.
   - **Coverage Checker** (`coverage_checker`): checks whether the test case sets linked to a
     requirement prove all its aspects and writes the result into their review comments.
   - **Link Finder** (`link_finder`): suggests unlinked test case sets that test a requirement,
     with a hint in each candidate's review comment. Links are never set.
-- Multi-step prompt variants. A variant may carry `steps` -- one message list per named step --
-  instead of `messages`, for agents that ask the model several times. `prompt.schema.json`
+- Multi-step prompt variants. A variant may carry `steps` instead of `messages`, for agents that
+  ask the model several times: an ordered list written like the steps of a GitHub Actions job,
+  each step with a `name` and its own `messages`. The agent runs the steps by their position, so
+  the names are free text and may be translated; an agent declares its steps in `STEPS`, in the
+  same order, each a `Step(data class, answer model)`, and asks one with `ask_step`, or once per input in
+  parallel with `ask_many`. `prompt.schema.json`
   accepts them, and the console's prompt editor edits and renders each step's messages; steps
   cannot be added, removed or renamed there. Documented in `docs/prompts.md`.
 - A job can be opened in the browser. `POST /jobs/{job_id}/view-ticket` hands the job's owner a

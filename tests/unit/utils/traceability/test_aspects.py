@@ -4,6 +4,7 @@ import pytest
 
 from testbench_ai_service.utils.rm_service import Requirement
 from testbench_ai_service.utils.traceability.aspects import (
+    ASPECTS,
     NoAspectsError,
     decompose,
     render_requirement,
@@ -122,22 +123,21 @@ class TestRendering:
 async def test_decompose_asks_the_aspects_step_and_validates_the_answer():
     calls = []
 
-    async def ask(step, schema, agent_data):
-        calls.append((step, schema, agent_data))
+    async def ask(step, agent_data):
+        calls.append((step, agent_data))
         return AspectList(aspects=[_aspect("Login succeeds", "log in with e-mail and password")])
 
     aspects = await decompose(ask, _requirement(), max_aspects=12)
 
     assert [a.id for a in aspects] == ["A1"]
-    ((step, schema, agent_data),) = calls
-    assert step == "aspects"
-    assert schema is AspectList
+    ((step, agent_data),) = calls
+    assert step is ASPECTS
     assert agent_data["max_aspects"] == "12"
     assert agent_data["requirement"].startswith("REQ-42: Login")
 
 
 async def test_decompose_raises_when_no_aspect_is_backed_by_the_text():
-    async def ask(step, schema, agent_data):
+    async def ask(step, agent_data):
         return AspectList(aspects=[_aspect("Invented", "nowhere in the text")])
 
     with pytest.raises(NoAspectsError):

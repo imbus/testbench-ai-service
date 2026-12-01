@@ -327,6 +327,8 @@ class PromptVariantDoc(BaseModel):
     model: str | None = None
     vars: dict[str, PromptVariableDefinition] = {}
     messages: list[PromptMessageDoc] = []
+    #: Step name to the step's messages. ``prompt.yaml`` holds the steps as an ordered
+    #: list; a save keeps the order of the file on disk, not of this mapping.
     steps: dict[str, list[PromptMessageDoc]] = {}
 
 

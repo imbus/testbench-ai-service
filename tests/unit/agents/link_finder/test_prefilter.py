@@ -6,6 +6,7 @@ from testbench_ai_service.agents.link_finder.model import (
     TestCaseSetSummary,
 )
 from testbench_ai_service.agents.link_finder.prefilter import (
+    PREFILTER,
     SHORT_DESCRIPTION_LENGTH,
     LlmPrefilter,
     render_summaries,
@@ -77,9 +78,10 @@ class TestValidateHits:
 async def test_the_sets_are_screened_in_batches():
     calls = []
 
-    async def ask(step, schema, agent_data):
+    async def ask(step, agent_data):
         keys = [line.split(" | ")[0] for line in agent_data["test_case_sets"].splitlines()]
-        calls.append((step, keys))
+        assert step is PREFILTER
+        calls.append(keys)
         return PrefilterAnswer(hits=[_hit(keys[0])])
 
     sets = [_summary(key) for key in "abcde"]
@@ -89,16 +91,16 @@ async def test_the_sets_are_screened_in_batches():
     )
 
     assert sorted(calls) == [
-        ("prefilter", ["a", "b"]),
-        ("prefilter", ["c", "d"]),
-        ("prefilter", ["e"]),
+        ["a", "b"],
+        ["c", "d"],
+        ["e"],
     ]
     assert [h.set_key for h in result.hits] == ["a", "c", "e"]
     assert (result.sets_screened, result.incomplete) == (5, False)
 
 
 async def test_a_failing_batch_loses_only_its_sets():
-    async def ask(step, schema, agent_data):
+    async def ask(step, agent_data):
         if agent_data["test_case_sets"].startswith("c"):
             raise StructuredOutputError("bad", raw_response="?")
         return PrefilterAnswer(hits=[_hit("a")])

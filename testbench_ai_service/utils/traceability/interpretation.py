@@ -10,17 +10,14 @@ the same pair.
 from collections.abc import Iterable
 from typing import TypeVar
 
-from testbench_ai_service.models.agent import AgentData
+from testbench_ai_service.models.agent import AgentData, AskStep, Step
 from testbench_ai_service.utils.traceability.models import (
-    AskStep,
     Aspect,
     AspectEvidence,
     SetInterpretation,
     TestCase,
     TestCaseSetDetail,
 )
-
-STEP = "interpretation"
 
 X = TypeVar("X")
 
@@ -32,6 +29,9 @@ class InterpretationData(AgentData):
     aspects: str
     test_case_set: str
     test_cases: str
+
+
+INTERPRETATION = Step(InterpretationData, SetInterpretation)
 
 
 def render_aspects(aspects: list[Aspect]) -> str:
@@ -115,8 +115,7 @@ async def interpret_set(
     collected: list[AspectEvidence] = []
     for batch in batches(linked_set.test_cases, batch_size):
         answer = await ask(
-            STEP,
-            SetInterpretation,
+            INTERPRETATION,
             InterpretationData(
                 requirement=requirement,
                 aspects=render_aspects(aspects),

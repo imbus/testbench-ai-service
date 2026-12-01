@@ -94,6 +94,6 @@ max_parallel_sets = 4
 max_test_cases_per_call = 20
 ```
 
-The prompt uses one variant with three **steps** (`aspects`, `prefilter`, `interpretation`). The `aspects` and `interpretation` templates ship as copies of the coverage checker's, so both agents read requirements and tests the same way; an installation may change them separately. The web console shows the steps read-only; edit their template files directly.
+The prompt uses one variant with three **steps**, run in this order: aspects, prefilter, interpretation. The `aspects` and `interpretation` templates ship as copies of the coverage checker's, so both agents read requirements and tests the same way; an installation may change them separately. The web console shows the steps read-only; edit their template files directly.
 
 The prefilter's recall decides the agent's quality: a set it drops is never read. Before relying on the agent, take a few requirements whose correct links are known, unlink them in a copy of the TOV, run the agent and check which of the known sets the log lists; tune `prefilter_batch_size` and `max_candidates` accordingly.

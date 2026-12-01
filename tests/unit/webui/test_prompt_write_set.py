@@ -305,9 +305,10 @@ variants:
   - name: "A"
     messages: []
     steps:
-      aspects:
-        - role: "system"
-          file: "aspects_system.jinja"
+      - name: "aspects"
+        messages:
+          - role: "system"
+            file: "aspects_system.jinja"
 """
 
 
@@ -336,9 +337,9 @@ def test_a_save_keeps_the_steps_from_disk(steps_prompt):
 
     parsed = yaml.safe_load(plan.writes[path])
     assert parsed["name"] == "Coverage renamed"
-    assert parsed["variants"][0]["steps"] == {
-        "aspects": [{"role": "system", "file": "aspects_system.jinja"}]
-    }
+    assert parsed["variants"][0]["steps"] == [
+        {"name": "aspects", "messages": [{"role": "system", "file": "aspects_system.jinja"}]}
+    ]
 
 
 def test_a_save_does_not_delete_step_templates(steps_prompt):
@@ -380,9 +381,44 @@ def test_a_save_writes_an_edited_step_template(steps_prompt):
     assert plan.writes[template] == "split it better"
     assert template not in plan.deletes
     parsed = yaml.safe_load(plan.writes[path])
-    assert parsed["variants"][0]["steps"] == {
-        "aspects": [{"role": "system", "file": "aspects_system.jinja"}]
-    }
+    assert parsed["variants"][0]["steps"] == [
+        {"name": "aspects", "messages": [{"role": "system", "file": "aspects_system.jinja"}]}
+    ]
+
+
+def test_a_save_keeps_the_step_order_of_the_file(tmp_path):
+    """The agent runs steps by position, and the console sends them as a mapping."""
+    agent = tmp_path / "de" / "coverage"
+    agent.mkdir(parents=True)
+    path = agent / "prompt.yaml"
+    path.write_text(
+        'name: "x"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n'
+        '  - name: "A"\n    messages: []\n    steps:\n'
+        '      - name: "2"\n        messages:\n          - role: "user"\n            text: "two"\n'
+        '      - name: "1"\n        messages:\n          - role: "user"\n            text: "one"\n',
+        encoding="utf-8",
+    )
+
+    def inline(content):
+        return PromptMessageDoc(role="user", source="inline", file=None, content=content)
+
+    request = PromptSaveRequest(
+        name="x",
+        default_model="m",
+        default_variant="A",
+        variants=[
+            PromptVariantDoc(
+                name="A", messages=[], steps={"1": [inline("one!")], "2": [inline("two!")]}
+            )
+        ],
+    )
+
+    plan = build_write_set(request, path, tmp_path)
+
+    assert yaml.safe_load(plan.writes[path])["variants"][0]["steps"] == [
+        {"name": "2", "messages": [{"role": "user", "text": "two!"}]},
+        {"name": "1", "messages": [{"role": "user", "text": "one!"}]},
+    ]
 
 
 def test_a_save_writes_an_inline_step_message_and_its_role(steps_prompt):
@@ -392,9 +428,9 @@ def test_a_save_writes_an_inline_step_message_and_its_role(steps_prompt):
     plan = build_write_set(_edited_steps_request(message), path, steps_prompt)
 
     parsed = yaml.safe_load(plan.writes[path])
-    assert parsed["variants"][0]["steps"] == {
-        "aspects": [{"role": "user", "text": "{{ agent.x }}"}]
-    }
+    assert parsed["variants"][0]["steps"] == [
+        {"name": "aspects", "messages": [{"role": "user", "text": "{{ agent.x }}"}]}
+    ]
     # The step no longer references the file, and nothing else does.
     assert steps_prompt / "de/coverage/aspects_system.jinja" in plan.deletes
 

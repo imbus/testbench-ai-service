@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from testbench_ai_service.agent_packages import loaded
 from testbench_ai_service.agent_packages.manifest import ManifestError, load_manifest
 from testbench_ai_service.agent_packages.models import AgentReport, Manifest, PackageVersion
+from testbench_ai_service.models.agent import step_data_classes
 from testbench_ai_service.models.config import AgentConfig
 from testbench_ai_service.webui.agent_context import agent_data_sample
 
@@ -25,7 +26,7 @@ from testbench_ai_service.webui.agent_context import agent_data_sample
 @dataclass(frozen=True)
 class AgentInfo:
     data_fields: list[str]
-    step_fields: dict[str, list[str]]
+    step_fields: list[list[str]]
     args_schema: dict[str, Any] | None
     context_sample: dict[str, Any]
     agent_class: type | None  # None: described by the inspection report
@@ -73,10 +74,9 @@ def _from_class(agent_class: type) -> AgentInfo:
     data_class = getattr(agent_class, "AGENT_DATA_CLASS", None)
     return AgentInfo(
         data_fields=list(get_type_hints(data_class)) if data_class is not None else [],
-        step_fields={
-            step: list(get_type_hints(step_class))
-            for step, step_class in getattr(agent_class, "STEP_DATA_CLASSES", {}).items()
-        },
+        step_fields=[
+            list(get_type_hints(step_class)) for step_class in step_data_classes(agent_class)
+        ],
         args_schema=_args_schema(agent_class),
         context_sample=agent_data_sample(data_class) if data_class is not None else {},
         agent_class=agent_class,
@@ -100,7 +100,7 @@ def _from_report(agent: AgentConfig, version: PackageVersion | None) -> AgentInf
         )
     return AgentInfo(
         data_fields=list(report.data_fields),
-        step_fields={step: list(fields) for step, fields in report.step_fields.items()},
+        step_fields=[list(fields) for fields in report.step_fields],
         args_schema=report.args_schema,
         context_sample=dict(report.context_sample),
         agent_class=None,

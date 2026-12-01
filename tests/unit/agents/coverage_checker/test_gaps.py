@@ -1,6 +1,10 @@
 """Explaining the weak and missing aspects, one call for all of them."""
 
-from testbench_ai_service.agents.coverage_checker.gaps import explain_gaps, render_gaps
+from testbench_ai_service.agents.coverage_checker.gaps import (
+    GAPS,
+    explain_gaps,
+    render_gaps,
+)
 from testbench_ai_service.agents.coverage_checker.model import (
     AspectCoverage,
     CoverageEvidence,
@@ -50,14 +54,14 @@ def test_only_open_aspects_are_rendered_with_their_evidence():
 async def test_explanations_are_attached_to_open_aspects_only():
     calls = []
 
-    async def ask(step, schema, agent_data):
-        calls.append((step, schema, agent_data))
+    async def ask(step, agent_data):
+        calls.append((step, agent_data))
         return GapList(gaps=[_gap(" a3 "), _gap("A1"), _gap("A9")])
 
     result = await explain_gaps(ask, "REQ-42: Login", [COVERED, WEAK, MISSING], ["Login (/Auth)"])
 
-    ((step, schema, agent_data),) = calls
-    assert (step, schema) == ("gaps", GapList)
+    ((step, agent_data),) = calls
+    assert step is GAPS
     assert agent_data["test_case_sets"] == "- Login (/Auth)"
     assert [(c.aspect.id, c.gap_reason) for c in result] == [
         ("A1", None),
@@ -68,7 +72,7 @@ async def test_explanations_are_attached_to_open_aspects_only():
 
 
 async def test_nothing_is_asked_when_everything_is_covered():
-    async def ask(step, schema, agent_data):
+    async def ask(step, agent_data):
         raise AssertionError("must not be called")
 
     assert await explain_gaps(ask, "REQ-42", [COVERED], []) == [COVERED]

@@ -16,13 +16,15 @@ variants:
     model: "gpt-5.5"
     messages: []
     steps:
-      grouping:
-        - role: "system"
-          file: "gruppierung_system.jinja"
-        - role: "user"
-          file: "gruppierung_user.jinja"
-      ideas:
-        - role: "system"
-          file: "testideen_system.jinja"
-        - role: "user"
-          file: "testideen_user.jinja"
+      - name: "Gruppierung"
+        messages:
+          - role: "system"
+            file: "gruppierung_system.jinja"
+          - role: "user"
+            file: "gruppierung_user.jinja"
+      - name: "Testideen"
+        messages:
+          - role: "system"
+            file: "testideen_system.jinja"
+          - role: "user"
+            file: "testideen_user.jinja"

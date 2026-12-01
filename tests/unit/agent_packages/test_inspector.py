@@ -44,7 +44,7 @@ def test_inspect_reports_class_settings(tmp_path):
         "    AGENT_DATA_CLASS = RaterData\n"
         "    USES_LLM = False\n"
         "    DEFAULT_ENDPOINT_PATH = '/rate'\n"
-        "    STEP_DATA_CLASSES = {}\n",
+        "    STEPS = ()\n",
     )
     report = run_inspection(extracted(tmp_path, _with(**{AGENT: source})))
     agent = report.agents["acme_rater"]

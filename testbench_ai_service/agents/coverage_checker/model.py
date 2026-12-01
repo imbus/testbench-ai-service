@@ -137,5 +137,5 @@ class GapList(BaseModel):
 class CoverageCheckerData(AgentData):
     """Template variables of the variant's ``messages``, which this agent leaves empty.
 
-    Each step has its own data class; see ``CoverageChecker.STEP_DATA_CLASSES``.
+    Each step has its own data class; see ``CoverageChecker.STEPS``.
     """

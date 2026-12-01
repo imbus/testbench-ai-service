@@ -153,6 +153,28 @@ file = "defect_explainer/prompt.yaml"
 # max_parallel_sets = 4
 # max_test_cases_per_call = 20
 
+# Link checker (opt-in): checks whether a test case set tests the requirements linked to it and
+# writes the findings with a suggestion into the set's review comment. Runs on a test case set
+# or on a test theme (every set below it). Never changes links or test elements.
+# [testbench-ai-service.agents.link_checker]
+# enabled = true
+# endpoint_path = "/link-checks"
+# class_path = "testbench_ai_service.agents.link_checker.agent.LinkChecker"
+
+# [testbench-ai-service.agents.link_checker.prompt]
+# file = "link_checker/prompt.yaml"
+
+# [testbench-ai-service.agents.link_checker.args]
+# rm_service_url = "https://rm.example.com/api/"   # required: the check needs the descriptions
+# rm_username = "rm-user"
+# rm_password = "rm-password"
+# rm_projects = ["Dream Car"]                   # searched with a JWT; unset: every RM project
+# max_requirements = 25              # refuse a scope with more distinct linked requirements
+# max_test_case_sets = 25            # refuse a scope with more test case sets to check
+# max_aspects = 12
+# max_parallel_sets = 4
+# max_test_cases_per_call = 20
+
 
 # Project-specific configurations (override global configurations)
 

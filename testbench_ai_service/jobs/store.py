@@ -20,7 +20,13 @@ from fastapi import Request
 from sqlalchemy.engine import URL, Engine, Row
 from sqlalchemy.exc import SQLAlchemyError
 
-from testbench_ai_service.jobs.models import JobDetail, JobProgress, JobStatus, JobSummary
+from testbench_ai_service.jobs.models import (
+    JobDetail,
+    JobProgress,
+    JobStatus,
+    JobStep,
+    JobSummary,
+)
 from testbench_ai_service.log import logger
 
 T = TypeVar("T")
@@ -48,16 +54,17 @@ _jobs = sa.Table(
     sa.Column("warnings", sa.JSON, nullable=False),
     sa.Column("report_type", sa.String, nullable=True),
     sa.Column("report", sa.JSON, nullable=True),
+    sa.Column("steps", sa.JSON, nullable=True),
     sa.Column("created_at", sa.String, nullable=False),
     sa.Column("updated_at", sa.String, nullable=False),
     sa.Column("finished_at", sa.String, nullable=True),
 )
 
-_SUMMARY_COLUMNS = [c for c in _jobs.c if c.name != "report"]
+_SUMMARY_COLUMNS = [c for c in _jobs.c if c.name not in ("report", "steps")]
 
 # Columns added after the table first shipped. ``create_all`` does not touch a
 # table that already exists, so a file from before gets them added on open.
-_ADDED_COLUMNS = ("root_uid",)
+_ADDED_COLUMNS = ("root_uid", "steps")
 
 
 def _add_missing_columns(engine: Engine) -> None:
@@ -101,6 +108,20 @@ def _summary_fields(row: Row[Any]) -> dict[str, Any]:
         "updated_at": datetime.fromisoformat(row.updated_at),
         "finished_at": datetime.fromisoformat(row.finished_at) if row.finished_at else None,
     }
+
+
+def _steps(raw: Any, status: str) -> list[JobStep]:
+    """The stored steps; a step still running in an ended job ends with the job.
+
+    That is the case after a restart aborted the job, or when the last write
+    of the steps was lost.
+    """
+    steps = [JobStep.model_validate(step) for step in raw or []]
+    if status != "running":
+        for step in steps:
+            if step.status == "running":
+                step.status = "failed" if status == "failed" else "succeeded"
+    return steps
 
 
 class JobStore:
@@ -209,6 +230,14 @@ class JobStore:
 
         self._write("store the report of", job_id, work)
 
+    def set_steps(self, job_id: str, steps: list[dict[str, Any]]) -> None:
+        """Replace the job's steps with *steps* (JSON-ready dicts)."""
+        self._write(
+            "store the steps of",
+            job_id,
+            lambda engine: self._update(engine, job_id, steps=steps),
+        )
+
     def finish(
         self, job_id: str, status: Literal["succeeded", "failed"], error: str | None = None
     ) -> None:
@@ -269,7 +298,9 @@ class JobStore:
             ).first()
         if row is None:
             return None
-        return JobDetail(**_summary_fields(row), report=row.report)
+        return JobDetail(
+            **_summary_fields(row), report=row.report, steps=_steps(row.steps, row.status)
+        )
 
     def list_for_user(
         self,

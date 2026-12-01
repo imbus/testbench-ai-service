@@ -140,30 +140,37 @@ Each message must have **either** `text` (inline template) **or** `file` (path t
 | `model`       | String | LLM model to use (e.g.,`"gpt-5.5"`, `"claude-opus-5-5"`). Falls back to `default_model` if not set.         | No       |
 | `vars`        | Object | Declared user-provided variables for this variant (see [Variable declarations](#variable-declarations)). | No       |
 | `messages`    | List[Message]   | Ordered list of message blocks. Empty (`[]`) when the variant uses `steps`.                          | Yes      |
-| `steps`       | Object | Named message lists for agents that ask the model several times (see [Multi-step variants](#multi-step-variants)). | No       |
+| `steps`       | List[Step] | Ordered steps for agents that ask the model several times (see [Multi-step variants](#multi-step-variants)). | No       |
 
 #### Multi-step variants
 
-Some agents, such as the [Coverage Checker](agents/coverage-checker.md) and the [Link Finder](agents/link-finder.md), ask the model several times in one run. Their variants carry `steps` instead of `messages`: one message list per named step. A variant uses either `messages` or `steps`, never both, and every step needs at least one message.
+Some agents, such as the [Coverage Checker](agents/coverage-checker.md) and the [Link Finder](agents/link-finder.md), ask the model several times in one run. Their variants carry `steps` instead of `messages`: an ordered list of steps, written like the steps of a GitHub Actions job. Each step has a `name` and its own `messages`. A variant uses either `messages` or `steps`, never both, and every step needs at least one message.
 
 ```yaml
 variants:
   - name: "Link search"
     messages: []
     steps:
-      aspects:
-        - role: "system"
-          file: "aspects_system.jinja"
-        - role: "user"
-          file: "aspects_user.jinja"
-      prefilter:
-        - role: "system"
-          file: "prefilter_system.jinja"
-        - role: "user"
-          file: "prefilter_user.jinja"
+      - name: "Aspects"
+        messages:
+          - role: "system"
+            file: "aspects_system.jinja"
+          - role: "user"
+            file: "aspects_user.jinja"
+      - name: "Prefilter"
+        messages:
+          - role: "system"
+            file: "prefilter_system.jinja"
+          - role: "user"
+            file: "prefilter_user.jinja"
 ```
 
-The step names are fixed by the agent's code: every variant of the prompt must offer each step the agent renders, otherwise the service refuses to start. You can change the text of a step's messages, but not add, remove or rename steps.
+| Field        | Type          | Description                                                                 | Required |
+| ------------ | ------------- | --------------------------------------------------------------------------- | -------- |
+| `name`     | String        | Display name of the step. Free text, unique within the variant.             | Yes      |
+| `messages` | List[Message] | The messages sent to the model in this step. At least one.                  | Yes      |
+
+The agent runs the steps **by their position** in the list, not by their name: the first step of the list is the first one the agent asks for, and so on. The name is only shown to people (in the web console and in error messages), so you can rename or translate it freely. What is fixed is the number and the order of the steps: every variant of the prompt must have exactly as many steps as the agent runs, and each step may only use the `{{ agent.* }}` variables the agent provides at that position, otherwise the service refuses to start. Do not reorder, add or remove steps.
 
 #### Message fields
 

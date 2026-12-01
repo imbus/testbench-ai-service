@@ -77,7 +77,7 @@ class TestOutboundRequestLoggingMiddleware:
 
         assert result is response
         request.assert_called_once()
-        log_messages = [call.args[0] for call in mock_logger.debug.call_args_list]
+        log_messages = [call.args[0] % call.args[1:] for call in mock_logger.debug.call_args_list]
         assert any("Testbench request:" in message for message in log_messages)
         assert any("Testbench response:" in message for message in log_messages)
 

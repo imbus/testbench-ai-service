@@ -140,6 +140,7 @@ def world(monkeypatch):
         return state.requirement, state.assignments
 
     async def _ai(self, llm_client, llm_config, prompt_config, schema, agent_data=None, step=None):
+        step = ("aspects", "prefilter", "interpretation")[step]  # the order of prompt.yaml
         state.steps.append(step)
         if step == "aspects":
             answer = state.aspects

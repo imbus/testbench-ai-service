@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 from typing import get_type_hints
@@ -12,6 +12,7 @@ from jinja2 import (
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.prompt import (
     Message,
+    MessageTemplate,
     PromptDefinition,
     PromptVariant,
 )
@@ -84,33 +85,36 @@ def _build_ast_path(node: nodes.Node) -> str | None:
     return None
 
 
-def template_variables(prompt_file: Path, step: str | None = None) -> set[str]:
+def template_variables(prompt_file: Path, step: int | None = None) -> set[str]:
     """The ``agent.*`` paths the templates of *prompt_file* reference.
 
-    Without *step* the variants' ``messages`` are read; with one, that step's
-    templates of every variant that has it.
+    Without *step* the variants' ``messages`` are read; with one, the templates of
+    the step at that zero-based position, of every variant that has it.
     """
     prompt_definition = get_prompt_definition(prompt_file)
     base_path = Path(prompt_file).parent
     extracted_paths: set[str] = set()
-    env = Environment()
     for variant in prompt_definition.variants:
-        if step is not None and step not in variant.steps:
+        if step is not None and step >= len(variant.steps):
             continue
-        for msg_template in variant.templates_for(step):
-            try:
-                content = msg_template.get_content(base_path)
-                ast = env.parse(content)
-
-                for node in ast.find_all(nodes.Getattr):
-                    path = _build_ast_path(node)
-                    if path:
-                        extracted_paths.add(path)
-
-            except Exception as e:
-                logger.warning("Failed to parse template variables: %s", e)
-
+        extracted_paths |= _agent_paths(variant.templates_for(step), base_path)
     return extracted_paths
+
+
+def _agent_paths(templates: Sequence[MessageTemplate], base_path: Path) -> set[str]:
+    """The ``agent.*`` paths *templates* reference; a template that fails to parse adds none."""
+    paths: set[str] = set()
+    env = Environment()
+    for msg_template in templates:
+        try:
+            ast = env.parse(msg_template.get_content(base_path))
+            for node in ast.find_all(nodes.Getattr):
+                path = _build_ast_path(node)
+                if path:
+                    paths.add(path)
+        except Exception as e:
+            logger.warning("Failed to parse template variables: %s", e)
+    return paths
 
 
 def validate_template_placeholders(
@@ -167,58 +171,59 @@ def validate_agent_variable(
     return template_variables.issubset(allowed_variables)
 
 
-def step_agent_variable_errors(
-    prompt_file: Path, step_data_classes: Mapping[str, type]
-) -> list[str]:
-    """Check each step the agent asks for against the data class it renders it with.
+def step_agent_variable_errors(prompt_file: Path, step_data_classes: Sequence[type]) -> list[str]:
+    """Check the steps of the prompt against the data classes the agent renders them with.
 
-    Every variant must define each step, because the agent renders whichever
-    variant the trigger selects.
+    Steps are matched by position: the first step of a variant is rendered with
+    the first data class, and so on. Every variant must have exactly as many
+    steps as the agent runs, because the agent renders whichever variant the
+    trigger selects.
 
     Args:
         prompt_file: The prompt YAML.
-        step_data_classes: Step name to the ``AgentData`` TypedDict of that step.
+        step_data_classes: The ``AgentData`` TypedDict of each step, in step order.
 
     Returns:
         One readable error per problem; empty if the prompt fits the agent.
     """
     return _step_errors(
         prompt_file,
-        {
-            step: partial(_type_hint_names, data_class)
-            for step, data_class in step_data_classes.items()
-        },
+        [partial(_type_hint_names, data_class) for data_class in step_data_classes],
     )
 
 
-def step_field_errors(prompt_file: Path, step_fields: Mapping[str, Sequence[str]]) -> list[str]:
+def step_field_errors(prompt_file: Path, step_fields: Sequence[Sequence[str]]) -> list[str]:
     """Like :func:`step_agent_variable_errors`, with each step's field names given directly.
 
     Used for agents described by an inspection report instead of their imported class.
     """
-    return _step_errors(
-        prompt_file,
-        {step: partial(list, fields) for step, fields in step_fields.items()},
-    )
+    return _step_errors(prompt_file, [partial(list, fields) for fields in step_fields])
 
 
 def _type_hint_names(cls: type) -> list[str]:
     return list(get_type_hints(cls))
 
 
-def _step_errors(prompt_file: Path, steps: Mapping[str, Callable[[], list[str]]]) -> list[str]:
+def _step_errors(prompt_file: Path, steps: Sequence[Callable[[], list[str]]]) -> list[str]:
     if not steps:
         return []
     definition = get_prompt_definition(prompt_file)
-    errors: list[str] = []
-    for step, declared_fields in steps.items():
-        lacking = [variant.name for variant in definition.variants if step not in variant.steps]
-        if lacking:
-            errors.append(f"Step '{step}' is missing in variant(s): {', '.join(lacking)}")
-            continue
-        used = template_variables(prompt_file, step=step)
-        declared = declared_fields()
-        if not validate_agent_variable(used, declared):
-            undeclared = sorted(used - {f"agent.{name}" for name in declared})
-            errors.append(f"Step '{step}' uses undeclared agent variables: {undeclared}")
+    errors = [
+        f"Variant '{variant.name}' has {len(variant.steps)} step(s), the agent runs {len(steps)}"
+        for variant in definition.variants
+        if len(variant.steps) != len(steps)
+    ]
+    if errors:
+        return errors
+    base_path = Path(prompt_file).parent
+    for position, declared_fields in enumerate(steps):
+        allowed = {f"agent.{name}" for name in declared_fields()}
+        for variant in definition.variants:
+            step = variant.steps[position]
+            undeclared = sorted(_agent_paths(step.messages, base_path) - allowed)
+            if undeclared:
+                errors.append(
+                    f"Step {position + 1} ('{step.name}') of variant '{variant.name}' "
+                    f"uses undeclared agent variables: {undeclared}"
+                )
     return errors

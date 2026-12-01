@@ -34,6 +34,7 @@ Opt-in (not part of the default agents, enable it in the `config.toml`):
 | [`test_planner`](test-planner.md)     | Plans the most diverse test selection of a cycle via embeddings: sets the selected test cases to Planned and logs the result. |
 | [`coverage_checker`](coverage-checker.md) | Checks whether the tests linked to a requirement prove all its aspects. Results are added to the review comment of every linked test case set. |
 | [`link_finder`](link-finder.md) | Finds test case sets that test a requirement but are not linked to it. Every candidate gets a hint in its review comment; links are never set. |
+| [`link_checker`](link-checker.md) | Checks whether a test case set tests the requirements linked to it. Findings and suggestions are written to the set's review comment; links are never changed. |
 
 ---
 
@@ -169,6 +170,30 @@ The request needs the same `Authorization` header as the agent endpoints. Exampl
   "warnings": [],
   "report_type": null,
   "report": null,
+  "steps": [
+    {
+      "name": "Prepare",
+      "status": "succeeded",
+      "started_at": "2026-10-22T09:14:03Z",
+      "finished_at": "2026-10-22T09:14:04Z",
+      "done": null,
+      "total": null,
+      "lines": [
+        {"at": "2026-10-22T09:14:03Z", "level": "info", "message": "Agent started | agent='coverage_checker' | project='Dream Car'"}
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "Interpreting test case sets",
+      "status": "running",
+      "started_at": "2026-10-22T09:14:09Z",
+      "finished_at": null,
+      "done": 3,
+      "total": 7,
+      "lines": [],
+      "dropped": 0
+    }
+  ],
   "created_at": "2026-10-22T09:14:03Z",
   "updated_at": "2026-10-22T09:14:21Z",
   "finished_at": null
@@ -183,6 +208,7 @@ The request needs the same `Authorization` header as the agent endpoints. Exampl
 | `error`                            | Why the job `failed`, in the language of the run. `null` otherwise.                                          |
 | `warnings`                         | Per-item warnings from the precheck.                                                                         |
 | `report_type`, `report`            | Set once the agent has stored a report, otherwise `null`. See [Reports](#reports).                           |
+| `steps`                            | The phases of the run in order, see [Steps](#steps). Only in `GET /jobs/{job_id}`, not in the job list.      |
 | `created_at`, `updated_at`, `finished_at` | Timestamps. `finished_at` is `null` while the job runs.                                               |
 
 Poll every 2 to 3 seconds until `status` is `succeeded` or `failed`.
@@ -192,6 +218,21 @@ Poll every 2 to 3 seconds until `status` is `succeeded` or `failed`.
 | `404`  | No such job, or it belongs to another user. Both look the same, and administrators are no exception.     |
 | `401`  | Missing or invalid authorization token.                                                                |
 | `503`  | The job store could not be read. Try again later.                                                      |
+
+### Steps
+
+A job is divided into steps, like a CI run. Every job starts with **Prepare** and **Run agent**; after that, each new progress `text` of the agent starts a new step, so the steps are the agent's phases (for the coverage checker: splitting the requirement into aspects, interpreting test case sets, explaining gaps). A new step ends the previous one as `succeeded`.
+
+| Field                        | Description                                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `name`                       | The step's name in the language of the run.                                                              |
+| `status`                     | `running`, `succeeded` or `failed`. When the job ends, its running step ends with the job's status.      |
+| `started_at`, `finished_at`  | Timestamps. `finished_at` is `null` while the step runs.                                                 |
+| `done`, `total`              | The job's progress while the step ran; `null` for a step without progress.                               |
+| `lines`                      | What the service logged during the step at level INFO or above, plus the job's warnings and errors. `level` is `info`, `warning` or `error`. Credentials are masked. |
+| `dropped`                    | Log lines left out because the step already had 1000 lines.                                              |
+
+Log lines reach the job about once a second while the step runs. A job from a version without steps has an empty `steps` list.
 
 ### Job page in the browser
 
@@ -213,7 +254,7 @@ It then opens `<service URL>{view_path}?view_token={view_token}` in the browser.
 
 - The ticket works **once** and only within `expires_in` seconds (2 minutes). A ticket presented for another job is used up as well.
 - Redeeming it opens a view session for this job and user, kept for 8 hours in an HttpOnly cookie that is only sent to the job's view path. The browser is then redirected to the same path without the ticket, so it does not stay in the address bar or the browser history.
-- The page shows the job as the web console's job page does: status, progress, error, warnings and the report, the coverage checker's and link finder's reports in their own views and any other report as JSON. It updates itself every 3 seconds while the job runs.
+- The page shows the job as the web console's job page does: status, the [steps](#steps) (each folds open to its log; the toggle is orange while the step runs, red when it failed and green when it succeeded; running and failed steps are open from the start; the logs can be searched), error, warnings and the report, the coverage checker's and link finder's reports in their own views and any other report as JSON. It updates itself every 3 seconds while the job runs.
 - With the web console enabled, *Sign in* in the top bar signs in to the console and opens the same job there. A user already signed in to the console goes straight to it.
 - The JWT never reaches the browser. Tickets and view sessions live in memory, so a service restart ends them; a new click in the plugin opens a new link.
 

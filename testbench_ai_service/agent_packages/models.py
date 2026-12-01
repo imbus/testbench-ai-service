@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AgentReport(BaseModel):
@@ -17,11 +17,18 @@ class AgentReport(BaseModel):
     errors: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     data_fields: list[str] = Field(default_factory=list)
-    step_fields: dict[str, list[str]] = Field(default_factory=dict)
+    #: The template variables of each prompt step, in step order.
+    step_fields: list[list[str]] = Field(default_factory=list)
     args_schema: dict[str, Any] | None = None
     context_sample: dict[str, Any] = Field(default_factory=dict)
     uses_llm: bool = True
     default_endpoint_path: str | None = None
+
+    @field_validator("step_fields", mode="before")
+    @classmethod
+    def _steps_by_name(cls, value: Any) -> Any:
+        """Read a report written while steps were a name-to-fields mapping."""
+        return list(value.values()) if isinstance(value, dict) else value
 
 
 class InspectionReport(BaseModel):

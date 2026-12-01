@@ -1,7 +1,8 @@
 import json
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import TypedDict
+from typing import Generic, Protocol, TypedDict, TypeVar
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -121,3 +122,37 @@ class AgentDetailsResponse(BaseModel):
 
 class AgentData(TypedDict, total=False):
     """Agent-generated variables available as ``{{ agent.<key> }}`` in templates."""
+
+
+AnswerT = TypeVar("AnswerT", bound=BaseModel)
+
+
+@dataclass(frozen=True, eq=False)
+class Step(Generic[AnswerT]):
+    """One step of a multi-step prompt variant, as the agent's code knows it.
+
+    Binds what the step is rendered with to what the model has to answer. Which
+    step of ``prompt.yaml`` it is follows from its position in the agent's
+    ``STEPS``, not from a name. Steps compare by identity, so two steps may share
+    their classes.
+    """
+
+    #: The ``AgentData`` TypedDict the step's templates are rendered with.
+    data: type[AgentData]
+    #: The Pydantic model the model's JSON answer is validated against.
+    answer: type[AnswerT]
+
+
+class AskStep(Protocol):
+    """Asks the model one step of the agent's prompt and returns the validated answer.
+
+    What ``Agent.ask_step`` is once the run's context and LLM client are bound;
+    helpers outside the agent class take it instead of the agent.
+    """
+
+    async def __call__(self, step: Step[AnswerT], agent_data: AgentData) -> AnswerT: ...
+
+
+def step_data_classes(agent: object) -> tuple[type[AgentData], ...]:
+    """The data class of each step in the ``STEPS`` of *agent* (class or instance), in order."""
+    return tuple(step.data for step in getattr(agent, "STEPS", ()))

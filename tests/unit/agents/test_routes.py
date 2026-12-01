@@ -10,6 +10,7 @@ import pytest
 import requests
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 from testbench2robotframework.json_reader import TestBenchJsonReader
 
 from testbench_ai_service.agents.routes import validate_template_and_agent_vars
@@ -18,10 +19,12 @@ from testbench_ai_service.auth import AuthInfo, AuthType, validate_auth_token
 from testbench_ai_service.config import AppConfig
 from testbench_ai_service.dependencies import get_app_config, get_llm_factory, get_tb_connection
 from testbench_ai_service.jobs.store import JobStore
+from testbench_ai_service.log import logger
 from testbench_ai_service.main import create_app
 from testbench_ai_service.models.agent import (
     ExecutionContext,
     PrecheckResult,
+    Step,
     TriggerAgentRequest,
 )
 from testbench_ai_service.models.config import ProjectAgentConfig, ProjectConfig
@@ -167,6 +170,28 @@ class TestTriggerTestCaseSetReviews:
         assert job.status in ("running", "succeeded")
         assert job.agent_key == "test_case_set_reviewer"
         assert job.root_uid == "iTB-TT-4091"
+
+    def test_the_job_starts_with_what_the_precheck_logged(self):
+        async def precheck(context, conn):
+            logger.info("Found 3 test case sets")
+            return PrecheckResult(passed=True, items=["iTB-TC-1"])
+
+        self.mock_reviewer.precheck.side_effect = precheck
+        with (
+            patch("fastapi.BackgroundTasks.add_task") as mock_add_task,
+            patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"),
+        ):
+            response = self.client.post(
+                "/test-case-set-reviews", json=self.valid_request.model_dump()
+            )
+
+        (step,) = self.app.state.job_store.get(response.json()["job_id"], "1").steps
+        messages = [line.message for line in step.lines]
+        assert (step.name, step.status) == ("Precheck", "succeeded")
+        assert "Found 3 test case sets" in messages
+        assert messages[-1].startswith("Precheck passed in ")
+        assert messages[-1].endswith(" s: 1 items to process, 0 warnings")
+        assert mock_add_task.call_args.kwargs["precheck_steps"][0]["name"] == "Precheck"
 
     def test_failed_precheck_creates_no_job(self):
         self.mock_reviewer.precheck.return_value = PrecheckResult(passed=False, warnings=["no"])
@@ -415,8 +440,9 @@ class TestValidateStepVars:
         path = tmp_path / "prompt.yaml"
         path.write_text(
             'name: "x"\ndefault_model: "m"\ndefault_variant: "A"\nvariants:\n'
-            '  - name: "A"\n    messages: []\n    steps:\n      aspects:\n'
-            '        - role: "user"\n          text: "{{ agent.requirement }}"\n',
+            '  - name: "A"\n    messages: []\n    steps:\n      - name: "Aspects"\n'
+            '        messages:\n          - role: "user"\n'
+            '            text: "{{ agent.requirement }}"\n',
             encoding="utf-8",
         )
         return path
@@ -425,12 +451,12 @@ class TestValidateStepVars:
         return SimpleNamespace(prompt_config=SimpleNamespace(file=prompt_file, variant=None))
 
     def test_declared_step_variables_pass(self, prompt_file):
-        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData, STEP_DATA_CLASSES={"aspects": _StepData})
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData, STEPS=(Step(_StepData, BaseModel),))
 
         validate_template_and_agent_vars(self._context(prompt_file), agent)
 
     def test_undeclared_step_variables_are_a_422(self, prompt_file):
-        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData, STEP_DATA_CLASSES={"aspects": _NoData})
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData, STEPS=(Step(_NoData, BaseModel),))
 
         with pytest.raises(HTTPException) as caught:
             validate_template_and_agent_vars(self._context(prompt_file), agent)
