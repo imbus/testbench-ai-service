@@ -23,13 +23,19 @@ function step(name: string, status: JobStep['status'], messages: string[] = []):
   }
 }
 
+function idle(name: string, status: 'pending' | 'skipped'): JobStep {
+  return { ...step(name, status), started_at: null, finished_at: null, done: null, total: null }
+}
+
 const rows = () => [...document.querySelectorAll<HTMLElement>('.job-step-row')]
 
 describe('openByDefault', () => {
-  it('opens running and failed steps, not succeeded ones', () => {
+  it('opens running and failed steps, not succeeded, pending or skipped ones', () => {
     expect(openByDefault('running')).toBe(true)
     expect(openByDefault('failed')).toBe(true)
     expect(openByDefault('succeeded')).toBe(false)
+    expect(openByDefault('pending')).toBe(false)
+    expect(openByDefault('skipped')).toBe(false)
   })
 })
 
@@ -37,6 +43,10 @@ describe('stepSeconds', () => {
   it('measures a finished step to its end and a running one up to now', () => {
     expect(stepSeconds(step('a', 'succeeded'), new Date('2030-01-01'))).toBe(42)
     expect(stepSeconds(step('a', 'running'), new Date('2026-11-27T10:00:05+00:00'))).toBe(5)
+  })
+
+  it('is zero for a step that never started', () => {
+    expect(stepSeconds(idle('a', 'pending'), new Date('2030-01-01'))).toBe(0)
   })
 })
 
@@ -101,5 +111,53 @@ describe('JobSteps', () => {
     render(<JobSteps steps={[{ ...step('Run', 'failed'), dropped: 3 }]} />)
     expect(screen.getByText('No output.')).toBeInTheDocument()
     expect(screen.getByText('3 more lines left out')).toBeInTheDocument()
+  })
+
+  it('lists steps still to come and skipped ones greyed out, without a log', () => {
+    render(
+      <JobSteps
+        steps={[
+          step('Write back', 'failed', ['!locked']),
+          idle('Report', 'skipped'),
+          idle('Later', 'pending'),
+        ]}
+      />,
+    )
+    const [, skipped, pending] = rows()
+    expect(skipped).toBeDisabled()
+    expect(pending).toBeDisabled()
+    expect(skipped).toHaveTextContent('skipped')
+    expect(pending).toHaveTextContent('waiting')
+    expect(skipped.closest('.job-step')).toHaveAttribute('data-status', 'skipped')
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(rows()[0]).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it("shows a step's detail under its name", () => {
+    render(<JobSteps steps={[{ ...step('Load', 'succeeded'), detail: 'Theme Login' }]} />)
+    expect(screen.getByText('Theme Login').tagName).toBe('SMALL')
+  })
+
+  it('folds a log group open on a click and opens it for a search hit inside', () => {
+    const load = step('Load', 'running')
+    load.lines = [
+      {
+        at: '2026-11-27T10:00:01+00:00',
+        level: 'info',
+        message: '2 requirements loaded',
+        details: ['REQ-1 Login', 'REQ-2 Logout'],
+      },
+    ]
+    render(<JobSteps steps={[load]} />)
+    const group = screen.getByRole('button', { name: /2 requirements loaded/ })
+    expect(group).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('REQ-1 Login')).toBeNull()
+    fireEvent.click(group)
+    expect(screen.getByText('REQ-1 Login')).toBeInTheDocument()
+
+    fireEvent.click(group)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'logout' } })
+    expect(screen.queryByText('REQ-1 Login')).toBeNull()
+    expect(screen.getByText('Logout', { selector: 'mark' })).toBeInTheDocument()
   })
 })

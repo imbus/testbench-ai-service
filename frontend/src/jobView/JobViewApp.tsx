@@ -134,7 +134,16 @@ export function JobViewApp({ config }: { config: JobViewConfig }) {
           </div>
         )}
       </header>
-      <main style={{ padding: 'var(--space-4, 16px)' }} data-testid="job-detail">
+      <main
+        style={{
+          width: '100%',
+          maxWidth: 1100,
+          margin: '0 auto',
+          padding: '28px max(4vw, 16px) 56px',
+          boxSizing: 'border-box',
+        }}
+        data-testid="job-detail"
+      >
         {expired ? (
           <Message severity="warn" text={t('jobViewExpired')} />
         ) : job.isError ? (

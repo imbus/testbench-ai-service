@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { vendorChunks } from './vite.chunks'
 
 export default defineConfig({
   plugins: [react()],
@@ -12,13 +13,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 3500,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return
-          if (id.includes('monaco-editor')) return
-          if (id.includes('primereact')) return 'primereact'
-          if (/[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return 'react'
-          if (/[\\/](react-markdown|remark-|micromark|mdast-|unified|hast-)/.test(id)) return 'markdown'
-        },
+        manualChunks: vendorChunks,
       },
     },
   },

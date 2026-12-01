@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { JobSummary } from '../../api/types'
 import { i18n } from '../../i18n'
-import { formatDuration, jobSeconds, StatusLabel } from './JobDetailView'
+import { formatDuration, JobDetailView, jobSeconds, StatusLabel } from './JobDetailView'
 
 beforeEach(() => i18n.changeLanguage('en'))
 
@@ -66,5 +66,15 @@ describe('StatusLabel', () => {
     // The icon is decoration for sighted users; the text carries the meaning.
     const glyph = pill.querySelector('[aria-hidden="true"]')
     expect(glyph).toHaveTextContent(icon)
+  })
+})
+
+describe('JobDetailView', () => {
+  it('puts the status and the duration beside the title', () => {
+    const { container } = render(<JobDetailView job={{ ...job, report: null, steps: [] }} />)
+    expect(screen.getByRole('heading', { name: 'link_finder' })).toBeInTheDocument()
+    const side = container.querySelector('.job-head-side')!
+    expect(side).toHaveTextContent('Succeeded')
+    expect(side).toHaveTextContent('Duration 1m 38s')
   })
 })

@@ -8,7 +8,7 @@ import sqlalchemy as sa
 
 from testbench_ai_service.jobs import handle as handle_module
 from testbench_ai_service.jobs import store as store_module
-from testbench_ai_service.jobs.handle import JobHandle, current_job, job_scope
+from testbench_ai_service.jobs.handle import JobHandle, PlannedStep, current_job, job_scope
 from testbench_ai_service.jobs.store import JobStore
 from tests.unit.jobs.test_store import _create, store  # noqa: F401
 
@@ -212,3 +212,115 @@ def test_file_from_before_steps_gets_the_column(tmp_path):
     columns = {c["name"] for c in sa.inspect(engine).get_columns("agent_jobs")}
     engine.dispose()
     assert "steps" in columns
+
+
+def _states(store: JobStore) -> list[tuple[str, str]]:  # noqa: F811
+    return [(s.name, s.status) for s in store.get("j1", "u1").steps]
+
+
+async def test_planned_steps_wait_until_they_start(store: JobStore):  # noqa: F811
+    _create(store, "j1", "u1")
+    handle = JobHandle("j1", store)
+    await handle.step("Prepare")
+    await handle.plan([PlannedStep("Load", "theme Login"), "Generate"])
+    assert _states(store) == [("Prepare", "running"), ("Load", "pending"), ("Generate", "pending")]
+    load = store.get("j1", "u1").steps[1]
+    assert (load.detail, load.started_at) == ("theme Login", None)
+
+    await handle.step("Load")
+    await handle.progress(0, 4, "Generate")
+    assert _states(store) == [
+        ("Prepare", "succeeded"),
+        ("Load", "succeeded"),
+        ("Generate", "running"),
+    ]
+    steps = store.get("j1", "u1").steps
+    assert steps[1].detail == "theme Login"
+    assert steps[2].started_at is not None
+    assert steps[2].total == 4
+
+
+async def test_a_step_out_of_plan_goes_before_the_planned_ones(store: JobStore):  # noqa: F811
+    _create(store, "j1", "u1")
+    handle = JobHandle("j1", store)
+    await handle.plan(["Load", "Write"])
+    await handle.step("Extra", detail="not planned")
+    handle.log("info", "in extra")
+    await handle.flush()
+    assert _states(store) == [("Extra", "running"), ("Load", "pending"), ("Write", "pending")]
+    assert _lines(store.get("j1", "u1").steps[0]) == [("info", "in extra")]
+
+
+async def test_starting_a_later_planned_step_skips_the_ones_before(store: JobStore):  # noqa: F811
+    _create(store, "j1", "u1")
+    handle = JobHandle("j1", store)
+    await handle.plan(["Load", "Sets", "Write"])
+    await handle.step("Write")
+    assert _states(store) == [("Load", "skipped"), ("Sets", "skipped"), ("Write", "running")]
+
+
+@pytest.mark.parametrize("outcome", ["failed", "succeeded"])
+async def test_steps_still_planned_when_the_job_ends_are_skipped(
+    store: JobStore,  # noqa: F811
+    outcome,
+):
+    _create(store, "j1", "u1")
+    handle = JobHandle("j1", store)
+    await handle.plan(["Load", "Write"])
+    await handle.step("Load")
+    if outcome == "failed":
+        await handle.fail("locked")
+    await handle.end(outcome)
+    assert _states(store) == [("Load", outcome), ("Write", "skipped")]
+
+
+async def test_describe_sets_the_running_steps_detail(store: JobStore):  # noqa: F811
+    _create(store, "j1", "u1")
+    handle = JobHandle("j1", store)
+    await handle.step("Generate")
+    handle.describe("9 groups")
+    await handle.flush()
+    assert store.get("j1", "u1").steps[0].detail == "9 groups"
+
+
+async def test_a_multi_line_record_folds_into_a_log_group(
+    store: JobStore,  # noqa: F811
+    service_info_level,
+):
+    _create(store, "j1", "u1")
+    handle = JobHandle("j1", store)
+    with job_scope(handle):
+        await handle.step("Load")
+        logging.getLogger(SERVICE).info("2 requirements loaded\nREQ-1 Login\n\nREQ-2 Logout\n")
+        handle.log("info", "3 sets", details=["A", "B", "C"])
+    await handle.flush()
+    lines = store.get("j1", "u1").steps[0].lines
+    assert [(line.message, line.details) for line in lines] == [
+        ("2 requirements loaded", ["REQ-1 Login", "REQ-2 Logout"]),
+        ("3 sets", ["A", "B", "C"]),
+    ]
+
+
+async def test_a_long_log_group_is_cut(store: JobStore, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(handle_module, "MAX_DETAILS_PER_LINE", 2)
+    _create(store, "j1", "u1")
+    handle = JobHandle("j1", store)
+    await handle.step("Load")
+    handle.log("info", "many", details=["a", "b", "c", "d"])
+    await handle.flush()
+    assert store.get("j1", "u1").steps[0].lines[0].details == ["a", "b", "… +2"]
+
+
+async def test_null_handle_accepts_plan_and_describe():
+    job = current_job()
+    await job.plan(["a", PlannedStep("b", "c")])
+    job.describe("d")
+    job.log("info", "x", details=["y"])
+
+
+def test_a_step_still_pending_when_the_job_ended_is_skipped(store: JobStore):  # noqa: F811
+    _create(store, "j1", "u1")
+    pending = {**_stored_step("Write", "pending"), "started_at": None, "lines": []}
+    store.set_steps("j1", [_stored_step("Run", "running"), pending])
+    store.finish("j1", "failed")
+    assert _states(store) == [("Run", "failed"), ("Write", "skipped")]

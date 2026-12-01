@@ -26,6 +26,8 @@ export const en = {
   jobStepsExpandAll: 'Expand all',
   jobStepsCollapseAll: 'Collapse all',
   jobStepsNoOutput: 'No output.',
+  jobStepPending: 'waiting',
+  jobStepSkipped: 'skipped',
   jobStepsNoMatch: 'No matches in this step.',
   jobStepsDropped_one: '{{count}} more line left out',
   jobStepsDropped_other: '{{count}} more lines left out',

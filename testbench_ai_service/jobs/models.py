@@ -6,7 +6,9 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 JobStatus = Literal["running", "succeeded", "failed"]
-StepStatus = Literal["running", "succeeded", "failed"]
+#: ``pending``: announced by the agent, not started yet; ``skipped``: the job
+#: ended before the step started.
+StepStatus = Literal["pending", "running", "succeeded", "failed", "skipped"]
 LogLevelName = Literal["info", "warning", "error"]
 
 
@@ -39,23 +41,27 @@ class JobSummary(BaseModel):
 
 
 class JobLogLine(BaseModel):
-    """One line of a step's log."""
+    """One line of a step's log; ``details`` fold out below it, like a log group."""
 
     at: datetime
     level: LogLevelName
     message: str
+    details: list[str] = []
 
 
 class JobStep(BaseModel):
     """One phase of a job, as the job page lists it, with what was logged during it.
 
+    ``detail`` is a short line under the name, e.g. what the step works on.
     ``done``/``total`` are the job's progress while the step ran; ``dropped``
-    counts the log lines left out once the step's log was full.
+    counts the log lines left out once the step's log was full. A ``pending``
+    or ``skipped`` step has no ``started_at``.
     """
 
     name: str
+    detail: str | None = None
     status: StepStatus
-    started_at: datetime
+    started_at: datetime | None = None
     finished_at: datetime | None = None
     done: int | None = None
     total: int | None = None

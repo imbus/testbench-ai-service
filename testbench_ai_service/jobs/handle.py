@@ -7,9 +7,12 @@ failures, so a broken job file never fails the run.
 
 A job is a list of steps, like a CI run: ``step()`` starts one, and so does a
 ``progress()`` with a text the running step does not have yet, so an agent's
-progress phases become its steps without further code. Every record the
-service logs at INFO or above while the job is the current one is added to
-the running step's log (``JobLogHandler``). The steps are kept in memory and
+progress phases become its steps without further code. ``plan()`` announces
+the steps still to come, so the job page lists them as pending; one the job
+ends without starting is skipped. Every record the service logs at INFO or
+above while the job is the current one is added to the running step's log
+(``JobLogHandler``); the lines after the first of a multi-line record fold
+out below it, as a log group. The steps are kept in memory and
 written at most once a second while ``live()`` runs, and at once on every
 change of step.
 """
@@ -18,11 +21,11 @@ import asyncio
 import copy
 import logging
 import threading
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel
 
@@ -32,6 +35,7 @@ from testbench_ai_service.log import _scrub_credentials
 
 MAX_LINES_PER_STEP = 1000
 MAX_MESSAGE_LENGTH = 2000
+MAX_DETAILS_PER_LINE = 200
 FLUSH_INTERVAL = 1.0
 
 
@@ -39,11 +43,25 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
-def _new_step(name: str, done: int | None = None, total: int | None = None) -> dict[str, Any]:
+class PlannedStep(NamedTuple):
+    """A step an agent announces before it starts, with the line under its name."""
+
+    name: str
+    detail: str | None = None
+
+
+def _new_step(
+    name: str,
+    done: int | None = None,
+    total: int | None = None,
+    detail: str | None = None,
+    status: Literal["running", "pending"] = "running",
+) -> dict[str, Any]:
     return {
         "name": name,
-        "status": "running",
-        "started_at": _now(),
+        "detail": detail,
+        "status": status,
+        "started_at": _now() if status == "running" else None,
         "finished_at": None,
         "done": done,
         "total": total,
@@ -52,13 +70,25 @@ def _new_step(name: str, done: int | None = None, total: int | None = None) -> d
     }
 
 
-def _add_line(step: dict[str, Any], level: LogLevelName, message: str) -> None:
+def _add_line(
+    step: dict[str, Any], level: LogLevelName, message: str, details: Sequence[str] = ()
+) -> None:
     if len(step["lines"]) >= MAX_LINES_PER_STEP:
         step["dropped"] += 1
-    else:
-        step["lines"].append(
-            {"at": _now(), "level": level, "message": message[:MAX_MESSAGE_LENGTH]}
-        )
+        return
+    line: dict[str, Any] = {"at": _now(), "level": level, "message": message[:MAX_MESSAGE_LENGTH]}
+    if details:
+        kept = [detail[:MAX_MESSAGE_LENGTH] for detail in details[:MAX_DETAILS_PER_LINE]]
+        if len(details) > MAX_DETAILS_PER_LINE:
+            kept.append(f"… +{len(details) - MAX_DETAILS_PER_LINE}")
+        line["details"] = kept
+    step["lines"].append(line)
+
+
+def _split_record(message: str) -> tuple[str, list[str]]:
+    """A multi-line message as its first line and the lines folding out below it."""
+    first, *rest = message.rstrip().split("\n")
+    return first, [line for line in rest if line.strip()]
 
 
 class JobHandle:
@@ -86,10 +116,16 @@ class JobHandle:
     def failed(self) -> bool:
         return self._failed
 
-    def _running_step(self) -> dict[str, Any] | None:
-        if self._steps and self._steps[-1]["status"] == "running":
-            return self._steps[-1]
+    def _last_started(self) -> dict[str, Any] | None:
+        """The running step, or the one that ran last; pending steps come after it."""
+        for step in reversed(self._steps):
+            if step["started_at"] is not None:
+                return step
         return None
+
+    def _running_step(self) -> dict[str, Any] | None:
+        step = self._last_started()
+        return step if step is not None and step["status"] == "running" else None
 
     def _close_running(self, status: Literal["succeeded", "failed"]) -> None:
         step = self._running_step()
@@ -98,24 +134,79 @@ class JobHandle:
             step["finished_at"] = _now()
             self._dirty = True
 
-    def _start_step(self, name: str, done: int | None = None, total: int | None = None) -> None:
+    def _skip_pending(self, steps: list[dict[str, Any]]) -> None:
+        for step in steps:
+            if step["status"] == "pending":
+                step["status"] = "skipped"
+                self._dirty = True
+
+    def _start_step(
+        self,
+        name: str,
+        done: int | None = None,
+        total: int | None = None,
+        detail: str | None = None,
+    ) -> None:
+        """Start *name*: the planned step of that name, else a new one before the planned."""
         self._close_running("succeeded")
-        self._steps.append(_new_step(name, done, total))
+        pending = [i for i, step in enumerate(self._steps) if step["status"] == "pending"]
+        for i in pending:
+            step = self._steps[i]
+            if step["name"] == name:
+                # The steps planned before it were left out by the agent.
+                self._skip_pending(self._steps[:i])
+                step.update(status="running", started_at=_now(), done=done, total=total)
+                if detail is not None:
+                    step["detail"] = detail
+                break
+        else:
+            at = pending[0] if pending else len(self._steps)
+            self._steps.insert(at, _new_step(name, done, total, detail))
         self._dirty = True
 
-    def log(self, level: LogLevelName, message: str) -> None:
-        """Add a line to the running step, or to the last one when none runs."""
+    def log(self, level: LogLevelName, message: str, details: Sequence[str] = ()) -> None:
+        """Add a line to the running step, or to the last one when none runs.
+
+        *details* fold out below the line, e.g. the items a step loaded.
+        """
         with self._lock:
-            if not self._steps:
+            step = self._last_started()
+            if step is None:
                 return
-            step = self._running_step() or self._steps[-1]
-            _add_line(step, level, message)
+            _add_line(step, level, message, details)
             self._dirty = True
 
-    async def step(self, name: str) -> None:
+    def describe(self, detail: str) -> None:
+        """Set the line under the running step's name, e.g. what it works on."""
+        with self._lock:
+            step = self._running_step()
+            if step is not None:
+                step["detail"] = detail
+                self._dirty = True
+
+    async def plan(self, steps: Sequence[str | PlannedStep]) -> None:
+        """Announce the steps still to come; they replace the ones announced before.
+
+        A step that already started is left out. ``step()`` or ``progress()``
+        with the same name starts a planned step; the job page lists the others
+        as pending, and as skipped once the job ends without them.
+        """
+        planned = [PlannedStep(step) if isinstance(step, str) else step for step in steps]
+        with self._lock:
+            started = [step for step in self._steps if step["started_at"] is not None]
+            names = {step["name"] for step in started}
+            self._steps = started + [
+                _new_step(step.name, detail=step.detail, status="pending")
+                for step in planned
+                if step.name not in names
+            ]
+            self._dirty = True
+        await self.flush()
+
+    async def step(self, name: str, detail: str | None = None) -> None:
         """End the running step successfully and start the step *name*."""
         with self._lock:
-            self._start_step(name)
+            self._start_step(name, detail=detail)
         await self.flush()
 
     async def progress(self, done: int, total: int, text: str | None = None) -> None:
@@ -147,6 +238,7 @@ class JobHandle:
         self.log("error", message)
         with self._lock:
             self._close_running("failed")
+            self._skip_pending(self._steps)
         await self.flush()
         await self._store.run(self._store.finish, self.job_id, "failed", message)
 
@@ -154,6 +246,7 @@ class JobHandle:
         """Close the running step with the job's outcome and write the steps."""
         with self._lock:
             self._close_running("failed" if status == "failed" or self._failed else "succeeded")
+            self._skip_pending(self._steps)
         await self.flush()
 
     async def flush(self) -> None:
@@ -191,10 +284,16 @@ class NullJobHandle:
     job_id = ""
     failed = False
 
-    def log(self, level: LogLevelName, message: str) -> None:
+    def log(self, level: LogLevelName, message: str, details: Sequence[str] = ()) -> None:
         return None
 
-    async def step(self, name: str) -> None:
+    def describe(self, detail: str) -> None:
+        return None
+
+    async def plan(self, steps: Sequence[str | PlannedStep]) -> None:
+        return None
+
+    async def step(self, name: str, detail: str | None = None) -> None:
         return None
 
     async def progress(self, done: int, total: int, text: str | None = None) -> None:
@@ -224,9 +323,9 @@ class PrecheckRecorder(NullJobHandle):
         self._lock = threading.Lock()
         self._step = _new_step(name)
 
-    def log(self, level: LogLevelName, message: str) -> None:
+    def log(self, level: LogLevelName, message: str, details: Sequence[str] = ()) -> None:
         with self._lock:
-            _add_line(self._step, level, message)
+            _add_line(self._step, level, message, details)
 
     def steps(self) -> list[dict[str, Any]]:
         """The precheck as a finished step."""
@@ -265,7 +364,8 @@ class JobLogHandler(logging.Handler):
                 level = "warning"
             else:
                 level = "info"
-            handle.log(level, _scrub_credentials(record.getMessage()))
+            message, details = _split_record(_scrub_credentials(record.getMessage()))
+            handle.log(level, message, details)
         except Exception:
             self.handleError(record)
 
