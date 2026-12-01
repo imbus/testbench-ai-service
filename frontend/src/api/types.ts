@@ -351,6 +351,8 @@ export interface JobSummary {
 
 /** `report` is stored as the agent returned it; its shape depends on `report_type`. */
 export interface JobDetail extends JobSummary {
+  /** The report as JSON text exactly as stored; numbers past 2^53 survive only here. */
+  report_json?: string | null
   report: unknown
   /** Absent from a service from before steps were kept. */
   steps?: JobStep[]
