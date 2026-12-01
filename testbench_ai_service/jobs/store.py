@@ -114,13 +114,15 @@ def _steps(raw: Any, status: str) -> list[JobStep]:
     """The stored steps; a step still running in an ended job ends with the job.
 
     That is the case after a restart aborted the job, or when the last write
-    of the steps was lost.
+    of the steps was lost. A step still pending then never ran: it is skipped.
     """
     steps = [JobStep.model_validate(step) for step in raw or []]
     if status != "running":
         for step in steps:
             if step.status == "running":
                 step.status = "failed" if status == "failed" else "succeeded"
+            elif step.status == "pending":
+                step.status = "skipped"
     return steps
 
 

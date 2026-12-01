@@ -8,26 +8,21 @@ import type {
   JobSummary,
   LinkFinderResult,
 } from '../../api/types'
-import { type Lang, type Translations, useLang } from '../../i18n'
+import { type Translations, useLang } from '../../i18n'
 import { formatActivityTime } from '../Status'
 import { CoverageReport } from './CoverageReport'
+import { formatDuration, LOCALES, STATUS_COLORS } from './jobFormat'
 import { JobSteps } from './JobSteps'
 import { GenericReport } from './GenericReport'
 import { LinkFinderReport } from './LinkFinderReport'
 
-export const STATUS_COLORS: Record<JobStatus, string> = {
-  succeeded: 'var(--color-success)',
-  running: 'var(--color-warning)',
-  failed: 'var(--color-danger)',
-}
+export { formatDuration, LOCALES, STATUS_COLORS }
 
 export const STATUS_LABELS: Record<JobStatus, keyof Translations> = {
   running: 'jobStatusRunning',
   succeeded: 'jobStatusSucceeded',
   failed: 'jobStatusFailed',
 }
-
-export const LOCALES: Record<Lang, string> = { de: 'de-DE', en: 'en-GB' }
 
 /** Shape as well as color, so the status reads without telling red from green. */
 export const STATUS_ICONS: Record<JobStatus, string> = {
@@ -64,17 +59,6 @@ export function StatusLabel({ job }: { job: JobSummary }) {
       {t(STATUS_LABELS[job.status])}
     </span>
   )
-}
-
-/** "42s", "1m 38s", "1h 05m": the smaller unit is padded so a column lines up. */
-export function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds))
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  const secs = total % 60
-  if (hours) return `${hours}h ${String(minutes).padStart(2, '0')}m`
-  if (minutes) return `${minutes}m ${String(secs).padStart(2, '0')}s`
-  return `${secs}s`
 }
 
 /** How long a job ran: to its finish, or up to `now` while it is still running. */
@@ -136,22 +120,27 @@ export function JobDetailView({ job }: { job: JobDetail }) {
   const items = [...new Set([job.root_key, ...job.item_ids].filter((id): id is string => !!id))]
   const when = (iso: string) => formatActivityTime(iso, undefined, LOCALES[lang])
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div>
-        <h2 style={{ margin: 0 }}>{job.agent_key}</h2>
-        <div className="text-muted">
-          {t('jobProject')}: {job.project_name} ({job.project_key})
-          {items.length > 0 && ` · ${items.join(', ')}`}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="job-head">
+        <div>
+          <h2>{job.agent_key}</h2>
+          <div className="text-muted job-head-meta">
+            {t('jobProject')}: {job.project_name} ({job.project_key})
+            {items.length > 0 && ` · ${items.join(', ')}`}
+          </div>
+          <div className="text-muted job-head-meta" style={{ marginTop: 2 }}>
+            {t('jobStarted')}: {when(job.created_at)}
+            {job.finished_at && ` · ${t('jobFinished')}: ${when(job.finished_at)}`}
+          </div>
         </div>
-        <div className="text-muted" style={{ fontSize: 13 }}>
-          {t('jobStarted')}: {when(job.created_at)}
-          {job.finished_at && ` · ${t('jobFinished')}: ${when(job.finished_at)}`}
+        <div className="job-head-side">
+          <StatusLabel job={job} />
+          <span className="text-muted job-duration">
+            {t('jobDuration')} <Duration job={job} />
+          </span>
         </div>
       </div>
-      <div>
-        <StatusLabel job={job} />
-        {!job.steps?.length && <Progress job={job} />}
-      </div>
+      {!job.steps?.length && <Progress job={job} />}
       {!!job.steps?.length && <JobSteps steps={job.steps} />}
       {job.error && (
         <div style={{ color: STATUS_COLORS.failed }}>

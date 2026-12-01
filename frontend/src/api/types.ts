@@ -358,20 +358,28 @@ export interface JobDetail extends JobSummary {
   steps?: JobStep[]
 }
 
-/** A step has the same three states as its job. */
-export type StepStatus = JobStatus
+/**
+ * A step has its job's three states and two more: `pending`, announced by the
+ * agent but not started, and `skipped`, when the job ended before it started.
+ */
+export type StepStatus = JobStatus | 'pending' | 'skipped'
 
 export interface JobLogLine {
   at: string
   level: 'info' | 'warning' | 'error'
   message: string
+  /** Lines folding out below this one, like a log group. */
+  details?: string[]
 }
 
 /** One phase of a job with what the service logged during it. */
 export interface JobStep {
   name: string
+  /** A short line under the name, e.g. what the step works on. */
+  detail?: string | null
   status: StepStatus
-  started_at: string
+  /** Absent while the step is pending and when it was skipped. */
+  started_at: string | null
   finished_at: string | null
   /** The job's progress while the step ran. */
   done: number | null

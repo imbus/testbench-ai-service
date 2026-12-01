@@ -26,6 +26,8 @@ export const de = {
   jobStepsExpandAll: 'Alle aufklappen',
   jobStepsCollapseAll: 'Alle zuklappen',
   jobStepsNoOutput: 'Keine Ausgabe.',
+  jobStepPending: 'wartet',
+  jobStepSkipped: 'übersprungen',
   jobStepsNoMatch: 'Keine Treffer in diesem Schritt.',
   jobStepsDropped_one: '{{count}} weitere Zeile ausgelassen',
   jobStepsDropped_other: '{{count}} weitere Zeilen ausgelassen',

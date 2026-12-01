@@ -53,7 +53,7 @@ from testbench_ai_service.agents.generate_test_ideas.utils import (
     patch_previous_description,
     render_test_ideas,
 )
-from testbench_ai_service.jobs.handle import current_job
+from testbench_ai_service.jobs.handle import PlannedStep, current_job
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import ExecutionContext, PrecheckResult, Step
@@ -184,6 +184,16 @@ class RequirementAgent(Agent):
         if tree is None or theme is None:
             raise RuntimeError("run() needs the data of a passed precheck()")
 
+        job = current_job()
+        await job.plan(
+            [
+                PlannedStep(_job_text(context, "step.load"), theme.base.name),
+                _job_text(context, "progress.grouping"),
+                _job_text(context, "progress.ideas"),
+                PlannedStep(_job_text(context, "step.write"), theme.base.name),
+            ]
+        )
+        await job.step(_job_text(context, "step.load"))
         try:
             spec = await get_theme_spec(conn, context.project_key, theme)
         except Exception as error:
@@ -295,6 +305,14 @@ class RequirementAgent(Agent):
 
         try:
             requirements = await self._fetch_requirements(assignments, context, conn)
+            current_job().log(
+                "info",
+                _job_text(context, "requirements_loaded", count=str(len(requirements))),
+                details=[
+                    f"{requirement_identifier(requirement)} {requirement.title}"
+                    for requirement in requirements
+                ],
+            )
             theme_context = await get_test_theme(
                 conn=conn,
                 project_key=context.project_key,
@@ -309,6 +327,7 @@ class RequirementAgent(Agent):
                 context=context,
                 llm_client=llm_client,
             )
+            await current_job().step(_job_text(context, "step.write"))
             if self._creates_test_case_sets(conn):
                 await self._create_test_case_sets(
                     test_ideas=test_ideas,
@@ -448,8 +467,24 @@ class RequirementAgent(Agent):
         groups = await self._group_requirements(theme_context.requirements, context, llm_client)
 
         total = len(groups)
+        job.log(
+            "info",
+            _job_text(context, "groups_formed", count=str(total)),
+            details=[
+                ", ".join(requirement_identifier(requirement) for requirement in group)
+                for group in groups
+            ],
+        )
         progress_text = _job_text(context, "progress.ideas")
         await job.progress(0, total, progress_text)
+        job.describe(
+            _job_text(
+                context,
+                "ideas_detail",
+                groups=str(total),
+                requirements=str(len(theme_context.requirements)),
+            )
+        )
 
         async def report(done: int, total: int) -> None:
             await job.progress(done, total, progress_text)
