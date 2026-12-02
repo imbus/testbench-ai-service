@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable
+from dataclasses import dataclass, field
 
 import requests
 from testbench2robotframework.json_reader import TestCaseSet
@@ -7,6 +7,7 @@ from testbench_cli_reporter.testbench import Connection as TBConnection
 
 from testbench_ai_service.agents.base import Agent, AgentData
 from testbench_ai_service.agents.defect_explainer.utils import (
+    _format_html_comment,
     add_error_message,
     add_explanations_to_comment,
     clean_up_comment,
@@ -14,8 +15,16 @@ from testbench_ai_service.agents.defect_explainer.utils import (
     test_case_execution_as_str,
     update_description,
 )
+from testbench_ai_service.agents.test_case_set_job import (
+    job_text,
+    plan_steps,
+    step_names,
+    tcs_label,
+    text_lines,
+)
 from testbench_ai_service.exceptions import handle_requests_http_error
-from testbench_ai_service.jobs.items import gather_items
+from testbench_ai_service.jobs.handle import current_job
+from testbench_ai_service.jobs.items import each, report_failures
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import ExecutionContext, PrecheckResult
@@ -154,7 +163,11 @@ class DefectExplainer(Agent):
         llm_client: LLMClient,
         item_ids: list[str],
     ) -> None:
-        """Generates defect explanations for all test case sets concurrently."""
+        """Explains the failed test cases of all test case sets.
+
+        Three job steps: find the failed test cases, ask the AI once per failed
+        test case, import the explanations into the execution comments.
+        """
         if not item_ids:
             logger.debug("No test case sets to explain defects for, skipping run execution.")
             return
@@ -162,6 +175,7 @@ class DefectExplainer(Agent):
             logger.debug("Missing tov_key or cycle_key in context, skipping run execution.")
             return
 
+        await plan_steps(context)
         test_case_set_catalog = {}
         try:
             test_case_set_catalog = await asyncio.to_thread(
@@ -177,91 +191,128 @@ class DefectExplainer(Agent):
         except requests.exceptions.HTTPError as e:
             handle_requests_http_error(e)
 
-        tasks: list[tuple[str, Awaitable[None]]] = []
-        for tcs in test_case_set_catalog.values():
-            if tcs.details.uniqueID in item_ids:
-                task = asyncio.create_task(
-                    self._generate_defect_explanations(tcs, context, conn, llm_client)
-                )
-                logger.debug("Scheduled task for test_case_set '%s'", tcs.details.uniqueID)
-                tasks.append((tcs.details.key, task))
+        test_case_sets = [
+            tcs for tcs in test_case_set_catalog.values() if tcs.details.uniqueID in item_ids
+        ]
+        defects = self._load_defects(test_case_sets, context)
+        if any(item.failed_test_cases for item in defects):
+            await self._ask_for_explanations(defects, context, llm_client)
+        if any(item.failed_test_cases or item.error is not None for item in defects):
+            await self._write_explanations(defects, context, conn)
+        failures = [
+            (tcs_label(item.test_case_set), item.error)
+            for item in defects
+            if item.error is not None
+        ]
+        await report_failures(failures, len(test_case_sets), context.language)
 
-        logger.debug("Awaiting completion of %d defect explanation generation task(s)", len(tasks))
-        await gather_items(tasks, context.language)
+    def _load_defects(
+        self, test_case_sets: list[TestCaseSet], context: ExecutionContext
+    ) -> list["_Defects"]:
+        """Find the failed test cases of each test case set; the load step."""
+        defects: list[_Defects] = []
+        details: list[str] = []
+        for test_case_set in test_case_sets:
+            label = tcs_label(test_case_set)
+            try:
+                failed = extract_failed_test_cases(test_case_set)
+            except Exception as error:
+                logger.error("%s: the failed test cases could not be read: %r", label, error)
+                defects.append(_Defects(test_case_set, {}, error=error))
+                continue
+            defects.append(_Defects(test_case_set, failed))
+            if not failed:
+                details.append(_job_text(context, "nothing_failed", label=label))
+                continue
+            details.append(_job_text(context, "failed_count", label=label, count=len(failed)))
+            details.extend(
+                f"    {uid} ({_verdict(info['status'])}): {_first_line(info['error'])}"
+                for uid, info in failed.items()
+            )
+        count = sum(len(item.failed_test_cases) for item in defects)
+        current_job().log(
+            "info",
+            _job_text(context, "loaded", sets=len(test_case_sets), count=count),
+            details=details,
+        )
+        return defects
 
-    async def _generate_defect_explanations(
-        self,
-        test_case_set: TestCaseSet,
-        context: ExecutionContext,
-        conn: TBConnection,
-        llm_client: LLMClient,
+    async def _ask_for_explanations(
+        self, defects: list["_Defects"], context: ExecutionContext, llm_client: LLMClient
     ) -> None:
-        """Generates explanations for all failed test cases in a single test case set."""
-        try:
-            failed_test_cases = extract_failed_test_cases(test_case_set)
-            logger.debug(
-                "Extracted error messages of the failed test cases for test case set '%s'",
-                test_case_set.details.uniqueID,
+        """Ask the AI once per failed test case; the AI step."""
+        job = current_job()
+        _, ai_step, _ = step_names(context)
+        questions = [
+            (item, uid, info)
+            for item in defects
+            if item.error is None
+            for uid, info in item.failed_test_cases.items()
+        ]
+
+        async def ask(question: tuple[_Defects, str, dict]) -> None:
+            item, uid, info = question
+            explanation = await self._generate_explanation_for_failed_test_case(
+                item.test_case_set,
+                context.prompt_config,
+                info,
+                uid,
+                llm_client,
+                context.llm_config,
+            )
+            item.explanations.append(explanation)
+            job.log(
+                "info",
+                _job_text(
+                    context, "answer", tcs=item.test_case_set.details.uniqueID, test_case=uid
+                ),
+                details=text_lines(explanation["explanation"]),
             )
 
-            if not failed_test_cases:
-                logger.debug(
-                    "No failed test cases found for test case set '%s', skipping",
-                    test_case_set.details.uniqueID,
+        async def on_done(done: int, total: int) -> None:
+            await job.progress(done, total, ai_step)
+
+        await job.progress(0, len(questions), ai_step)
+        job.describe(job_text(context, "ai_detail", count=len(questions)))
+        results = await each(questions, ask, on_done=on_done)
+        for (item, uid, _), result in zip(questions, results, strict=True):
+            if isinstance(result, Exception):
+                logger.error(
+                    "%s / %s: the AI request failed: %r",
+                    item.test_case_set.details.uniqueID,
+                    uid,
+                    result,
                 )
+                item.error = item.error or result
+
+    async def _write_explanations(
+        self, defects: list["_Defects"], context: ExecutionContext, conn: TBConnection
+    ) -> None:
+        """Import the explanations, or a note that they failed; the write step."""
+        job = current_job()
+        _, _, write_step = step_names(context)
+        await job.step(write_step)
+
+        async def write(item: _Defects) -> None:
+            label = tcs_label(item.test_case_set)
+            comment = clean_up_comment(item.test_case_set.details.exec.comments)
+            if item.error is not None:
+                comment = add_error_message(comment, context.language)
+                await update_description(comment, item.test_case_set, conn, context)
+                job.log("warning", _job_text(context, "error_written", label=label))
                 return
-
-            logger.debug(
-                "Start generating a defect explanation for every failed test case of test case set '%s': %s",
-                test_case_set.details.uniqueID,
-                list(failed_test_cases.keys()),
+            comment = add_explanations_to_comment(comment, item.explanations, context.language)
+            await update_description(comment, item.test_case_set, conn, context)
+            job.log(
+                "info",
+                _job_text(context, "written", label=label, count=len(item.explanations)),
             )
 
-            tasks = []
-            for failed_test_case, details in failed_test_cases.items():
-                task = asyncio.create_task(
-                    self._generate_explanation_for_failed_test_case(
-                        test_case_set,
-                        context.prompt_config,
-                        details,
-                        failed_test_case,
-                        llm_client,
-                        context.llm_config,
-                    )
-                )
-                logger.debug(
-                    "Scheduled explanation generation for failed test case '%s' of test case set '%s'",
-                    failed_test_case,
-                    test_case_set.details.uniqueID,
-                )
-                tasks.append(task)
-
-            logger.debug(
-                "Awaiting completion of explanation generation for all failed test cases of test case set '%s'",
-                test_case_set.details.uniqueID,
-            )
-            results = list(await asyncio.gather(*tasks))
-
-            if results:
-                comment = clean_up_comment(test_case_set.details.exec.comments)
-                updated_comment = add_explanations_to_comment(comment, results, context.language)
-                logger.debug(
-                    "Built updated comment with defect explanations for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-                await update_description(updated_comment, test_case_set, conn, context)
-
-        except Exception as e:
-            comment = clean_up_comment(test_case_set.details.exec.comments)
-            comment = add_error_message(comment, context.language)
-            await update_description(comment, test_case_set, conn, context)
-            logger.error(
-                "generate_defect_explanations_task failed | test_case_set='%s' | data=%s | error=%r",
-                test_case_set.details.uniqueID,
-                context.model_dump_json(),
-                str(e),
-            )
-            raise e
+        to_write = [item for item in defects if item.failed_test_cases or item.error is not None]
+        for item, result in zip(to_write, await each(to_write, write), strict=True):
+            if isinstance(result, Exception):
+                logger.error("%s: could not be written: %r", tcs_label(item.test_case_set), result)
+                item.error = item.error or result
 
     def _build_agent_data(
         self, test_case_set: TestCaseSet, test_case: str, error: dict
@@ -297,6 +348,7 @@ class DefectExplainer(Agent):
             llm_config=llm_config,
             prompt_config=prompt_config,
             agent_data=agent_data,
+            purpose=f"{test_case_set.details.uniqueID} / {failed_test_case}",
         )
 
         logger.debug(
@@ -311,3 +363,30 @@ class DefectExplainer(Agent):
             "error": details["error"],
             "explanation": explanation_response.result,
         }
+
+
+@dataclass
+class _Defects:
+    """The failed test cases of one test case set, and how far the run got with them."""
+
+    test_case_set: TestCaseSet
+    #: Failed test case UID -> ``{"status": verdict, "error": HTML error message}``.
+    failed_test_cases: dict[str, dict]
+    explanations: list[dict] = field(default_factory=list)
+    #: Why the test case set failed; ``None`` while it did not.
+    error: Exception | None = None
+
+
+def _job_text(context: ExecutionContext, key: str, **values: object) -> str:
+    return get_translation(f"defect_explainer.job.{key}", context.language, **values)
+
+
+def _verdict(status: object) -> str:
+    return str(getattr(status, "value", status))
+
+
+def _first_line(html_text: str, limit: int = 160) -> str:
+    """The first line of an HTML error message as plain text."""
+    lines = text_lines(_format_html_comment(html_text or ""))
+    first = lines[0] if lines else ""
+    return first if len(first) <= limit else first[: limit - 1] + "…"

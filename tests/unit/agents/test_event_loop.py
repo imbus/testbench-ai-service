@@ -117,7 +117,7 @@ class TestRunKeepsTheLoopFree:
 
         with (
             patch(f"{REVIEWER}.get_test_case_set_catalog", slow_helper({"TCS1": make_tcs()})),
-            patch.object(TestCaseSetReviewer, "_review_test_case_set", AsyncMock()),
+            patch(f"{REVIEWER}.run_spec_text_steps", AsyncMock()),
         ):
             stall = await worst_loop_stall(
                 agent.run(
@@ -139,18 +139,26 @@ class TestRunKeepsTheLoopFree:
         review.result = "looks fine"
 
         with (
-            patch(f"{REVIEWER}.get_test_case_set_details", slow_helper(test_case)),
+            patch(f"{REVIEWER}.get_locked_spec_uids", MagicMock(return_value=set())),
+            patch(
+                f"{REVIEWER}.get_test_case_set_catalog",
+                MagicMock(return_value={"TCS1": make_tcs()}),
+            ),
+            patch(
+                "testbench_ai_service.agents.test_case_set_job.get_test_case_set_details",
+                slow_helper(test_case),
+            ),
             patch(f"{REVIEWER}.patch_review_started_for_test_structure_element", AsyncMock()),
             patch(f"{REVIEWER}.patch_review_result_for_test_structure_element", AsyncMock()),
             patch.object(TestCaseSetReviewer, "_build_agent_data", MagicMock(return_value={})),
             patch.object(TestCaseSetReviewer, "get_ai_response", AsyncMock(return_value=review)),
         ):
             stall = await worst_loop_stall(
-                agent._review_test_case_set(
-                    test_case_set=make_tcs(),
+                agent.run(
                     context=make_context(),
                     conn=MagicMock(),
                     llm_client=MagicMock(),
+                    item_ids=["TCS1"],
                 )
             )
 
@@ -161,7 +169,7 @@ class TestRunKeepsTheLoopFree:
 
         with (
             patch(f"{DESCRIBER}.get_test_case_set_catalog", slow_helper({"TCS1": make_tcs()})),
-            patch.object(TestCaseSetDescriber, "_generate_test_case_set_description", AsyncMock()),
+            patch(f"{DESCRIBER}.run_spec_text_steps", AsyncMock()),
         ):
             stall = await worst_loop_stall(
                 agent.run(
@@ -179,7 +187,7 @@ class TestRunKeepsTheLoopFree:
 
         with (
             patch(f"{EXPLAINER}.get_test_case_set_catalog", slow_helper({"TCS1": make_tcs()})),
-            patch.object(DefectExplainer, "_generate_defect_explanations", AsyncMock()),
+            patch.object(DefectExplainer, "_load_defects", MagicMock(return_value=[])),
         ):
             stall = await worst_loop_stall(
                 agent.run(
