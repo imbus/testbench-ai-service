@@ -599,3 +599,30 @@ class TestAgentModels:
         )
 
         assert merged.model == "o3"
+
+
+class TestCreateDefaultConfigFile:
+    """``init`` also registers the test idea generator, with placeholder settings."""
+
+    def test_the_generated_config_registers_the_test_idea_generator(self, tmp_path):
+        config_path = tmp_path / "config.toml"
+
+        config_module.create_default_config_file(
+            str(config_path),
+            prompts_dir=str(tmp_path / "prompts"),
+            templates_dir=str(tmp_path / "templates"),
+        )
+        with patch("testbench_ai_service.config.validate_tb_server_url"):
+            config = load_config_from_file(str(config_path))
+
+        agent = config.agents["requirement"]
+        assert agent.enabled is True
+        assert agent.endpoint_path == "/requirement-test-ideas"
+        assert agent.class_path == (
+            "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
+        )
+        assert agent.args["rm_service_url"] == "https://rm.example.com/api/"
+        assert agent.args["rm_projects"] == ["Dream Car"]
+
+    def test_the_built_in_defaults_stay_without_it(self):
+        assert "requirement" not in AppConfig().agents
