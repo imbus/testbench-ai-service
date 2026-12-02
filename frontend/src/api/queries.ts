@@ -3,6 +3,7 @@ import { apiFetch } from './client'
 import type {
   ActivityEntry,
   ActivityScope,
+  AgentArgsResponse,
   ConfigResponse,
   JobDetail,
   JobStatus,
@@ -136,6 +137,21 @@ export function useModels(project?: string, { enabled = true }: { enabled?: bool
   return useQuery({
     queryKey: ['models', project ?? null],
     queryFn: () => apiFetch<ModelCatalogue>(`/models${query}`),
+    staleTime: Infinity,
+    enabled,
+  })
+}
+
+/**
+ * Which `args` keys every configured agent accepts, with type, default and
+ * description from the agent's `ARGS_CLASS`. The values come from
+ * `useConfig`; this only shapes the form. The agent classes cannot change
+ * without a restart, so it is never refetched on its own.
+ */
+export function useAgentArgs({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: ['agent-args'],
+    queryFn: () => apiFetch<AgentArgsResponse>('/agents/args'),
     staleTime: Infinity,
     enabled,
   })

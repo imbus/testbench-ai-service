@@ -17,8 +17,6 @@ def plan_change(
     edits: dict[str, Any],
     config_path: Path,
     running: AppConfig,
-    *,
-    allow_server_only: bool = False,
 ) -> tuple[PreviewResponse, str, bool]:
     """Work out what applying *edits* would do, without doing any of it.
 
@@ -29,11 +27,8 @@ def plan_change(
     Everything is computed against *config_path* as it is on disk right now,
     which is what makes a second operator's diff show the first operator's
     changes instead of silently reverting them (spec 6.1).
-
-    ``allow_server_only`` lets server-side callers (agent package registration) set
-    ``agents.<key>.package``, which the console's own edits may never touch.
     """
-    validate_edit_paths(edits, allow_server_only=allow_server_only)
+    validate_edit_paths(edits)
 
     document = load_document(config_path)
     current_text = render_document(document)

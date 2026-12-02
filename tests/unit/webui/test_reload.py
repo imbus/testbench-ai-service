@@ -317,9 +317,3 @@ def test_restart_required_for_new_agent():
     new = make_config(agents={"reviewer": agent(), "acme": agent("/acme")})
 
     assert "agents.acme.class_path" in restart_required(old, new)
-
-
-def test_restart_required_for_agent_packages_dir():
-    new = make_config(agent_packages={"dir": "elsewhere"})
-
-    assert "agent_packages.dir" in restart_required(make_config(), new)

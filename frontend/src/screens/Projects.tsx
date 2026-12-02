@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button } from 'primereact/button'
 import { Card } from 'primereact/card'
 import { InputText } from 'primereact/inputtext'
@@ -221,6 +222,7 @@ function ProjectCard({
 }) {
   const { t } = useTranslation()
   const draft = useDraft()
+  const navigate = useNavigate()
 
   const block = valueAt(running, projectPath(name))
   const declared = block !== undefined
@@ -420,6 +422,16 @@ function ProjectCard({
             [testbench-ai-service.{projectPath(name)}]
           </span>
           <div style={{ flex: 1 }} />
+          {/* Open for everyone, like the agent screen: a non-admin reads the
+              same page with every value read-only. */}
+          <Button
+            type="button"
+            outlined
+            size="small"
+            data-testid={`project-agent-vars-${name}`}
+            label={t('projectAgentVars')}
+            onClick={() => navigate(`/admin/projects/${encodeURIComponent(name)}/agents`)}
+          />
           {isAdmin && declared && (
             <Button
               type="button"

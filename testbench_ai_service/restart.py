@@ -3,7 +3,7 @@
 ``testbench-ai-service start`` serves in a loop (``cli.serve``): when the
 console asks for a restart, uvicorn shuts down gracefully, the configuration is
 read from disk again and a new app and server are built from it -- new host,
-port and TLS files, agent routes and agent package versions included. The
+port and TLS files and agent routes included. The
 process itself keeps running, so this works the same in a terminal, from the
 executable and as a Windows service; no supervisor is needed.
 

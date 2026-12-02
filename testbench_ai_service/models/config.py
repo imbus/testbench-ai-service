@@ -182,33 +182,12 @@ class JobsConfig(BaseModel):
     )
 
 
-DEFAULT_AGENT_PACKAGES_DIR = Path("data/agent_packages")
-
-
-class AgentPackagesConfig(BaseModel):
-    allow_upload: bool = Field(
-        default=False,
-        description="Let admins upload agent packages (Python wheels) in the console.",
-    )
-    dir: Path = Field(
-        default=DEFAULT_AGENT_PACKAGES_DIR,
-        description="Directory the uploaded agent packages are stored in.",
-    )
-    max_upload_mb: int = Field(
-        default=20, ge=1, le=500, description="Largest accepted package upload in megabytes."
-    )
-
-
 class AgentConfig(BaseModel):
     enabled: bool
     endpoint_path: str
     class_path: str
     prompt: PromptConfig
     args: dict[str, Any] = Field(default_factory=dict)
-    package: str | None = Field(
-        default=None,
-        description="Name of the uploaded agent package that provides class_path.",
-    )
 
 
 class ProjectAgentConfig(BaseModel):
@@ -223,6 +202,10 @@ def merge_agent_args(
     """
     Merge project-specific agent args over the global ones, key by key.
 
+    A nested table (``args.embedding``) is merged key by key too, so a project
+    that overrides one of its keys keeps the global values of the others. Any
+    other value, lists included, is replaced whole.
+
     Args:
         global_args: The ``args`` table of the global agent config.
         project_args: The ``args`` table of a project override, if any.
@@ -230,7 +213,14 @@ def merge_agent_args(
     Returns:
         A new dict with the project keys taking precedence.
     """
-    return {**global_args, **(project_args or {})}
+    merged = dict(global_args)
+    for key, value in (project_args or {}).items():
+        base = merged.get(key)
+        if isinstance(base, dict) and isinstance(value, dict):
+            merged[key] = merge_agent_args(base, value)
+        else:
+            merged[key] = value
+    return merged
 
 
 class ProjectConfig(BaseModel):
