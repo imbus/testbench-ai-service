@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -44,6 +45,7 @@ def _make_tcs(uid="TCS1", key="K1", spec_key="SK1"):
     tcs = MagicMock()
     tcs.details.uniqueID = uid
     tcs.details.key = key
+    tcs.details.name = f"Set {uid}"
     tcs.details.spec.key = spec_key
     tcs.details.spec.description = None
     return tcs
@@ -52,6 +54,7 @@ def _make_tcs(uid="TCS1", key="K1", spec_key="SK1"):
 load_translations()
 
 _AGENT_MODULE = "testbench_ai_service.agents.test_case_set_reviewer.agent"
+_JOB_MODULE = "testbench_ai_service.agents.test_case_set_job"
 
 
 class TestTestCaseSetReviewerPrecheck:
@@ -98,115 +101,149 @@ class TestTestCaseSetReviewerPrecheck:
 
 
 class TestTestCaseSetReviewerRun:
+    """The run as job steps: load, AI requests, write to TestBench."""
+
     @pytest.fixture(autouse=True)
-    def setup(self):
+    def setup(self, tmp_path):
         self.service = TestCaseSetReviewer()
+        self.store = JobStore(tmp_path / "jobs.sqlite")
+        _create(self.store)
+        self.handle = JobHandle("j1", self.store)
+        self.patches = {
+            name: AsyncMock()
+            for name in (
+                "patch_review_started_for_test_structure_element",
+                "patch_review_result_for_test_structure_element",
+                "patch_previous_review_comment_for_test_structure_element",
+            )
+        }
 
-    async def test_run_invokes_review_for_matched_items(self):
-        context = _make_context()
-        conn = MagicMock()
-        llm_client = MagicMock()
-        tcs1 = _make_tcs(uid="TCS1")
-        tcs2 = _make_tcs(uid="TCS2")
+    async def _run(self, item_ids, answers, catalog=None, locked=frozenset()):
+        catalog = catalog or {
+            "TCS1": _make_tcs(uid="TCS1", key="K1", spec_key="SK1"),
+            "TCS2": _make_tcs(uid="TCS2", key="K2", spec_key="SK2"),
+        }
+        details = MagicMock()
+        details.spec.key = "SK"
+        details.spec.reviewComment = "<html><body>old comment</body></html>"
+        with ExitStack() as stack:
+            stack.enter_context(job_scope(self.handle))
+            stack.enter_context(
+                patch(f"{_AGENT_MODULE}.get_locked_spec_uids", return_value=set(locked))
+            )
+            stack.enter_context(
+                patch(f"{_AGENT_MODULE}.get_test_case_set_catalog", return_value=catalog)
+            )
+            stack.enter_context(
+                patch(f"{_JOB_MODULE}.get_test_case_set_details", return_value=details)
+            )
+            for name, mock in self.patches.items():
+                stack.enter_context(patch(f"{_AGENT_MODULE}.{name}", mock))
+            ai = stack.enter_context(
+                patch.object(self.service, "get_ai_response", AsyncMock(side_effect=answers))
+            )
+            await self.service.run(_make_context(), MagicMock(), MagicMock(), item_ids)
+            await self.handle.end("failed" if self.handle.failed else "succeeded")
+        return ai, self.store.get("j1", "u1")
 
-        with (
-            patch(
-                f"{_AGENT_MODULE}.get_test_case_set_catalog",
-                return_value={"TCS1": tcs1, "TCS2": tcs2},
-            ),
-            patch.object(
-                self.service, "_review_test_case_set", new_callable=AsyncMock
-            ) as mock_review,
-        ):
-            await self.service.run(context, conn, llm_client, ["TCS1", "TCS2"])
+    async def test_runs_load_ai_and_write_as_steps(self):
+        ai, job = await self._run(
+            ["TCS1", "TCS2"],
+            [AgentResult(result="- note one\n\n- note two"), AgentResult(result="- fine")],
+        )
 
-        assert mock_review.await_count == 2
+        assert [(step.name, step.status) for step in job.steps] == [
+            ("Load test case sets", "succeeded"),
+            ("AI requests", "succeeded"),
+            ("Write to TestBench", "succeeded"),
+        ]
+        load, ask, write = job.steps
+        assert load.lines[0].message == "2 test case sets loaded"
+        assert load.lines[0].details[0].startswith("TCS1 ")
+        assert "without description" in load.lines[0].details[0]
+        assert (ask.done, ask.total, ask.detail) == (2, 2, "2 requests")
+        answers = {line.message: line.details for line in ask.lines}
+        assert answers[next(m for m in answers if m.startswith("TCS1"))] == [
+            "- note one",
+            "- note two",
+        ]
+        assert [line.message.split(":", 1)[1] for line in write.lines] == [
+            " review comment written, lock released",
+            " review comment written, lock released",
+        ]
+        assert ai.await_args.kwargs["purpose"] in {"TCS1", "TCS2"}
+        assert self.patches["patch_review_started_for_test_structure_element"].await_count == 2
+        assert self.patches["patch_review_result_for_test_structure_element"].await_count == 2
+        assert job.warnings == ["w"]
+
+    async def test_failed_ai_request_restores_the_previous_comment(self):
+        _, job = await self._run(
+            ["TCS1", "TCS2"], [RuntimeError("kaputt"), AgentResult(result="- fine")]
+        )
+
+        restore = self.patches["patch_previous_review_comment_for_test_structure_element"]
+        assert restore.await_count == 1
+        assert restore.await_args.kwargs["previous_review_comment"] == "old comment"
+        assert self.patches["patch_review_result_for_test_structure_element"].await_count == 1
+        assert any(w.startswith("TCS") and "kaputt" in w for w in job.warnings)
+        assert any(
+            line.level == "warning" and "previous review comment restored" in line.message
+            for line in job.steps[2].lines
+        )
+        assert job.status == "running"  # run_agent marks it succeeded afterwards
+
+    async def test_all_items_failing_fails_the_job(self):
+        _, job = await self._run(["TCS1", "TCS2"], [RuntimeError("kaputt")] * 2)
+
+        assert job.status == "failed"
+        assert job.error == "None of the 2 items could be processed."
+
+    async def test_failed_start_marker_restores_and_skips_the_ai(self):
+        self.patches["patch_review_started_for_test_structure_element"].side_effect = RuntimeError(
+            "locked"
+        )
+
+        ai, job = await self._run(["TCS1"], [])
+
+        ai.assert_not_awaited()
+        assert self.patches["patch_previous_review_comment_for_test_structure_element"].await_count
+        assert [(step.name, step.status) for step in job.steps] == [
+            ("Load test case sets", "failed"),
+            ("AI requests", "skipped"),
+            ("Write to TestBench", "skipped"),
+        ]
+        assert job.status == "failed"
+
+    async def test_a_lock_held_before_the_run_is_kept(self):
+        _, job = await self._run(["TCS1"], [AgentResult(result="- fine")], locked={"TCS1"})
+
+        written = self.patches["patch_review_result_for_test_structure_element"]
+        assert written.await_args.kwargs["keep_locked"] is True
+        assert "locked before the run" in job.steps[0].lines[0].details[0]
+        assert job.steps[2].lines[-1].message.endswith("lock kept")
 
     async def test_run_with_none_items_is_noop(self):
-        context = _make_context()
-        conn = MagicMock()
-        llm_client = MagicMock()
-
-        with patch.object(
-            self.service, "_review_test_case_set", new_callable=AsyncMock
-        ) as mock_review:
-            await self.service.run(context, conn, llm_client, None)
-
-        mock_review.assert_not_awaited()
+        ai, _ = await self._run(None, [])
+        ai.assert_not_awaited()
 
     async def test_run_with_empty_items_is_noop(self):
-        context = _make_context()
-        conn = MagicMock()
-        llm_client = MagicMock()
-
-        with patch.object(
-            self.service, "_review_test_case_set", new_callable=AsyncMock
-        ) as mock_review:
-            await self.service.run(context, conn, llm_client, [])
-
-        mock_review.assert_not_awaited()
+        ai, _ = await self._run([], [])
+        ai.assert_not_awaited()
 
     async def test_http_error_from_catalog_is_handled(self):
         context = _make_context()
-        conn = MagicMock()
-        llm_client = MagicMock()
 
         with (
+            patch(f"{_AGENT_MODULE}.get_locked_spec_uids", return_value=set()),
             patch(
                 f"{_AGENT_MODULE}.get_test_case_set_catalog",
                 side_effect=requests.exceptions.HTTPError("404"),
             ),
             patch(f"{_AGENT_MODULE}.handle_requests_http_error") as mock_handler,
         ):
-            await self.service.run(context, conn, llm_client, ["TCS1"])
+            await self.service.run(context, MagicMock(), MagicMock(), ["TCS1"])
 
         mock_handler.assert_called_once()
-
-    async def test_one_failing_item_keeps_job_running_with_warning(self, tmp_path):
-        store = JobStore(tmp_path / "jobs.sqlite")
-        _create(store)
-        mock = AsyncMock(side_effect=[RuntimeError("kaputt"), None])
-
-        with (
-            job_scope(JobHandle("j1", store)),
-            patch(
-                f"{_AGENT_MODULE}.get_test_case_set_catalog",
-                return_value={
-                    "TCS1": _make_tcs(uid="TCS1", key="K1"),
-                    "TCS2": _make_tcs(uid="TCS2", key="K2"),
-                },
-            ),
-            patch.object(self.service, "_review_test_case_set", mock),
-        ):
-            await self.service.run(_make_context(), MagicMock(), MagicMock(), ["TCS1", "TCS2"])
-
-        job = store.get("j1", "u1")
-        assert job.status == "running"  # run_agent marks it succeeded afterwards
-        assert any(w.startswith("K1:") and "kaputt" in w for w in job.warnings)
-        assert mock.await_count == 2
-
-    async def test_all_items_failing_fails_the_job(self, tmp_path):
-        store = JobStore(tmp_path / "jobs.sqlite")
-        _create(store)
-
-        with (
-            job_scope(JobHandle("j1", store)),
-            patch(
-                f"{_AGENT_MODULE}.get_test_case_set_catalog",
-                return_value={
-                    "TCS1": _make_tcs(uid="TCS1", key="K1"),
-                    "TCS2": _make_tcs(uid="TCS2", key="K2"),
-                },
-            ),
-            patch.object(
-                self.service, "_review_test_case_set", AsyncMock(side_effect=RuntimeError("kaputt"))
-            ),
-        ):
-            await self.service.run(_make_context(), MagicMock(), MagicMock(), ["TCS1", "TCS2"])
-
-        job = store.get("j1", "u1")
-        assert job.status == "failed"
-        assert job.error == "None of the 2 items could be processed."
 
 
 class TestBuildAgentData:

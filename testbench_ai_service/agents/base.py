@@ -168,10 +168,15 @@ class Agent(ABC):
         llm_config: LLMConfig,
         prompt_config: PromptConfig,
         agent_data: AgentData | None = None,
+        *,
+        purpose: str | None = None,
     ) -> AgentResult:
-        """Sends the prompt to the LLM and returns the result."""
+        """Sends the prompt to the LLM and returns the result.
+
+        *purpose* names the call in the job log, e.g. the item it is about.
+        """
         model, messages = self._prepare_prompt(llm_config, prompt_config, agent_data)
-        with llm_purpose("text answer"):
+        with llm_purpose(purpose or "text answer"):
             result = await llm_client.query_llm(
                 model=model, messages=messages, **(llm_config.model_extra or {})
             )

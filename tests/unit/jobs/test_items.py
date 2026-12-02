@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from testbench_ai_service.jobs.handle import JobHandle, job_scope
-from testbench_ai_service.jobs.items import gather_items
+from testbench_ai_service.jobs.items import each, gather_items
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.utils.i18n import load_translations
@@ -65,3 +65,21 @@ async def test_cancellation_is_not_swallowed():
 
     with pytest.raises(asyncio.CancelledError):
         await gather_items([("A", cancelled())], LanguageOption.ENGLISH)
+
+
+async def test_each_keeps_a_failed_item_as_its_exception_and_reports_progress():
+    error = RuntimeError("kaputt")
+    seen: list[tuple[int, int]] = []
+
+    async def work(item: int) -> int:
+        if item == 2:
+            raise error
+        return item * 10
+
+    async def on_done(done: int, total: int) -> None:
+        seen.append((done, total))
+
+    results = await each([1, 2, 3], work, on_done=on_done)
+
+    assert results == [10, error, 30]
+    assert seen == [(1, 3), (2, 3), (3, 3)]

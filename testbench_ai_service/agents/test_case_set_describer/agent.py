@@ -1,5 +1,4 @@
 import asyncio
-from collections.abc import Awaitable
 
 import requests
 from testbench2robotframework.json_reader import TestCaseSet
@@ -11,8 +10,13 @@ from testbench_ai_service.agents.test_case_set_describer.utils import (
     patch_generated_description_for_test_structure_element,
     patch_previous_description_for_test_structure_element,
 )
+from testbench_ai_service.agents.test_case_set_job import (
+    PreparedSpec,
+    SpecTextSteps,
+    plan_steps,
+    run_spec_text_steps,
+)
 from testbench_ai_service.exceptions import handle_requests_http_error
-from testbench_ai_service.jobs.items import gather_items
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import (
@@ -137,7 +141,7 @@ class TestCaseSetDescriber(Agent):
         llm_client: LLMClient,
         item_ids: list[str],
     ) -> None:
-        """Generates descriptions for all test case sets concurrently."""
+        """Describes all test case sets: load them, ask the AI, write the descriptions."""
         if not item_ids:
             logger.debug("No test case sets to describe, skipping run execution.")
             return
@@ -145,6 +149,7 @@ class TestCaseSetDescriber(Agent):
             logger.debug("Missing tov_key in context, skipping run execution.")
             return
 
+        await plan_steps(context)
         locked_before_run = get_locked_spec_uids(conn, context)
         logger.debug("Test case sets locked before the run: %s", sorted(locked_before_run))
 
@@ -163,134 +168,59 @@ class TestCaseSetDescriber(Agent):
         except requests.exceptions.HTTPError as e:
             handle_requests_http_error(e)
 
-        tasks: list[tuple[str, Awaitable[None]]] = []
-        for tcs in test_case_set_catalog.values():
-            if tcs.details.uniqueID in item_ids:
-                task = asyncio.create_task(
-                    self._generate_test_case_set_description(
-                        tcs,
-                        context,
-                        conn,
-                        llm_client,
-                        keep_locked=tcs.details.uniqueID in locked_before_run,
-                    )
-                )
-                logger.debug("Scheduled task for test_case_set '%s'", tcs.details.uniqueID)
-                tasks.append((tcs.details.key, task))
+        test_case_sets = [
+            tcs for tcs in test_case_set_catalog.values() if tcs.details.uniqueID in item_ids
+        ]
+        await run_spec_text_steps(
+            self,
+            self._steps(context, conn),
+            context,
+            conn=conn,
+            llm_client=llm_client,
+            test_case_sets=test_case_sets,
+            locked_before_run=locked_before_run,
+        )
 
-        logger.debug("Awaiting completion of %d description generation task(s)", len(tasks))
-        await gather_items(tasks, context.language)
+    def _steps(self, context: ExecutionContext, conn: TBConnection) -> SpecTextSteps:
+        """Where the describer writes: the description of the specification."""
+        common = {
+            "conn": conn,
+            "project_key": context.project_key,
+            "language": context.language,
+            "user_key": context.user_key,
+            "templates_dir": context.templates_dir,
+        }
 
-    async def _generate_test_case_set_description(
-        self,
-        test_case_set: TestCaseSet,
-        context: ExecutionContext,
-        conn: TBConnection,
-        llm_client: LLMClient,
-        keep_locked: bool = False,
-    ) -> None:
-        """Generates a description for a single test case set.
-
-        ``keep_locked`` preserves the lock that was already held before the run
-        instead of unlocking the specification when the agent finishes.
-        """
-        try:
-            test_case = await asyncio.to_thread(
-                get_test_case_set_details, conn, context.project_key, test_case_set.details.key
+        async def mark_started(item: PreparedSpec) -> None:
+            await patch_description_generation_started_for_test_structure_element(
+                spec_key=item.spec_key, previous_description=item.previous_text, **common
             )
-            current_spec_key = test_case.spec.key
-            previous_description = strip_html_body_tags(test_case.spec.description)
-            try:
-                logger.debug(
-                    "Sending PATCH request to mark description generation started for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
 
-                await patch_description_generation_started_for_test_structure_element(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=current_spec_key,
-                    previous_description=previous_description,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                )
-                logger.debug(
-                    "Patched description generation started for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-
-                agent_data = self._build_agent_data(test_case_set=test_case_set)
-                logger.debug(
-                    "Built agent data for test case set '%s': %s",
-                    test_case_set.details.uniqueID,
-                    list(agent_data.keys()),
-                )
-
-                description_response = await self.get_ai_response(
-                    llm_client, context.llm_config, context.prompt_config, agent_data
-                )
-                logger.debug(
-                    "AI description response for test case set '%s':\n\t%s",
-                    test_case_set.details.uniqueID,
-                    description_response.result,
-                )
-
-                logger.debug(
-                    "Sending PATCH request to add generated description for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-                await patch_generated_description_for_test_structure_element(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=current_spec_key,
-                    description=description_response.result,
-                    previous_description=previous_description,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                    keep_locked=keep_locked,
-                )
-                logger.debug(
-                    "Patched generated description for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-            except Exception as e:
-                logger.debug(
-                    "Execution of description generation failed for test case set '%s': %s",
-                    test_case_set.details.uniqueID,
-                    str(e),
-                )
-
-                logger.debug(
-                    "Sending PATCH request to restore previous description for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-                await patch_previous_description_for_test_structure_element(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=current_spec_key,
-                    previous_description=previous_description,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                    keep_locked=keep_locked,
-                )
-                logger.debug(
-                    "Patched previous description for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-
-                raise e
-
-        except Exception as e:
-            logger.error(
-                "generate_test_case_set_description_task failed | test_case_set='%s' | data=%s | error=%r",
-                test_case_set.details.uniqueID,
-                context.model_dump_json(),
-                str(e),
+        async def write_text(item: PreparedSpec, description: str) -> None:
+            await patch_generated_description_for_test_structure_element(
+                spec_key=item.spec_key,
+                description=description,
+                previous_description=item.previous_text,
+                keep_locked=item.keep_locked,
+                **common,
             )
-            raise e
+
+        async def restore(item: PreparedSpec) -> None:
+            await patch_previous_description_for_test_structure_element(
+                spec_key=item.spec_key,
+                previous_description=item.previous_text,
+                keep_locked=item.keep_locked,
+                **common,
+            )
+
+        return SpecTextSteps(
+            texts="test_case_set_describer.job",
+            previous_text=lambda details: strip_html_body_tags(details.spec.description),
+            mark_started=mark_started,
+            write_text=write_text,
+            restore=restore,
+            build_agent_data=self._build_agent_data,
+        )
 
     def _build_agent_data(self, test_case_set: TestCaseSet) -> TestCaseSetDescriberAgentData:
         return {

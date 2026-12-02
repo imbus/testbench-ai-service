@@ -1,18 +1,22 @@
 import asyncio
-from collections.abc import Awaitable
 
 import requests
 from testbench2robotframework.json_reader import TestCaseSet
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
 from testbench_ai_service.agents.base import Agent
+from testbench_ai_service.agents.test_case_set_job import (
+    PreparedSpec,
+    SpecTextSteps,
+    plan_steps,
+    run_spec_text_steps,
+)
 from testbench_ai_service.agents.test_case_set_reviewer.utils import (
     patch_previous_review_comment_for_test_structure_element,
     patch_review_result_for_test_structure_element,
     patch_review_started_for_test_structure_element,
 )
 from testbench_ai_service.exceptions import handle_requests_http_error
-from testbench_ai_service.jobs.items import gather_items
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import (
@@ -142,7 +146,7 @@ class TestCaseSetReviewer(Agent):
         llm_client: LLMClient,
         item_ids: list[str],
     ) -> None:
-        """Reviews all test case sets concurrently."""
+        """Reviews all test case sets: load them, ask the AI, write the reviews."""
         if not item_ids:
             logger.debug("No test case sets to review, skipping run execution.")
             return
@@ -150,6 +154,7 @@ class TestCaseSetReviewer(Agent):
             logger.debug("Missing tov_key in context, skipping run execution.")
             return
 
+        await plan_steps(context)
         locked_before_run = get_locked_spec_uids(conn, context)
         logger.debug("Test case sets locked before the run: %s", sorted(locked_before_run))
 
@@ -168,132 +173,64 @@ class TestCaseSetReviewer(Agent):
         except requests.exceptions.HTTPError as e:
             handle_requests_http_error(e)
 
-        tasks: list[tuple[str, Awaitable[None]]] = []
-        for tcs in test_case_set_catalog.values():
-            if tcs.details.uniqueID in item_ids:
-                task = asyncio.create_task(
-                    self._review_test_case_set(
-                        tcs,
-                        context,
-                        conn,
-                        llm_client,
-                        keep_locked=tcs.details.uniqueID in locked_before_run,
-                    )
-                )
-                logger.debug("Scheduled task for test_case_set '%s'", tcs.details.uniqueID)
-                tasks.append((tcs.details.key, task))
+        test_case_sets = [
+            tcs for tcs in test_case_set_catalog.values() if tcs.details.uniqueID in item_ids
+        ]
+        await run_spec_text_steps(
+            self,
+            self._steps(context, conn),
+            context,
+            conn=conn,
+            llm_client=llm_client,
+            test_case_sets=test_case_sets,
+            locked_before_run=locked_before_run,
+        )
 
-        logger.debug("Awaiting completion of %d test case set review task(s)", len(tasks))
-        await gather_items(tasks, context.language)
+    def _steps(self, context: ExecutionContext, conn: TBConnection) -> SpecTextSteps:
+        """Where the reviewer writes: the review comment of the specification."""
+        common = {
+            "conn": conn,
+            "project_key": context.project_key,
+            "language": context.language,
+            "user_key": context.user_key,
+            "templates_dir": context.templates_dir,
+        }
 
-    async def _review_test_case_set(
-        self,
-        test_case_set: TestCaseSet,
-        context: ExecutionContext,
-        conn: TBConnection,
-        llm_client: LLMClient,
-        keep_locked: bool = False,
-    ) -> None:
-        """Performs a review for a single test case set.
-
-        ``keep_locked`` preserves the lock that was already held before the run
-        instead of unlocking the specification when the agent finishes.
-        """
-        try:
-            test_case = await asyncio.to_thread(
-                get_test_case_set_details, conn, context.project_key, test_case_set.details.key
+        async def mark_started(item: PreparedSpec) -> None:
+            await patch_review_started_for_test_structure_element(
+                spec_key=item.spec_key, previous_review_comment=item.previous_text, **common
             )
-            current_spec_key = test_case.spec.key
-            previous_review_comment = strip_html_body_tags(test_case.spec.reviewComment)
-            try:
-                logger.debug(
-                    "Sending PATCH request to mark review started for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-                await patch_review_started_for_test_structure_element(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=current_spec_key,
-                    previous_review_comment=previous_review_comment,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                )
-                logger.debug(
-                    "Patched review started for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
 
-                agent_data = self._build_agent_data(test_case_set=test_case_set)
-                logger.debug(
-                    "Built agent data for test case set '%s': %s",
-                    test_case_set.details.uniqueID,
-                    list(agent_data.keys()),
-                )
-
-                review_response = await self.get_ai_response(
-                    llm_client, context.llm_config, context.prompt_config, agent_data
-                )
-                logger.debug(
-                    "AI review response for test case set '%s':\n\t%s",
-                    test_case_set.details.uniqueID,
-                    review_response.result,
-                )
-
-                logger.debug(
-                    "Sending PATCH request to add review result to review comment for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-                await patch_review_result_for_test_structure_element(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=current_spec_key,
-                    review_notes=review_response.result,
-                    previous_review_comment=previous_review_comment,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                    keep_locked=keep_locked,
-                )
-                logger.debug(
-                    "Patched review result for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-            except Exception as e:
-                logger.debug(
-                    "Execution of review failed for test case set '%s': %s",
-                    test_case_set.details.uniqueID,
-                    str(e),
-                )
-
-                logger.debug(
-                    "Sending PATCH request to restore previous review comment for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-                await patch_previous_review_comment_for_test_structure_element(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=current_spec_key,
-                    previous_review_comment=previous_review_comment,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                    keep_locked=keep_locked,
-                )
-                logger.debug(
-                    "Patched previous review comment for test case set '%s'",
-                    test_case_set.details.uniqueID,
-                )
-
-                raise e
-        except Exception as e:
-            logger.error(
-                "review_test_case_set_task failed | test_case_set='%s' | data=%s | error=%r",
-                test_case_set.details.uniqueID,
-                context.model_dump_json(),
-                str(e),
+        async def write_text(item: PreparedSpec, review_notes: str) -> None:
+            await patch_review_result_for_test_structure_element(
+                spec_key=item.spec_key,
+                review_notes=review_notes,
+                previous_review_comment=item.previous_text,
+                keep_locked=item.keep_locked,
+                **common,
             )
-            raise e
+
+        async def restore(item: PreparedSpec) -> None:
+            await patch_previous_review_comment_for_test_structure_element(
+                spec_key=item.spec_key,
+                previous_review_comment=item.previous_text,
+                keep_locked=item.keep_locked,
+                **common,
+            )
+
+        def summary_notes(test_case_set: TestCaseSet) -> list[str]:
+            key = "with_description" if test_case_set.details.spec.description else "no_description"
+            return [get_translation(f"test_case_set_reviewer.job.{key}", context.language)]
+
+        return SpecTextSteps(
+            texts="test_case_set_reviewer.job",
+            previous_text=lambda details: strip_html_body_tags(details.spec.reviewComment),
+            mark_started=mark_started,
+            write_text=write_text,
+            restore=restore,
+            build_agent_data=self._build_agent_data,
+            summary_notes=summary_notes,
+        )
 
     def _build_agent_data(
         self,
