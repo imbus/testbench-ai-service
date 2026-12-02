@@ -44,7 +44,6 @@ RESTART_FIELDS: tuple[str, ...] = (
     "trusted_proxies",
     "admin_ui.enabled",
     "usage_file",
-    "agent_packages.dir",
 )
 
 RESTART_AGENT_FIELDS: tuple[str, ...] = ("endpoint_path", "class_path")

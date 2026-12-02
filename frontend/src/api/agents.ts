@@ -27,6 +27,8 @@ export interface AgentSettings {
   endpoint_path?: unknown
   class_path?: unknown
   prompt?: Record<string, unknown>
+  /** The agent variables of its `ARGS_CLASS`; a project's merge key by key. */
+  args?: Record<string, unknown>
 }
 
 /** Which agent, in which scope, a screen is currently editing. */

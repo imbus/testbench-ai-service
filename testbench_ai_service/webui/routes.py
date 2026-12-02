@@ -21,6 +21,7 @@ from testbench_ai_service.usage import UsageRecordingClient, UsageStore, get_usa
 from testbench_ai_service.utils.config import get_llm_config
 from testbench_ai_service.utils.naming import normalize_project_name
 from testbench_ai_service.webui.activity import MAX_LIMIT, read_activity
+from testbench_ai_service.webui.agent_args import AgentArgsResponse, describe_agent_args
 from testbench_ai_service.webui.agent_context import agent_context_sample
 from testbench_ai_service.webui.atomic import write_atomic
 from testbench_ai_service.webui.auth import (
@@ -314,6 +315,24 @@ async def read_config(
     role.
     """
     return build_config_response(config, request.app.state.config_path)
+
+
+@router.get("/agents/args", response_model=AgentArgsResponse)
+def read_agent_args(
+    _: Session = Depends(current_session),
+    config: AppConfig = Depends(get_app_config),
+) -> AgentArgsResponse:
+    """The ``args`` every configured agent accepts, as typed form fields.
+
+    A read, so a session is enough, like ``GET /config``. The values themselves
+    come from ``GET /config``; this only says which keys exist, their types,
+    defaults and descriptions, taken from each agent's ``ARGS_CLASS``.
+
+    A sync ``def``: describing an agent may import its class.
+    """
+    return AgentArgsResponse(
+        agents={key: describe_agent_args(agent) for key, agent in config.agents.items()}
+    )
 
 
 @router.get("/prompts/{lang}/{agent}/meta", response_model=PromptMetaResponse)
@@ -616,7 +635,7 @@ def read_prompt_doc(
         prompts_dir,
         lang,
         agent,
-        agent_context_sample(config.agents, agent, config.agent_packages.dir),
+        agent_context_sample(config.agents, agent),
     )
 
 

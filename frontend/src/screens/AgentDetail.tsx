@@ -6,16 +6,15 @@ import { Message } from 'primereact/message'
 import {
   configuredProjects,
   effectiveAgent,
-  inheritedVars,
   overridingProjects,
   projectAgentPath,
-  projectPath,
-  scopedAgentPath,
   type Scope,
 } from '../api/agents'
 import { useForkPrompt } from '../api/mutations'
-import { useConfig, useProjects, usePromptMeta } from '../api/queries'
-import type { ConfigIssue, PromptForkResponse, PromptVarDefinition } from '../api/types'
+import { useConfig, useProjects } from '../api/queries'
+import type { ConfigIssue, PromptForkResponse } from '../api/types'
+import { AgentArgsSection } from '../components/AgentArgsSection'
+import { PromptVarsSection, useScopedPrompt } from '../components/PromptVarsSection'
 import { Field } from '../components/Field'
 import { Modal } from '../components/Modal'
 import { ReadOnlyField } from '../components/ReadOnlyField'
@@ -24,13 +23,7 @@ import { AgentModelPicker } from '../components/AgentModelPicker'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { useDraft } from '../state/draft'
-import {
-  AGENT_FIELDS,
-  AGENT_READONLY_FIELDS,
-  promptVarField,
-  promptVarPath,
-  varDefault,
-} from './agentFields'
+import { AGENT_FIELDS, AGENT_READONLY_FIELDS } from './agentFields'
 import { valueAt } from './fields'
 
 function issueFor(issues: ConfigIssue[], key: string): string | undefined {
@@ -72,30 +65,7 @@ export function AgentDetail({
   const disk = config.data?.disk ?? {}
   const globalAgent = effectiveAgent(running, agentKey, null)
   const scope: Scope = project === null ? { kind: 'global' } : { kind: 'project', project }
-  const scopedAgent = effectiveAgent(running, agentKey, project)
-
-  // The effective language of the scope being edited. A project's `language`
-  // override decides which prompts_dir/<lang>/ its prompt files come from, so
-  // reading the global language for such a project would show the variants of
-  // an entirely different file.
-  const globalLanguage = String(valueAt(running, 'language') ?? 'de')
-  const language =
-    project === null
-      ? globalLanguage
-      : String(valueAt(running, projectPath(project, 'language')) ?? globalLanguage)
-
-  const promptFilePath = scopedAgentPath(scope, agentKey, 'prompt.file')
-  const draftFile = draft.valueOf(promptFilePath, undefined)
-  // Draft-aware: switching the prompt in the form re-reads the new file's
-  // variants before the change is applied.
-  const promptFile =
-    typeof draftFile === 'string' && draftFile
-      ? draftFile
-      : typeof scopedAgent.prompt?.file === 'string'
-        ? (scopedAgent.prompt.file as string)
-        : undefined
-
-  const meta = usePromptMeta(language, agentKey, promptFile)
+  const { language, meta, savedVariant, scopedAgent } = useScopedPrompt(running, agentKey, scope)
   const fork = useForkPrompt(language, agentKey)
 
   if (config.isLoading) return <div style={{ padding: 28 }}>…</div>
@@ -121,35 +91,7 @@ export function AgentDetail({
     )
   }
 
-  const variantPath = scopedAgentPath(scope, agentKey, 'prompt.variant')
-  const savedVariant = scopedAgent.prompt?.variant
-  const variant = String(
-    draft.valueOf(variantPath, savedVariant) ?? meta.data?.default_variant ?? '',
-  )
-
-  const variantNames = meta.data?.variants.map((entry) => entry.name)
-  const selected = meta.data?.variants.find((entry) => entry.name === variant)
-  const declared = selected?.vars ?? {}
-
-  // Variables set in config that the selected variant does not declare. Hiding
-  // them would leave values in the file the operator can neither see nor
-  // remove.
-  const configured = Object.keys(
-    (scopedAgent.prompt?.vars as Record<string, unknown> | undefined) ?? {},
-  )
-  const undeclared = meta.data ? configured.filter((name) => !(name in declared)) : []
-
-  // What an unset variable falls back to in this scope. Empty in global scope,
-  // and empty in a project that declares any vars of its own: the runtime
-  // replaces the whole map rather than merging it key by key, so the global
-  // values do not reach such a project at all.
-  const inheritable = inheritedVars(running, agentKey, project)
-  const varsReplaced =
-    scope.kind === 'project' &&
-    Object.keys(inheritable).length === 0 &&
-    Object.keys(
-      (effectiveAgent(running, agentKey, null).prompt?.vars as Record<string, unknown>) ?? {},
-    ).length > 0
+  const variantNames = meta.data?.variants?.map((entry) => entry.name)
 
   const overriders = overridingProjects(running, agentKey)
   const known = [
@@ -263,57 +205,23 @@ export function AgentDetail({
         </div>
       </div>
 
-      <section className="blueprint" data-testid="agent-vars" style={{ padding: '10px 14px' }}>
-        <i className="corner tl" />
-        <i className="corner tr" />
-        <i className="corner bl" />
-        <i className="corner br" />
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 6 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>{t('promptVars')}</h3>
-          <span className="text-muted" style={{ fontSize: 11, fontFamily: 'var(--font-code)' }}>
-            prompt.vars
-          </span>
-        </div>
-        {varsReplaced && (
-          <div data-testid="vars-replaced" className="text-muted" style={{ fontSize: 12 }}>
-            {t('varsReplaceGlobal')}
-          </div>
-        )}
-        {Object.keys(declared).length === 0 && undeclared.length === 0 ? (
-          <div className="text-muted" style={{ fontSize: 12 }}>
-            {t('noPromptVars')}
-          </div>
-        ) : (
-          <>
-            {Object.entries(declared).map(([name, definition]) => (
-              <VarField
-                key={name}
-                scope={scope}
-                agentKey={agentKey}
-                varName={name}
-                definition={definition}
-                disk={disk}
-                inheritable={inheritable}
-                issues={issues}
-                isAdmin={isAdmin}
-              />
-            ))}
-            {undeclared.map((name) => (
-              <div key={name} data-testid={`undeclared-${name}`}>
-                <ReadOnlyField
-                  spec={{
-                    key: promptVarPath(scope, agentKey, name),
-                    type: 'text',
-                    label: name,
-                    hint: t('notDeclaredByVariant'),
-                  }}
-                  value={(scopedAgent.prompt?.vars as Record<string, unknown> | undefined)?.[name]}
-                />
-              </div>
-            ))}
-          </>
-        )}
-      </section>
+      <PromptVarsSection
+        scope={scope}
+        agentKey={agentKey}
+        disk={disk}
+        running={running}
+        issues={issues}
+        isAdmin={isAdmin}
+      />
+
+      <AgentArgsSection
+        scope={scope}
+        agentKey={agentKey}
+        disk={disk}
+        running={running}
+        issues={issues}
+        isAdmin={isAdmin}
+      />
 
       <section className="blueprint" data-testid="agent-readonly" style={{ padding: '10px 14px' }}>
         <i className="corner tl" />
@@ -386,56 +294,6 @@ export function AgentDetail({
         />
       )}
     </div>
-  )
-}
-
-/**
- * One prompt variable, typed by its declaration in the prompt YAML.
- *
- * An unset variable inherits twice over: from the project's global override if
- * there is one, and from the prompt's own `default_value` if there is not. The
- * note names whichever applies, so the operator can see what the agent will
- * actually receive.
- */
-function VarField({
-  scope,
-  agentKey,
-  varName,
-  definition,
-  disk,
-  inheritable,
-  issues,
-  isAdmin,
-}: {
-  scope: Scope
-  agentKey: string
-  varName: string
-  definition: PromptVarDefinition
-  disk: Record<string, unknown>
-  /** The variables this scope inherits, already resolved by `inheritedVars`. */
-  inheritable: Record<string, unknown>
-  issues: ConfigIssue[]
-  isAdmin: boolean
-}) {
-  const { t } = useTranslation()
-  const spec = promptVarField(scope, agentKey, varName, definition)
-  const saved = valueAt(disk, spec.key)
-
-  const fromGlobal = inheritable[varName]
-  const inheritedValue =
-    scope.kind === 'project' ? (fromGlobal ?? varDefault(definition)) : varDefault(definition)
-  const label =
-    scope.kind === 'project' && fromGlobal !== undefined ? t('globalScope') : t('promptDefault')
-
-  if (!isAdmin) return <ReadOnlyField spec={spec} value={saved ?? inheritedValue} />
-
-  return (
-    <Field
-      spec={spec}
-      saved={saved}
-      issue={issueFor(issues, spec.key)}
-      inheritedFrom={{ value: inheritedValue, label }}
-    />
   )
 }
 

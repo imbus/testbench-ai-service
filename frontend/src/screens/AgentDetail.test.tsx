@@ -426,7 +426,7 @@ describe('prompt variables', () => {
     metaBody = null
     renderDetail()
     await ready()
-    expect(screen.getByTestId('meta-unavailable')).toBeInTheDocument()
+    expect(await screen.findByTestId('meta-unavailable')).toBeInTheDocument()
   })
 
   it('leaves the variant editable as free text when metadata is unavailable', async () => {
@@ -728,5 +728,56 @@ describe('the agent model', () => {
       'gpt-4.1',
     )
     expect(edits()).toEqual({ 'projects.Alpha.llm_config.agent_models.reviewer': 'gpt-4.1' })
+  })
+})
+
+describe('agent variables (args)', () => {
+  it("offers each arg of the agent, inheriting the agent's default globally", async () => {
+    const base = fetchMock.getMockImplementation() as (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/admin/api/agents/args')) {
+        return ok({
+          agents: {
+            reviewer: {
+              available: true,
+              reason: null,
+              fields: [
+                {
+                  name: 'max_parallel_sets',
+                  type: 'integer',
+                  title: null,
+                  description: 'Calls at the same time.',
+                  default: 4,
+                  has_default: true,
+                  required: false,
+                  nullable: false,
+                  choices: null,
+                  secret: false,
+                },
+              ],
+            },
+          },
+        })
+      }
+      return base(url, init)
+    })
+    const user = userEvent.setup()
+    renderDetail()
+    await ready()
+
+    const section = await screen.findByTestId('agent-args-reviewer')
+    const input = await within(section).findByLabelText('max_parallel_sets')
+    expect((input as HTMLInputElement).placeholder).toBe('4')
+    await user.type(input, '8')
+    expect(edits()).toMatchObject({ 'agents.reviewer.args.max_parallel_sets': 8 })
+  })
+
+  it('says so when the args cannot be read', async () => {
+    renderDetail()
+    await ready()
+    expect(await screen.findByText(/agent variables could not be loaded/)).toBeInTheDocument()
   })
 })

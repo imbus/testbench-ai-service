@@ -134,7 +134,7 @@ running with its old values until it restarts.
 
 An administrator can restart it from that strip with **Restart now**. The
 restart happens inside the running process: the web server shuts down, the
-configuration and the agent packages are read again, and a new server starts
+configuration is read again, and a new server starts
 with them. It therefore works the same in a terminal, from the executable and
 as a Windows service. While it restarts:
 
@@ -234,7 +234,10 @@ In each scope you can set:
 - the prompt **variant**, as a list of the variants that prompt actually
   declares;
 - the prompt **variables**, each rendered as the control its declaration calls
-  for — a number box, a checkbox, a list of allowed values, or a text area.
+  for — a number box, a checkbox, a list of allowed values, or a text area;
+- the **agent variables**, the agent's `args` table (for example
+  `max_requirements` or `rm_service_url`), each rendered as the control its
+  type calls for.
 
 The variant list and the variable types come from the prompt YAML itself, not
 from `config.toml`. If the prompt file cannot be read the console says so and
@@ -252,6 +255,16 @@ applies.
 A variable that is set in `config.toml` but not declared by the selected variant
 is still shown, flagged, so a value the prompt will ignore cannot hide in the
 file.
+
+Which **agent variables** exist, with their types, defaults and descriptions,
+comes from the agent class (its `ARGS_CLASS`). Unlike prompt variables they merge key by key: a project that
+sets one agent variable keeps the global value of every other, and a key that
+neither the project nor the global table sets falls back to the agent's own
+default. Each field says which value applies. A credential such as
+`rm_password` is never shown; type a new value to replace it, or use **Clear
+override** to remove it. A key whose type has no form control (a list of
+numbers, for instance) is shown read-only — edit it in `config.toml`. A change
+takes effect with **Apply**, without a restart.
 
 In a **project** scope an administrator also gets **Give this project its own
 prompt**, which copies the prompt this project loads and points the project at
@@ -281,7 +294,7 @@ that is in your configuration but not in TestBench is flagged: usually it has
 been renamed or deleted there, and its overrides are no longer doing anything.
 
 Each card carries the project's `language` override, a three-state toggle per
-agent, and **Remove all overrides**, which deletes the whole project block in a
+agent, **Agent variables**, and **Remove all overrides**, which deletes the whole project block in a
 single change — including anything else the block holds, such as an
 `llm_config`.
 
@@ -303,6 +316,17 @@ in the agent's expanded row on the Agents screen, and edit the rest of
 `llm_config` on the LLM screen. Note that **Remove
 all overrides** deletes the whole project block, so an `llm_config` the project
 carries goes with it — the preview diff shows exactly what would be removed.
+
+### A project's agent variables
+
+**Agent variables** on a project card opens a page with every agent of that
+project: per agent its prompt variables and its agent variables, in the
+project's scope. Each agent folds open with a click; an agent with a
+validation problem or a change that is not applied yet is open from the start.
+The header of each agent counts the variables the project overrides. The
+fields work as on the agent screen — empty means inherited from the global
+configuration — and changes are applied from the pending-changes strip like any
+other.
 
 ### The project list
 

@@ -17,8 +17,15 @@ function asText(value: unknown): string {
   return String(value)
 }
 
+/** What `GET /config` sends in place of a credential's value. */
+export const REDACTED = '***REDACTED***'
+
+/** How a credential that is set reads, wherever its value would be shown. */
+const MASK = '••••••'
+
 /** How an inherited value reads in the note above an un-overridden control. */
 function asNote(value: unknown): string {
+  if (value === REDACTED) return MASK
   if (value === null || value === undefined || value === '') return '—'
   if (Array.isArray(value)) return value.length ? value.join(', ') : '—'
   return String(value)
@@ -191,6 +198,36 @@ export function Field({
             value={inputText}
             onChange={(event) => commit(event.target.value, (text) => text)}
             style={{ width: '100%', fontFamily: 'inherit' }}
+          />
+        )
+      case 'secret':
+        // The console never receives a credential's value, only the redaction
+        // placeholder, and must never write that back. So the box is always
+        // empty unless the operator types a new value; clearing it drops the
+        // edit instead of queueing a removal, which stays a deliberate click
+        // on "clear override".
+        return (
+          <InputText
+            id={domId}
+            type="password"
+            autoComplete="new-password"
+            {...invalidProps}
+            placeholder={
+              inheriting
+                ? asNote(inheritedFrom.value) === '—'
+                  ? undefined
+                  : asNote(inheritedFrom.value)
+                : draftValue === REDACTED
+                  ? MASK
+                  : undefined
+            }
+            value={changed && typeof draftValue === 'string' ? draftValue : ''}
+            onChange={(event) =>
+              event.target.value === ''
+                ? draft.revert(spec.key)
+                : draft.setValue(spec.key, event.target.value)
+            }
+            style={{ width: '100%' }}
           />
         )
       case 'list':

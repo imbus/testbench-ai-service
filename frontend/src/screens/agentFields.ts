@@ -14,7 +14,7 @@
  */
 import { agentPath, projectAgentPath, projectPath, type Scope } from '../api/agents'
 import { joinPath } from '../api/paths'
-import type { PromptVarDefinition } from '../api/types'
+import type { AgentArgField, PromptVarDefinition } from '../api/types'
 import type { FieldSpec } from './fields'
 
 /** The languages a project may pin, as the Service form offers them. */
@@ -180,4 +180,53 @@ export function promptVarField(
  */
 export function varDefault(definition: PromptVarDefinition): unknown {
   return definition.default_value ?? undefined
+}
+
+/**
+ * Address one key of an agent's `args` table in *scope*.
+ *
+ * `name` is the key as `GET /agents/args` reports it, dotted for a key of a
+ * nested table (`embedding.provider`). Arg names are Python identifiers, so
+ * splitting on the dot never tears a name apart.
+ */
+export function argPath(scope: Scope, agentKey: string, name: string): string {
+  const prefix =
+    scope.kind === 'global' ? ['agents', agentKey] : ['projects', scope.project, 'agents', agentKey]
+  return joinPath([...prefix, 'args', ...name.split('.')])
+}
+
+/** Which control an `args` key gets. `other` has none and is shown read-only. */
+const ARG_TYPES: Record<Exclude<AgentArgField['type'], 'other'>, FieldSpec['type']> = {
+  string: 'text',
+  integer: 'number',
+  number: 'number',
+  boolean: 'bool',
+  enum: 'select',
+  list: 'list',
+}
+
+/**
+ * One `args` key, as the control its `ARGS_CLASS` type calls for.
+ *
+ * A select may be emptied wherever an empty value has a meaning: always in a
+ * project (back to inheriting) and globally unless the key is required.
+ */
+export function argField(scope: Scope, agentKey: string, field: AgentArgField): FieldSpec {
+  const required = scope.kind === 'global' && field.required
+  const hint = [field.description, required ? 'Required' : null]
+    .filter((part): part is string => !!part)
+    .join(' · ')
+  const type: FieldSpec['type'] = field.secret
+    ? 'secret'
+    : field.type === 'other'
+      ? 'text'
+      : ARG_TYPES[field.type]
+  return {
+    key: argPath(scope, agentKey, field.name),
+    type,
+    label: field.name,
+    hint,
+    options: field.type === 'enum' ? (field.choices ?? []) : undefined,
+    allowEmpty: field.type === 'enum' ? scope.kind === 'project' || !field.required : undefined,
+  }
 }

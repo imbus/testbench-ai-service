@@ -2,7 +2,7 @@ import { splitPath } from '../api/paths'
 import { scopedLlmPath } from '../api/agents'
 import type { Scope } from '../api/agents'
 
-export type FieldType = 'text' | 'textarea' | 'number' | 'bool' | 'select' | 'list'
+export type FieldType = 'text' | 'textarea' | 'number' | 'bool' | 'select' | 'list' | 'secret'
 
 export interface FieldSpec {
   /** Dotted path into the config object returned by GET /config. */

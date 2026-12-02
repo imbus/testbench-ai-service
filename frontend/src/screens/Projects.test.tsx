@@ -403,3 +403,12 @@ describe('removing every override for a project', () => {
     expect(edits()).toEqual({ 'projects.Alpha': null })
   })
 })
+
+describe('the agent variables page', () => {
+  it('opens from every project card, for admins and non-admins alike', async () => {
+    renderProjects({ isAdmin: false })
+    await ready()
+    expect(screen.getByTestId('project-agent-vars-Alpha')).toHaveTextContent('Agent variables')
+    expect(screen.getByTestId('project-agent-vars-Fresh')).toBeInTheDocument()
+  })
+})

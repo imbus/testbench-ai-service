@@ -137,6 +137,14 @@ class TestProjectMerge:
     def test_merge_without_project_args_keeps_global(self):
         assert merge_agent_args({"a": 1}, None) == {"a": 1}
 
+    def test_merges_a_nested_table_key_by_key(self):
+        merged = merge_agent_args(
+            {"embedding": {"provider": "openai", "model": "m"}, "tags": ["a"]},
+            {"embedding": {"provider": "local"}, "tags": ["b"]},
+        )
+
+        assert merged == {"embedding": {"provider": "local", "model": "m"}, "tags": ["b"]}
+
     def test_project_override_keeps_the_other_global_args(self, required_args):
         config = _make_app_config(
             args={"output_field": "description", "max_items": 5},

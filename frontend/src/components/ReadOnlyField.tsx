@@ -28,7 +28,12 @@ export function ReadOnlyField({ spec, value }: { spec: FieldSpec; value: unknown
 
 function display(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
+  // The redaction placeholder of GET /config: say "set", not the placeholder.
+  if (value === '***REDACTED***') return '••••••'
   if (typeof value === 'boolean') return value ? 'true' : 'false'
   if (Array.isArray(value)) return value.length ? value.join(', ') : '—'
+  // A nested table an `args` form cannot edit; `String()` would print
+  // "[object Object]".
+  if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
