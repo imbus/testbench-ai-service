@@ -30,6 +30,29 @@ from testbench_ai_service.models.language import LanguageOption
 
 CONFIG_PREFIX = "testbench-ai-service"
 
+#: Opt-in agents that ``init`` writes into the generated config on top of the built-in
+#: defaults, so they are ready to adjust. They are not part of ``DEFAULT_AGENTS``: a
+#: config that leaves them out does not get them. The RM settings are placeholders; an
+#: unreachable RM service only costs a warning, the requirements keep their TOV data.
+INIT_AGENTS: dict[str, AgentConfig] = {
+    "requirement": AgentConfig(
+        enabled=True,
+        endpoint_path="/requirement-test-ideas",
+        class_path="testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent",
+        prompt=PromptConfig(file=Path("generate_test_ideas/prompt.yaml")),
+        args={
+            "max_requirements": 20,
+            "max_ideas_per_theme": 30,
+            "create_test_case_sets": True,
+            "max_parallel_groups": 4,
+            "rm_service_url": "https://rm.example.com/api/",
+            "rm_username": "rm-user",
+            "rm_password": "rm-password",
+            "rm_projects": ["Dream Car"],
+        },
+    ),
+}
+
 
 def _ignore_non_prompt_files(prompts_dir: str, contents: list[str]) -> set[str]:
     return {
@@ -94,6 +117,9 @@ def create_default_config_file(
     """
     Write the default config to a TOML configuration file.
 
+    Besides the built-in agents it registers the opt-in agents of ``INIT_AGENTS``
+    (the test idea generator), with placeholder settings to adjust.
+
     When *prompts_dir* is given the built-in prompt files are copied there and
     all agent prompt paths in the generated config are made relative so that
     the config is portable and the prompts are easy to customise.
@@ -108,6 +134,8 @@ def create_default_config_file(
     """
     default_config_json = AppConfig().model_dump_json(exclude_none=True)
     default_config = json.loads(default_config_json)
+    for key, agent in INIT_AGENTS.items():
+        default_config["agents"][key] = json.loads(agent.model_dump_json(exclude_none=True))
 
     if prompts_dir is not None:
         target = Path(prompts_dir).resolve()
