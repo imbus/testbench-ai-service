@@ -662,7 +662,9 @@ def render_prompt_preview(
     against the service; admin is the second layer, not the only one.
     """
     return RenderResponse(
-        messages=render_messages(body.messages, dict(body.vars), body.agent_context)
+        messages=render_messages(
+            body.messages, dict(body.vars), body.agent_context, dict(body.steps)
+        )
     )
 
 

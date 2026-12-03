@@ -6,7 +6,6 @@ from typing import Any, get_type_hints
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from testbench_ai_service.log import logger
-from testbench_ai_service.models.agent import step_data_classes
 from testbench_ai_service.models.config import (
     AgentConfig,
     JobsConfig,
@@ -24,7 +23,7 @@ from testbench_ai_service.transport import (
     DEFAULT_READ_TIMEOUT,
 )
 from testbench_ai_service.utils.prompt_utils import (
-    step_agent_variable_errors,
+    chain_reference_errors,
     template_variables,
     validate_agent_variable,
 )
@@ -385,11 +384,10 @@ class AppConfig(BaseModel):
             raise ValueError(
                 "Failed to validate template: variables are incompatible with the agent."
             )
-        agent_class = getattr(module, class_name)
-        step_errors = step_agent_variable_errors(prompt_path, step_data_classes(agent_class))
-        if step_errors:
+        chain_errors = chain_reference_errors(prompt_path)
+        if chain_errors:
             raise ValueError(
-                f"Failed to validate the steps of '{prompt_path}': {' | '.join(step_errors)}"
+                f"Failed to validate the step chain of '{prompt_path}': {' | '.join(chain_errors)}"
             )
 
     @model_validator(mode="after")

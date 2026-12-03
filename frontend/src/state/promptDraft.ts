@@ -21,14 +21,26 @@ export type PromptDraftAction =
   | { type: 'addVar'; variant: string; key: string }
   | { type: 'editVar'; variant: string; key: string; decl: PromptVarDecl }
   | { type: 'removeVar'; variant: string; key: string }
-  | { type: 'addMessage'; variant: string; uid: string }
-  | { type: 'removeMessage'; variant: string; index: number }
-  | { type: 'moveMessage'; variant: string; index: number; to: number }
+  /** Adds a step at the end; a single-prompt variant's messages become its first step. */
+  | { type: 'addStep'; variant: string }
+  | { type: 'removeStep'; variant: string; step: string }
+  | { type: 'renameStep'; variant: string; from: string; to: string }
+  | { type: 'moveStep'; variant: string; step: string; to: number }
+  | { type: 'setStepModel'; variant: string; step: string; model: string | null }
   /** With `step`, `index` is into that step's messages instead of the variant's own. */
+  | { type: 'addMessage'; variant: string; uid: string; step?: string }
+  | { type: 'removeMessage'; variant: string; index: number; step?: string }
+  | { type: 'moveMessage'; variant: string; index: number; to: number; step?: string }
   | { type: 'setMessageRole'; variant: string; index: number; role: MessageRole; step?: string }
   | { type: 'setMessageContent'; variant: string; index: number; content: string; step?: string }
-  | { type: 'setMessageSource'; variant: string; index: number; source: MessageSource }
-  | { type: 'setMessageFile'; variant: string; index: number; file: string }
+  | {
+      type: 'setMessageSource'
+      variant: string
+      index: number
+      source: MessageSource
+      step?: string
+    }
+  | { type: 'setMessageFile'; variant: string; index: number; file: string; step?: string }
   | { type: 'reset'; document: PromptDocument }
 
 function mapVariant(
@@ -60,6 +72,40 @@ function mapList(
   const messages = variant.steps?.[step]
   if (!messages) return variant
   return { ...variant, steps: { ...variant.steps, [step]: change(messages) } }
+}
+
+/**
+ * What a step name must look like: the name is how later steps read the step's
+ * output (`steps.<name>`), so it has to be a plain identifier. The same rule as
+ * the server's `PromptStep`.
+ */
+export const STEP_NAME = /^[a-z_][a-z0-9_]*$/
+
+/** The variant's step names in run order. */
+export function stepNamesOf(variant: PromptVariantDoc): string[] {
+  return Object.keys(variant.steps ?? {})
+}
+
+/** The first `step_<n>` name that none of `taken` uses. */
+function freeStepName(taken: string[]): string {
+  let n = taken.length + 1
+  while (taken.includes(`step_${n}`)) n++
+  return `step_${n}`
+}
+
+/** `steps` rebuilt from `[name, messages]` pairs, keeping their order. */
+function stepsFrom(entries: [string, PromptMessageDoc[]][]): Record<string, PromptMessageDoc[]> {
+  return Object.fromEntries(entries)
+}
+
+function withoutStepModel(
+  models: Record<string, string> | undefined,
+  step: string,
+): Record<string, string> | undefined {
+  if (!models || !(step in models)) return models
+  const rest = { ...models }
+  delete rest[step]
+  return rest
 }
 
 /** Every message of a variant: its own, then each step's. */
@@ -205,32 +251,110 @@ export function promptDraftReducer(
         return { ...v, vars }
       })
 
+    case 'addStep':
+      return mapVariant(state, action.variant, (v) => {
+        const names = stepNamesOf(v)
+        if (names.length > 0) {
+          return { ...v, steps: { ...v.steps, [freeStepName(names)]: [emptyMessage()] } }
+        }
+        // A variant has either messages or steps: its messages become the first step.
+        const first = freeStepName([])
+        const second = freeStepName([first])
+        return {
+          ...v,
+          messages: [],
+          steps: stepsFrom([
+            // Step messages are named by position (`stepTabOf`), so they carry no uid.
+            [first, v.messages.map(({ uid: _uid, ...message }) => message)],
+            [second, [emptyMessage()]],
+          ]),
+        }
+      })
+
+    case 'removeStep':
+      return mapVariant(state, action.variant, (v) => {
+        const names = stepNamesOf(v)
+        // A chain keeps at least one step, or the variant would have no prompt.
+        if (names.length <= 1 || !names.includes(action.step)) return v
+        return {
+          ...v,
+          steps: stepsFrom(Object.entries(v.steps ?? {}).filter(([name]) => name !== action.step)),
+          step_models: withoutStepModel(v.step_models, action.step),
+        }
+      })
+
+    case 'renameStep':
+      return mapVariant(state, action.variant, (v) => {
+        const names = stepNamesOf(v)
+        // Steps are found by name, so the new one must be valid and free.
+        if (!names.includes(action.from) || action.from === action.to) return v
+        if (!STEP_NAME.test(action.to) || names.includes(action.to)) return v
+        const model = v.step_models?.[action.from]
+        return {
+          ...v,
+          steps: stepsFrom(
+            Object.entries(v.steps ?? {}).map(([name, messages]) => [
+              name === action.from ? action.to : name,
+              messages,
+            ]),
+          ),
+          step_models:
+            model === undefined
+              ? v.step_models
+              : { ...withoutStepModel(v.step_models, action.from), [action.to]: model },
+        }
+      })
+
+    case 'moveStep':
+      return mapVariant(state, action.variant, (v) => {
+        const entries = Object.entries(v.steps ?? {})
+        const index = entries.findIndex(([name]) => name === action.step)
+        if (index < 0 || action.to < 0 || action.to >= entries.length) return v
+        const [moved] = entries.splice(index, 1)
+        entries.splice(action.to, 0, moved)
+        return { ...v, steps: stepsFrom(entries) }
+      })
+
+    case 'setStepModel':
+      return mapVariant(state, action.variant, (v) => {
+        if (!v.steps?.[action.step]) return v
+        return {
+          ...v,
+          step_models: action.model
+            ? { ...v.step_models, [action.step]: action.model }
+            : withoutStepModel(v.step_models, action.step),
+        }
+      })
+
     case 'addMessage':
-      return mapVariant(state, action.variant, (v) => ({
-        ...v,
-        messages: [...v.messages, { ...emptyMessage(), uid: action.uid }],
-      }))
+      return mapVariant(state, action.variant, (v) =>
+        action.step === undefined
+          ? { ...v, messages: [...v.messages, { ...emptyMessage(), uid: action.uid }] }
+          : mapList(v, action.step, (messages) => [...messages, emptyMessage()]),
+      )
 
     case 'removeMessage':
       return mapVariant(state, action.variant, (v) =>
-        // PromptVariant requires at least one message.
-        v.messages.length <= 1
-          ? v
-          : { ...v, messages: v.messages.filter((_, i) => i !== action.index) },
+        mapList(v, action.step, (messages) =>
+          // PromptVariant and PromptStep each require at least one message.
+          messages.length <= 1 ? messages : messages.filter((_, i) => i !== action.index),
+        ),
       )
 
     case 'moveMessage':
-      return mapVariant(state, action.variant, (v) => {
-        // Both ends must be bounds-checked: an out-of-range `index` makes
-        // `splice(index, 1)` remove nothing, so `moved` is `undefined` and gets
-        // inserted -- corrupting the array with an undefined message.
-        if (action.index < 0 || action.index >= v.messages.length) return v
-        if (action.to < 0 || action.to >= v.messages.length) return v
-        const messages = [...v.messages]
-        const [moved] = messages.splice(action.index, 1)
-        messages.splice(action.to, 0, moved)
-        return { ...v, messages }
-      })
+      return mapVariant(state, action.variant, (v) =>
+        mapList(v, action.step, (list) => {
+          // Both ends must be bounds-checked: an out-of-range `index` makes
+          // `splice(index, 1)` remove nothing, so `moved` is `undefined` and gets
+          // inserted -- corrupting the array with an undefined message.
+          if (action.index < 0 || action.index >= list.length) return list
+          if (action.to < 0 || action.to >= list.length) return list
+          const messages = [...list]
+          const [moved] = messages.splice(action.index, 1)
+          messages.splice(action.to, 0, moved)
+          return messages
+        }),
+      )
 
     case 'setMessageRole':
       return mapVariant(state, action.variant, (v) =>
@@ -244,30 +368,30 @@ export function promptDraftReducer(
 
     case 'setMessageSource':
       return mapVariant(state, action.variant, (v) => {
-        const current = v.messages[action.index]
+        const current = listOf(v, action.step)?.[action.index]
         if (!current || current.source === action.source) return v
+        const replace = (next: PromptMessageDoc) =>
+          mapList(v, action.step, (messages) =>
+            messages.map((m, i) => (i === action.index ? next : m)),
+          )
         // The body survives the switch in both directions: it is the same text,
         // and losing it would make the toggle destructive.
         if (action.source !== 'file') {
-          return {
-            ...v,
-            messages: v.messages.map((m, i) =>
-              i === action.index ? { ...current, source: 'inline', file: null, readable: true } : m,
-            ),
-          }
+          return replace({ ...current, source: 'inline', file: null, readable: true })
         }
 
         // Moving to file: deduplicate the generated filename.
-        // Collect every filename already used across all variants.
+        // Collect every filename already used across all variants, steps included.
         const usedFiles = new Set<string>()
         for (const variant of state.variants) {
-          for (const msg of variant.messages) {
+          for (const msg of allMessages(variant)) {
             if (msg.source === 'file' && msg.file) usedFiles.add(msg.file)
           }
         }
 
         // Generate a unique filename, suffixing if necessary.
-        let filename = defaultTemplateName(v.name, current.role)
+        const owner = action.step === undefined ? v.name : `${v.name}_${action.step}`
+        let filename = defaultTemplateName(owner, current.role)
         if (usedFiles.has(filename)) {
           const extensionPattern = new RegExp(`\\${TEMPLATE_EXTENSION}$`)
           const baseName = filename.replace(extensionPattern, '')
@@ -278,14 +402,13 @@ export function promptDraftReducer(
           filename = `${baseName}_${suffix}${TEMPLATE_EXTENSION}`
         }
 
-        const next: PromptMessageDoc = {
+        return replace({
           ...current,
           source: 'file',
           file: filename,
           // A file the draft is about to create is readable by construction.
           readable: true,
-        }
-        return { ...v, messages: v.messages.map((m, i) => (i === action.index ? next : m)) }
+        })
       })
 
     case 'setMessageFile':
@@ -296,12 +419,13 @@ export function promptDraftReducer(
       // clear and actionable: "A file has one body: point one of them at a
       // different file, or make the two bodies identical". The plan endpoint
       // surfaces that refusal in the confirm dialog before anything is written.
-      return mapVariant(state, action.variant, (v) => ({
-        ...v,
-        messages: v.messages.map((m, i) =>
-          i === action.index && m.source === 'file' ? { ...m, file: action.file } : m,
+      return mapVariant(state, action.variant, (v) =>
+        mapList(v, action.step, (messages) =>
+          messages.map((m, i) =>
+            i === action.index && m.source === 'file' ? { ...m, file: action.file } : m,
+          ),
         ),
-      }))
+      )
 
     default:
       return state
@@ -334,6 +458,7 @@ function yamlShape(doc: PromptDocument): string {
       messages: v.messages.map(yamlMessage),
       steps: Object.entries(v.steps ?? {}).map(([step, messages]) => [
         step,
+        v.step_models?.[step] ?? null,
         messages.map(yamlMessage),
       ]),
     })),
@@ -432,9 +557,9 @@ export function isMessageDirty(original: PromptDocument, message: PromptMessageD
   return true
 }
 
-/** Whether message `index` of step `step` differs from the loaded one. Steps
- * cannot be reordered, so position is identity -- matched within the variant
- * of the same name. */
+/** Whether message `index` of step `step` differs from the loaded one. A step
+ * message is named by its step and position -- matched within the variant of
+ * the same name -- so one in a renamed step or at a new position reads as changed. */
 export function isStepMessageDirty(
   original: PromptDocument,
   variant: string,
@@ -460,6 +585,8 @@ export function isVariantDirty(original: PromptDocument, variant: PromptVariantD
   return (
     before.model !== variant.model ||
     before.description !== variant.description ||
-    JSON.stringify(before.vars) !== JSON.stringify(variant.vars)
+    JSON.stringify(before.vars) !== JSON.stringify(variant.vars) ||
+    JSON.stringify(stepNamesOf(before)) !== JSON.stringify(stepNamesOf(variant)) ||
+    JSON.stringify(before.step_models ?? {}) !== JSON.stringify(variant.step_models ?? {})
   )
 }

@@ -7,14 +7,20 @@ import { sampleType } from './VarSidebar'
  * Kept free of Monaco so it is testable under jsdom: `CodeEditor` maps the
  * items onto Monaco's own completion type. Like `templateVars.ts`, this is a
  * HINT -- a scan of the text before the cursor, not a Jinja parse. The roots
- * are exactly the two the server renders with (`agent`, `vars`), so a name
- * this offers is one the preview can resolve.
+ * are exactly the ones the server renders with (`agent`, `vars` and, in a
+ * step after the first, `steps`), so a name this offers is one the preview
+ * can resolve.
  */
 export type CompletionContext = {
   /** The merged agent sample/skeleton, as `agentContextOf` builds it. */
   agent: Record<string, unknown>
   /** The selected variant's own declarations. */
   vars: Record<string, PromptVarDecl>
+  /**
+   * The names of the steps that run before the edited message's step, whose
+   * output it may read as `steps.<name>`. Empty or absent outside a later step.
+   */
+  steps?: string[]
 }
 
 export type TemplateCompletion = {
@@ -128,7 +134,10 @@ export function templateCompletions(
     if (statementStart) {
       return { items: KEYWORDS.map((label) => ({ label, kind: 'keyword' })), replaceLength }
     }
-    return { items: ROOTS, replaceLength }
+    const items = ctx.steps?.length
+      ? [...ROOTS, { label: 'steps', kind: 'root' as const, detail: 'earlier step outputs' }]
+      : ROOTS
+    return { items, replaceLength }
   }
 
   const [root, ...rest] = path
@@ -152,6 +161,12 @@ export function templateCompletions(
         detail: decl.value_type,
         documentation: varDocumentation(decl),
       }),
+    )
+    return items.length ? { items, replaceLength } : null
+  }
+  if (root === 'steps' && rest.length === 0) {
+    const items = (ctx.steps ?? []).map(
+      (label): TemplateCompletion => ({ label, kind: 'variable', detail: 'step output (text)' }),
     )
     return items.length ? { items, replaceLength } : null
   }

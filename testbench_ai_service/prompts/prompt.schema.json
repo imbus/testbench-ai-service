@@ -17,7 +17,8 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "messages"],
+        "required": ["name"],
+        "anyOf": [{ "required": ["messages"] }, { "required": ["steps"] }],
         "properties": {
           "name": { "type": "string" },
           "description": { "type": "string" },
@@ -60,15 +61,19 @@
           },
           "steps": {
             "type": "array",
-            "description": "Ordered steps for agents that ask the model several times. The agent runs them by position, so the order is fixed and the names are free. A variant uses either 'messages' or 'steps'.",
+            "description": "A step chain: the steps run one after the other, once per item. A later step reads an earlier step's output (text) as {{ steps.<name> }}; the last step gives the agent's answer. A variant uses either 'messages' or 'steps'.",
             "items": {
               "type": "object",
               "required": ["name", "messages"],
               "properties": {
                 "name": {
                   "type": "string",
-                  "minLength": 1,
-                  "description": "Display name of the step, unique within the variant."
+                  "pattern": "^[a-z_][a-z0-9_]*$",
+                  "description": "The step's name, unique within the variant: lowercase letters, digits and '_'. Later steps read its output as {{ steps.<name> }}."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model this step is sent to. Without it, the variant's model is used."
                 },
                 "messages": {
                   "type": "array",
@@ -81,7 +86,7 @@
           }
         },
         "not": {
-          "required": ["steps"],
+          "required": ["messages", "steps"],
           "properties": {
             "messages": { "minItems": 1 },
             "steps": { "minItems": 1 }

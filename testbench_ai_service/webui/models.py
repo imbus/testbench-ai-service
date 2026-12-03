@@ -323,9 +323,12 @@ class PromptVariantDoc(BaseModel):
     model: str | None = None
     vars: dict[str, PromptVariableDefinition] = {}
     messages: list[PromptMessageDoc] = []
-    #: Step name to the step's messages. ``prompt.yaml`` holds the steps as an ordered
-    #: list; a save keeps the order of the file on disk, not of this mapping.
+    #: The step chain: step name to the step's messages, in run order. A step name
+    #: is an identifier, so the key order survives JSON on both ends; a save writes
+    #: the steps in this order.
     steps: dict[str, list[PromptMessageDoc]] = {}
+    #: The model a step names for itself, by step name; absent steps use ``model``.
+    step_models: dict[str, str] = {}
 
 
 class PromptDocumentResponse(BaseModel):
@@ -391,6 +394,8 @@ class RenderRequest(BaseModel):
     messages: list[PromptMessageDoc] = []
     vars: dict[str, PromptVarValue] = {}
     agent_context: dict[str, Any] = {}
+    #: What ``steps.<name>`` renders as: stand-ins for the outputs of earlier steps.
+    steps: dict[str, str] = {}
 
 
 class CatalogueModel(BaseModel):

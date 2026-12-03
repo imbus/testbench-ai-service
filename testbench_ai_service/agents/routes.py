@@ -30,7 +30,6 @@ from testbench_ai_service.models.agent import (
     PrecheckResult,
     TriggerAgentRequest,
     TriggerAgentResponse,
-    step_data_classes,
 )
 from testbench_ai_service.models.config import AgentConfig
 from testbench_ai_service.models.prompt import PromptDefinition
@@ -41,9 +40,9 @@ from testbench_ai_service.utils.config import agent_enabled, get_agent_config, g
 from testbench_ai_service.utils.i18n import get_translation
 from testbench_ai_service.utils.import_utils import load_class_from_path
 from testbench_ai_service.utils.prompt_utils import (
+    chain_reference_errors,
     get_prompt_definition,
     get_prompt_variant,
-    step_agent_variable_errors,
     template_variables,
     validate_agent_variable,
     validate_template_placeholders,
@@ -314,7 +313,8 @@ def validate_template_and_agent_vars(context, agent):
     is_valid_agent = validate_agent_variable(template_var_keys, agent_variables)
 
     if not is_valid_agent:
-        error_detail = ""
+        declared = {f"agent.{name}" for name in agent_variables}
+        error_detail = f"Undeclared agent variables: {sorted(template_var_keys - declared)}"
         error_msg = f"Agent variable validation failed for '{prompt_file}'. Details: {error_detail}"
 
         logger.error(error_msg)
@@ -335,11 +335,10 @@ def validate_template_and_agent_vars(context, agent):
         logger.error(error_msg)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error_msg)
 
-    step_errors = step_agent_variable_errors(prompt_file, step_data_classes(agent))
-    if step_errors:
+    chain_errors = chain_reference_errors(prompt_file)
+    if chain_errors:
         error_msg = (
-            f"Step variable validation failed for '{prompt_file}'. "
-            f"Details: {' | '.join(step_errors)}"
+            f"Step chain validation failed for '{prompt_file}'. Details: {' | '.join(chain_errors)}"
         )
         logger.error(error_msg)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error_msg)

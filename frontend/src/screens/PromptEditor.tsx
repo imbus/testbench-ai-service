@@ -15,6 +15,7 @@ import { EditorToolbar } from '../components/prompt/EditorToolbar'
 import { MessagePane } from '../components/prompt/MessagePane'
 import { MetaPane } from '../components/prompt/MetaPane'
 import { PaneResizer } from '../components/prompt/PaneResizer'
+import type { CompletionContext } from '../components/prompt/templateCompletion'
 import { PromptTree } from '../components/prompt/PromptTree'
 import { useLiveLint } from '../components/prompt/liveLint'
 import {
@@ -50,8 +51,10 @@ import {
   isVariantDirty,
   newMessageUid,
   promptDraftReducer,
+  stepNamesOf,
   withMessageUids,
   withoutMessageUids,
+  type PromptDraftAction,
 } from '../state/promptDraft'
 
 function emptyDocument(lang: string, agent: string): PromptDocument {
@@ -264,8 +267,8 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
   // nothing, unlike every other action on this screen.
   const [lintError, setLintError] = useState<string | null>(null)
   // The live check's verdict on each step message it has checked, by
-  // `stepKey`; `[]` is a clean check. Steps cannot move, so unlike
-  // `diagnostics` this survives a reorder of the variant's own messages.
+  // `stepKey`; `[]` is a clean check. Cleared whenever a step's messages or
+  // the steps themselves move, since the key names a message by position.
   const [stepDiagnostics, setStepDiagnostics] = useState<Record<string, LintError[]>>({})
   // Which step the render tab renders, for a multi-step variant. Unset (or a
   // step this variant does not have) falls back to its first step.
@@ -522,6 +525,15 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
   const declaredVars = Object.keys(vars).map((k) => `vars.${k}`)
   // Read through a ref by CodeEditor, so a fresh object per render costs nothing.
   const completion = { agent: agentContext, vars }
+  // A step message may also read the outputs of the steps before its own.
+  const selectedStepNames = selectedVariantObj ? stepNamesOf(selectedVariantObj) : []
+  const stepCompletion: CompletionContext =
+    current?.kind === 'step'
+      ? {
+          ...completion,
+          steps: selectedStepNames.slice(0, selectedStepNames.indexOf(current.step)),
+        }
+      : completion
   const undeclared = undeclaredVars(used, Object.keys(vars))
   const flagged = Object.keys(diagnostics).map(Number)
 
@@ -722,6 +734,16 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
     )
   }
 
+  const addStepMessage = (step: string) => {
+    const tabs = variantTabs(variantName)
+    const messages = [...(tabs.steps?.[step] ?? []), emptyMessage()]
+    changeSteps({ type: 'addMessage', variant: variantName, uid: newMessageUid(), step })
+    // Resolved against the list the reducer is about to produce, as `addMessage` does.
+    tabsState.update({ ...tabs, steps: { ...tabs.steps, [step]: messages } }, (prev) =>
+      openTab(prev, stepTabOf(step, messages.length - 1), true),
+    )
+  }
+
   const removeMessage = (index: number) => {
     dispatch({ type: 'removeMessage', variant: variantName, index })
     // Every remaining entry's index now names a different message than the
@@ -736,6 +758,29 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
     // The open tab follows the moved message by its uid; the index-keyed
     // diagnostics cannot.
     clearDiagnostics()
+  }
+
+  /** A change to the step chain or a step's message list: every step message
+   * is named by step and position, so no step verdict is known to still fit. */
+  const changeSteps = (action: PromptDraftAction) => {
+    pinActive()
+    dispatch(action)
+    setStepDiagnostics({})
+  }
+
+  const stepActions = {
+    onAdd: () => changeSteps({ type: 'addStep', variant: variantName }),
+    onRemove: (step: string) => changeSteps({ type: 'removeStep', variant: variantName, step }),
+    onRename: (from: string, to: string) => {
+      changeSteps({ type: 'renameStep', variant: variantName, from, to })
+      if (renderStep === from) setRenderStep(to)
+    },
+    onMove: (step: string, to: number) =>
+      changeSteps({ type: 'moveStep', variant: variantName, step, to }),
+    onModel: (step: string, model: string | null) => {
+      pinActive()
+      dispatch({ type: 'setStepModel', variant: variantName, step, model })
+    },
   }
 
   const declareUndeclared = () => {
@@ -948,6 +993,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
               pinActive()
               dispatch({ type: 'removeVar', variant: variantName, key })
             }}
+            steps={isAdmin ? stepActions : undefined}
           />
         </div>
       )}
@@ -1023,9 +1069,8 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
         />
       )}
       {currentStepMessage && current?.kind === 'step' && (
-        // A step message: text and role are edited like any message's, but
-        // the agent's code expects these steps and messages, so they cannot
-        // be moved, removed or re-pointed at another file (`fixed`).
+        // A step message is edited like any message; it may also read the
+        // outputs of the steps before its own (`stepCompletion`).
         <MessagePane
           key={`${docLang}/${agentKey}`}
           editorRef={editorRef}
@@ -1040,14 +1085,32 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
           index={current.index}
           count={selectedVariantObj?.steps?.[current.step]?.length ?? 0}
           readOnly={!isAdmin}
-          fixed
           diagnostics={currentStepKey ? stepDiagnostics[currentStepKey] : undefined}
-          insertable={[...agentVars, ...declaredVars]}
-          completion={completion}
+          insertable={[
+            ...agentVars,
+            ...declaredVars,
+            ...(stepCompletion.steps ?? []).map((step) => `steps.${step}`),
+          ]}
+          completion={stepCompletion}
           modelKey={stepModelKeyOf(variantName, stepTabOf(current.step, current.index))}
           keepModels={modelKeys}
-          onRemove={() => {}}
-          onMove={() => {}}
+          onRemove={() =>
+            changeSteps({
+              type: 'removeMessage',
+              variant: variantName,
+              step: current.step,
+              index: current.index,
+            })
+          }
+          onMove={(to) =>
+            changeSteps({
+              type: 'moveMessage',
+              variant: variantName,
+              step: current.step,
+              index: current.index,
+              to,
+            })
+          }
           onRole={(role) => {
             pinActive()
             dispatch({
@@ -1076,8 +1139,26 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
               return next
             })
           }}
-          onSource={() => {}}
-          onFile={() => {}}
+          onSource={(source) => {
+            pinActive()
+            dispatch({
+              type: 'setMessageSource',
+              variant: variantName,
+              step: current.step,
+              index: current.index,
+              source,
+            })
+          }}
+          onFile={(file) => {
+            pinActive()
+            dispatch({
+              type: 'setMessageFile',
+              variant: variantName,
+              step: current.step,
+              index: current.index,
+              file,
+            })
+          }}
         />
       )}
     </>
@@ -1163,6 +1244,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
         onPickStep={(step, index, pin) => open(stepTabOf(step, index), pin)}
         onAddVariant={addVariant}
         onAddMessage={addMessage}
+        onAddStepMessage={addStepMessage}
         // The render endpoint is admin-gated (RenderPreview renders nothing
         // without it), so a non-admin gets no way to open an empty tab.
         onOpenRender={isAdmin ? (pin) => open('render', pin) : undefined}

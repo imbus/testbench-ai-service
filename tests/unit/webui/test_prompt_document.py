@@ -87,24 +87,30 @@ def test_the_context_skeleton_covers_both_message_kinds(prompt):
     assert doc.agent_context_skeleton == {"role": "", "title": ""}
 
 
-def test_the_document_lists_step_templates_read_only(tmp_path):
+def test_the_document_lists_the_step_chain_in_order_with_its_models(tmp_path):
     agent = tmp_path / "de" / "coverage"
     agent.mkdir(parents=True)
     (agent / "prompt.yaml").write_text(
         'name: "x"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n'
-        '  - name: "A"\n    messages: []\n    steps:\n      - name: "Aspects"\n'
+        '  - name: "A"\n    steps:\n'
+        '      - name: "zeta"\n        model: "cheap-m"\n'
         '        messages:\n          - role: "system"\n'
-        '            file: "aspects_system.jinja"\n',
+        '            file: "aspects_system.jinja"\n'
+        '      - name: "alpha"\n'
+        '        messages:\n          - role: "user"\n            text: "{{ steps.zeta }}"\n',
         encoding="utf-8",
     )
     (agent / "aspects_system.jinja").write_text("split it", encoding="utf-8")
 
     document = read_prompt_document(agent / "prompt.yaml", tmp_path, "de", "coverage")
 
-    (step_message,) = document.variants[0].steps["Aspects"]
+    variant = document.variants[0]
+    assert list(variant.steps) == ["zeta", "alpha"]
+    (step_message,) = variant.steps["zeta"]
     assert step_message.file == "aspects_system.jinja"
     assert step_message.content == "split it"
-    assert document.variants[0].messages == []
+    assert variant.step_models == {"zeta": "cheap-m"}
+    assert variant.messages == []
 
 
 def test_the_context_skeleton_covers_step_templates(tmp_path):
@@ -112,7 +118,7 @@ def test_the_context_skeleton_covers_step_templates(tmp_path):
     agent.mkdir(parents=True)
     (agent / "prompt.yaml").write_text(
         'name: "x"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n'
-        '  - name: "A"\n    messages: []\n    steps:\n      - name: "Aspects"\n'
+        '  - name: "A"\n    steps:\n      - name: "aspects"\n'
         '        messages:\n          - role: "user"\n'
         '            text: "{{ agent.requirement }}"\n',
         encoding="utf-8",

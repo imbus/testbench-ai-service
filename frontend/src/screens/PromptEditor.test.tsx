@@ -1940,10 +1940,9 @@ describe('a multi-step variant', () => {
       'Split the requirement.',
     )
     expect(screen.getByLabelText('system (aspects_system.jinja)')).not.toHaveAttribute('readonly')
-    // The agent expects these messages: none can be moved, removed or re-pointed.
-    expect(screen.queryByRole('button', { name: 'Delete message' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Move down' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Source')).not.toBeInTheDocument()
+    // The prompt author owns the chain: step messages are edited like any other.
+    expect(screen.getByRole('button', { name: 'Delete message' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move down' })).toBeInTheDocument()
 
     const group = within(screen.getByRole('group', { name: 'Step: aspects' }))
     await userEvent.click(group.getByRole('button', { name: /Requirement:/ }))

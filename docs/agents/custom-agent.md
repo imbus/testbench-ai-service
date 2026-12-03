@@ -227,79 +227,34 @@ See [Prompts](../prompts.md) for the full YAML schema, variable declarations, an
 
 ## Asking the model several times: steps
 
-An agent that asks the model more than once uses a prompt variant with `steps` instead of `messages` (see [Multi-step variants](../prompts.md#multi-step-variants)). In the code, each step is a `Step` object that names the `AgentData` class the step is rendered with and the Pydantic model its JSON answer must match. List them in `STEPS`, in the order of the steps in `prompt.yaml`, and ask one with `self.ask_step(...)`:
+An agent does not declare steps in its code. A prompt author can turn any variant into a **step chain** by giving it `steps` instead of `messages` (see [Multi-step variants](../prompts.md#multi-step-variants)). `get_ai_response` and `get_structured_ai_response` then run every step in order and return the answer of the last one, so the same agent code works for a single prompt and for a chain:
 
 ```python
-from pydantic import BaseModel
-
-from testbench_ai_service.agents.base import Agent
-from testbench_ai_service.models.agent import AgentData, Step
-
-
-class PlanData(AgentData):
-    requirement: str
-
-
-class Plan(BaseModel):
-    topics: list[str]
-
-
-class DetailData(AgentData):
-    requirement: str
-    topic: str
-
-
-class Detail(BaseModel):
-    text: str
-
-
-PLAN = Step(PlanData, Plan)
-DETAIL = Step(DetailData, Detail)
-
-
-class MyAgent(Agent):
-    AGENT_DATA_CLASS = DetailData
-    STEPS = (PLAN, DETAIL)  # first and second step of the variant in prompt.yaml
-
-    async def run(self, context, conn, llm_client, item_ids):
-        plan = await self.ask_step(
-            PLAN, PlanData(requirement="..."), context=context, llm_client=llm_client
-        )
-        for topic in plan.topics:
-            detail = await self.ask_step(
-                DETAIL,
-                DetailData(requirement="...", topic=topic),
-                context=context,
-                llm_client=llm_client,
-            )
+answer = await self.get_structured_ai_response(
+    llm_client, context.llm_config, context.prompt_config, Detail, DetailData(...)
+)
 ```
 
-`ask_step` renders the messages of the step at that position, sends them, validates the answer and returns it as the step's answer model. An invalid answer is sent back once for repair; a second invalid answer raises `StructuredOutputError`.
+Every step is rendered with the same `AgentData` and `vars`, and reads the output of an earlier step as `{{ steps.<name> }}`. Every step but the last answers plain text. Only the last step has to produce the answer your agent expects; for `get_structured_ai_response` it is validated against the schema, and an invalid answer is sent back once for repair. If any step fails, the call raises and the chain stops, so nothing half-finished reaches your agent. Each step may name its own `model`; a model in `llm_config` wins for every step.
 
-To send the same step for many inputs at once, use `self.ask_many(...)`. It sends at most `max_parallel` requests at the same time and returns one entry per input, in the same order: the validated answer, or the exception that request raised. One failed request therefore does not stop the others, and your agent decides what a failure means. `on_done` is awaited after each request with the number of finished requests and the total, which fits the job's progress:
+To ask the model once per item, call the method per item. `testbench_ai_service.utils.fan_out.fan_out(items, work, max_parallel=..., on_done=...)` runs a coroutine function per item, at most `max_parallel` at a time, and returns one entry per item: the result, or the exception that item raised. One failed item therefore does not stop the others, and `on_done(done, total)` fits the job's progress:
 
 ```python
 async def report(done: int, total: int) -> None:
     await current_job().progress(done, total, "Writing the details")
 
-answers = await self.ask_many(
-    DETAIL,
-    [DetailData(requirement="...", topic=topic) for topic in plan.topics],
-    context=context,
-    llm_client=llm_client,
-    max_parallel=4,
-    on_done=report,
-)
-for topic, answer in zip(plan.topics, answers, strict=True):
+async def ask(topic: str) -> Detail:
+    return await self.get_structured_ai_response(
+        llm_client, context.llm_config, context.prompt_config, Detail, DetailData(topic=topic)
+    )
+
+answers = await fan_out(topics, ask, max_parallel=4, on_done=report)
+for topic, answer in zip(topics, answers, strict=True):
     if isinstance(answer, Exception):
         await current_job().warn(f"No detail for {topic}")
         continue
     ...
 ```
-
-If one item needs more than a single request, `testbench_ai_service.utils.fan_out.fan_out(items, work, max_parallel=..., on_done=...)` runs any coroutine function per item with the same rules.
-
-The steps are matched to `prompt.yaml` by position, not by name. The service refuses to start if a variant has another number of steps than `STEPS`, or if a step's templates use an `{{ agent.* }}` variable its data class does not declare. To hand the asking to a helper function, bind the run's arguments: `functools.partial(self.ask_step, context=context, llm_client=llm_client)`.
 
 ## 3. Register in config.toml
 

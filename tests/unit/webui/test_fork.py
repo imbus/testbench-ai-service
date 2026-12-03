@@ -227,11 +227,12 @@ variants:
   - name: "A"
     messages: []
     steps:
-      - name: "Aspects"
+      - name: "aspects"
+        model: "cheap-m"
         messages:
           - role: "system"
             file: "aspects_system.jinja"
-      - name: "Gaps"
+      - name: "gaps"
         messages:
           - role: "user"
             text: "inline stays inline"
@@ -249,7 +250,11 @@ def test_a_fork_copies_the_step_templates(tmp_path):
     assert plan.files[plan.target_dir / "aspects_system.jinja"] == b"split it"
     document = yaml.safe_load(plan.files[plan.target_dir / "prompt.yaml"])
     assert document["variants"][0]["steps"] == [
-        {"name": "Aspects", "messages": [{"role": "system", "file": "aspects_system.jinja"}]},
-        {"name": "Gaps", "messages": [{"role": "user", "text": "inline stays inline"}]},
+        {
+            "name": "aspects",
+            "model": "cheap-m",
+            "messages": [{"role": "system", "file": "aspects_system.jinja"}],
+        },
+        {"name": "gaps", "messages": [{"role": "user", "text": "inline stays inline"}]},
     ]
     assert document["variants"][0]["messages"] == []

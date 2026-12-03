@@ -1,18 +1,16 @@
 {% for requirement in agent.requirements %}
-# Zielanforderung {{ loop.index }} von {{ loop.length }}
+# Anforderung {{ loop.index }} von {{ loop.length }}
 <requirement>
 {{ requirement }}
 </requirement>
 
 {% endfor %}
-{% if agent.other_requirements %}
-# Übrige Anforderungen des Testthemas
-Werden getrennt behandelt. Schreibe keine Testideen für sie.
-<other_requirements>
-{{ agent.other_requirements }}
-</other_requirements>
+# Anforderungsgruppen
+Welche Anforderungen gemeinsam getestet werden, aus der vorausgegangenen Analyse.
+<requirement_groups>
+{{ steps.gruppierung }}
+</requirement_groups>
 
-{% endif %}
 # Zieltestthema
 Das Testthema, in das diese Ideen geschrieben werden, und was bereits darunter liegt. Wiederhole nicht, was die vorhandenen Testfallsätze abdecken.
 <existing_tests>
@@ -20,4 +18,4 @@ Das Testthema, in das diese Ideen geschrieben werden, und was bereits darunter l
 </existing_tests>
 
 # Anweisung
-Leite jetzt die Testideen für die Zielanforderungen als Einheit ab und antworte ausschließlich mit dem JSON-Objekt.
+Leite jetzt die Testideen für diese Anforderungen Gruppe für Gruppe ab und antworte ausschließlich mit dem JSON-Objekt.

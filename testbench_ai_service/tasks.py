@@ -11,6 +11,7 @@ from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.llm.base import LLMClient, NoLLMClient
 from testbench_ai_service.llm.factory import LLMFactory
 from testbench_ai_service.llm.job_log import JobLoggingClient
+from testbench_ai_service.llm.model_routing import ModelRoutingClient
 from testbench_ai_service.log import log_context, logger
 from testbench_ai_service.models.agent import ExecutionContext
 from testbench_ai_service.usage import UsageRecordingClient, UsageStore
@@ -106,15 +107,24 @@ async def _run_agent(
             prompt_model = context.llm_config.model or get_prompt_model(context.prompt_config)
             if prompt_model:
                 job.describe(str(prompt_model))
-            llm_client = llm_factory.get_client(
-                config=context.llm_config,
-                prompt_model=prompt_model,
-                project_name=context.project_name,
-            )
-            if usage_store is not None:
-                provider = llm_factory.resolve_provider(context.llm_config, prompt_model)
-                llm_client = UsageRecordingClient(llm_client, usage_store, str(provider))
-            llm_client = JobLoggingClient(llm_client)
+
+            def client_for(model: str) -> LLMClient:
+                # A step of a chain may name a model of another provider.
+                client = llm_factory.get_client(
+                    config=context.llm_config,
+                    prompt_model=model,
+                    project_name=context.project_name,
+                )
+                if usage_store is None:
+                    return client
+                provider = llm_factory.resolve_provider(context.llm_config, model)
+                return UsageRecordingClient(client, usage_store, str(provider))
+
+            routing = ModelRoutingClient(client_for)
+            if prompt_model:
+                # Built now, so a missing credential for the run's model fails here as before.
+                routing.client(prompt_model)
+            llm_client = JobLoggingClient(routing)
         else:
             llm_client = NoLLMClient()
         logger.debug("Initialised llm_client for agent '%s': %s", agent_key, llm_client.__class__)

@@ -633,3 +633,89 @@ describe('step messages', () => {
     expect(withoutMessageUids(steps.variants)[0].steps).toEqual(steps.variants[0].steps)
   })
 })
+
+describe('step chain', () => {
+  const variantOf = (doc: PromptDocument) => doc.variants[0]
+  const twoSteps = reduce(base, { type: 'addStep', variant: 'A' })
+
+  it("turns a single prompt's messages into the first step and adds a second", () => {
+    const v = variantOf(twoSteps)
+    expect(Object.keys(v.steps ?? {})).toEqual(['step_1', 'step_2'])
+    expect(v.messages).toEqual([])
+    expect(v.steps?.step_1.map((m) => m.content)).toEqual(['S', 'U'])
+  })
+
+  it('adds a step under a free name at the end', () => {
+    const three = reduce(twoSteps, { type: 'addStep', variant: 'A' })
+    expect(Object.keys(variantOf(three).steps ?? {})).toEqual(['step_1', 'step_2', 'step_3'])
+  })
+
+  it('renames a step and carries its model', () => {
+    const modelled = reduce(twoSteps, {
+      type: 'setStepModel',
+      variant: 'A',
+      step: 'step_1',
+      model: 'cheap',
+    })
+    const renamed = reduce(modelled, {
+      type: 'renameStep',
+      variant: 'A',
+      from: 'step_1',
+      to: 'draft',
+    })
+    expect(Object.keys(variantOf(renamed).steps ?? {})).toEqual(['draft', 'step_2'])
+    expect(variantOf(renamed).step_models).toEqual({ draft: 'cheap' })
+  })
+
+  it.each(['Draft', '1st', 'step 1', '', 'step_2'])('refuses the step name %j', (to) => {
+    expect(reduce(twoSteps, { type: 'renameStep', variant: 'A', from: 'step_1', to })).toEqual(
+      twoSteps,
+    )
+  })
+
+  it('moves a step, which changes the run order', () => {
+    const moved = reduce(twoSteps, { type: 'moveStep', variant: 'A', step: 'step_2', to: 0 })
+    expect(Object.keys(variantOf(moved).steps ?? {})).toEqual(['step_2', 'step_1'])
+  })
+
+  it('removes a step with its model but keeps the last one', () => {
+    const modelled = reduce(twoSteps, {
+      type: 'setStepModel',
+      variant: 'A',
+      step: 'step_2',
+      model: 'big',
+    })
+    const one = reduce(modelled, { type: 'removeStep', variant: 'A', step: 'step_2' })
+    expect(Object.keys(variantOf(one).steps ?? {})).toEqual(['step_1'])
+    expect(variantOf(one).step_models ?? {}).toEqual({})
+    expect(reduce(one, { type: 'removeStep', variant: 'A', step: 'step_1' })).toEqual(one)
+  })
+
+  it('clears a step model with an empty value', () => {
+    const modelled = reduce(twoSteps, {
+      type: 'setStepModel',
+      variant: 'A',
+      step: 'step_1',
+      model: 'cheap',
+    })
+    const cleared = reduce(modelled, {
+      type: 'setStepModel',
+      variant: 'A',
+      step: 'step_1',
+      model: null,
+    })
+    expect(variantOf(cleared).step_models ?? {}).toEqual({})
+  })
+
+  it('counts a step model or the step order as a change of the yaml', () => {
+    const moved = reduce(twoSteps, { type: 'moveStep', variant: 'A', step: 'step_2', to: 0 })
+    expect(changedFiles(twoSteps, moved)).toContain('de/explainer/prompt.yaml')
+    const modelled = reduce(twoSteps, {
+      type: 'setStepModel',
+      variant: 'A',
+      step: 'step_1',
+      model: 'cheap',
+    })
+    expect(changedFiles(twoSteps, modelled)).toContain('de/explainer/prompt.yaml')
+  })
+})

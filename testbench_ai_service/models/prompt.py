@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -60,20 +61,30 @@ class MessageTemplate(BaseModel):
         return file_path.read_text(encoding="utf-8")
 
 
-class PromptStep(BaseModel):
-    """One step of a multi-step variant: a name for people and the messages to send.
+#: What a step name must look like. Later steps read a step's output as
+#: ``steps.<name>``, so the name has to be a plain Jinja identifier.
+STEP_NAME = re.compile(r"[a-z_][a-z0-9_]*")
 
-    The agent addresses a step by its position in the variant's ``steps`` list,
-    so the name is free text and may be translated.
+
+class PromptStep(BaseModel):
+    """One prompt step of a step chain: a model call with its own messages.
+
+    Its name is how later steps of the chain read its output (``steps.<name>``),
+    so it is an identifier, unique within the variant.
     """
 
     name: str
+    #: The model this step is sent to; ``None`` uses the variant's model.
+    model: str | None = None
     messages: list[MessageTemplate]
 
     @model_validator(mode="after")
     def validate_step(self) -> "PromptStep":
-        if not self.name.strip():
-            raise ValueError("Step names must not be empty.")
+        if not STEP_NAME.fullmatch(self.name):
+            raise ValueError(
+                f"Step name '{self.name}' is not an identifier: use lowercase letters, "
+                "digits and '_', not starting with a digit."
+            )
         if not self.messages:
             raise ValueError(f"Step '{self.name}' has no messages.")
         return self
@@ -82,46 +93,56 @@ class PromptStep(BaseModel):
 class PromptVariant(BaseModel):
     """A variant of a prompt with specific model, variable declarations, and messages.
 
-    A variant either sends one prompt (``messages``) or drives an agent that asks
-    the model several times (``steps``: an ordered list of named steps, each with
-    its own messages). Using both at once is rejected, so it is always clear what
-    an agent renders.
+    A variant either sends one prompt (``messages``) or is a step chain
+    (``steps``: prompt steps run one after the other, each able to read the
+    outputs of the steps before it). Using both at once is rejected, so it is
+    always clear what an agent sends. A single prompt is run as a chain of one
+    step without a name.
     """
 
     name: str
     description: str | None = None
     model: str | None = None
     vars: dict[str, PromptVariableDefinition] = {}
-    messages: list[MessageTemplate]
+    messages: list[MessageTemplate] = []
     steps: list[PromptStep] = []
 
     @model_validator(mode="after")
     def validate_messages_or_steps(self) -> "PromptVariant":
         if self.messages and self.steps:
             raise ValueError("A variant uses either 'messages' or 'steps', not both.")
-        # The web console shows and saves steps by name, so a name identifies one step.
+        # Later steps read a step's output by its name, so a name identifies one step.
         names = [step.name for step in self.steps]
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
             raise ValueError(f"Duplicate step names: {', '.join(duplicates)}")
         return self
 
-    def templates_for(self, step: int | None) -> list[MessageTemplate]:
-        """The message templates of step number *step*, or the plain ``messages`` without one.
+    def chain(self) -> list[str | None]:
+        """The names of the steps the variant runs, in order; ``[None]`` for a single prompt."""
+        return [step.name for step in self.steps] or [None]
 
-        Args:
-            step: Zero-based position in ``steps``; ``None`` for the variant's ``messages``.
+    def templates_for(self, step: str | None) -> list[MessageTemplate]:
+        """The message templates of the step named *step*, or the plain ``messages`` without one.
 
         Raises:
-            ValueError: The variant has no step at that position.
+            ValueError: The variant has no step of that name.
         """
         if step is None:
             return self.messages
-        if not 0 <= step < len(self.steps):
-            raise ValueError(
-                f"Variant '{self.name}' has no step {step + 1}; it has {len(self.steps)} step(s)."
-            )
-        return self.steps[step].messages
+        return self._step(step).messages
+
+    def model_for(self, step: str | None) -> str | None:
+        """The model the step named *step* names for itself, else the variant's own."""
+        if step is not None and (model := self._step(step).model):
+            return model
+        return self.model
+
+    def _step(self, name: str) -> PromptStep:
+        for step in self.steps:
+            if step.name == name:
+                return step
+        raise ValueError(f"Variant '{self.name}' has no step '{name}'.")
 
 
 class PromptDefinition(BaseModel):

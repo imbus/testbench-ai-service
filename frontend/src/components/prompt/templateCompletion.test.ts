@@ -108,3 +108,17 @@ describe('templateCompletions', () => {
     expect(labels('{{ agent.name }}\n{% if vars.tone %}\n{{ agent.')).toContain('project')
   })
 })
+
+describe('step outputs', () => {
+  const stepLabels = (text: string, steps?: string[]) =>
+    templateCompletions(text, { ...ctx, steps })?.items.map((item) => item.label) ?? null
+
+  it('offers the steps root only where an earlier step exists', () => {
+    expect(stepLabels('{{ ', ['draft'])).toEqual(['agent', 'vars', 'steps'])
+    expect(stepLabels('{{ ', [])).toEqual(['agent', 'vars'])
+  })
+
+  it('completes the names of the earlier steps', () => {
+    expect(stepLabels('{{ steps.', ['draft', 'critique'])).toEqual(['draft', 'critique'])
+  })
+})

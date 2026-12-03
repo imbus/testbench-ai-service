@@ -1,18 +1,16 @@
 {% for requirement in agent.requirements %}
-# Target Requirement {{ loop.index }} of {{ loop.length }}
+# Requirement {{ loop.index }} of {{ loop.length }}
 <requirement>
 {{ requirement }}
 </requirement>
 
 {% endfor %}
-{% if agent.other_requirements %}
-# Other Requirements of the Test Theme
-Handled separately. Write no test ideas for them.
-<other_requirements>
-{{ agent.other_requirements }}
-</other_requirements>
+# Requirement Groups
+Which requirements are tested together, from the earlier analysis.
+<requirement_groups>
+{{ steps.grouping }}
+</requirement_groups>
 
-{% endif %}
 # Target Test Theme
 The test theme these ideas will be written to, and what is already below it. Do not repeat what the existing test case sets cover.
 <existing_tests>
@@ -20,4 +18,4 @@ The test theme these ideas will be written to, and what is already below it. Do 
 </existing_tests>
 
 # Instruction
-Derive the test ideas for the target requirements as one unit now, and answer with the JSON object only.
+Derive the test ideas for these requirements group by group now, and answer with the JSON object only.

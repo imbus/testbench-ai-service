@@ -16,6 +16,7 @@ from testbench_ai_service.jobs.handle import PrecheckRecorder, current_job
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.llm.base import LLMClient, NoLLMClient
 from testbench_ai_service.llm.job_log import JobLoggingClient
+from testbench_ai_service.llm.model_routing import ModelRoutingClient
 from testbench_ai_service.log import LogContextFilter, log_run_id
 from testbench_ai_service.log import logger as service_logger
 from testbench_ai_service.models.agent import AgentResult, ExecutionContext
@@ -455,7 +456,8 @@ class TestRunAgentWithoutLLM:
 
         llm_client = agent.run.call_args.kwargs["llm_client"]
         assert isinstance(llm_client, JobLoggingClient)
-        assert llm_client.inner is llm_factory.get_client.return_value
+        assert isinstance(llm_client.inner, ModelRoutingClient)
+        assert llm_client.inner.client("gpt-5.5") is llm_factory.get_client.return_value
 
     async def test_the_configured_model_picks_the_client(self):
         # An agent model of another provider than the prompt's default must

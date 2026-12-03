@@ -367,10 +367,19 @@ export const en = {
   nextVariant: 'Next variant',
   promptMetaHint: 'name · summary · default_model · default_variant',
   variantSettings: 'Variant settings',
-  variantSteps: 'Pipeline steps',
+  variantSteps: 'Steps',
   variantStep: 'Step',
-  variantStepsFixed:
-    'The agent expects exactly these steps and messages. Edit their text and role from the tree; steps and messages cannot be added or removed.',
+  variantStepsHint:
+    "The steps run one after the other, once per item. A later step reads an earlier step's output as steps.<name>; only the last step gives the agent's answer.",
+  variantSingleHint:
+    "This variant sends a single prompt. '+ step' turns its messages into the first step of a chain.",
+  addStep: '+ step',
+  stepOutputPlaceholder: '[output of step {{step}}]',
+  stepName: 'Name',
+  stepNameInvalid: 'Lowercase letters, digits and _ only, not starting with a digit.',
+  stepNameTaken: 'Another step already has this name.',
+  stepModel: 'Model',
+  stepModelInherit: "the variant's",
   inlineMessage: 'inline',
   newVariantDefault: 'New variant',
   addMessageShort: '+ message',

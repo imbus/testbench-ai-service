@@ -11,17 +11,11 @@ import requests
 import testbench_ai_service
 from testbench_ai_service.agents.generate_test_ideas import agent as agent_module
 from testbench_ai_service.agents.generate_test_ideas import utils as utils_module
-from testbench_ai_service.agents.generate_test_ideas.agent import (
-    GROUPING,
-    IDEAS,
-    RequirementAgent,
-)
+from testbench_ai_service.agents.generate_test_ideas.agent import RequirementAgent
 from testbench_ai_service.agents.generate_test_ideas.model import (
     ExtendedRequirement,
     IdeaGroup,
     RequirementAgentArgs,
-    RequirementGroup,
-    RequirementGrouping,
     TestIdea,
     TestIdeaResult,
 )
@@ -173,25 +167,13 @@ def _wire_test_case_sets(monkeypatch, state: SimpleNamespace) -> None:
     monkeypatch.setattr(utils_module, "delete_test_case_set", _delete)
 
 
-#: The positions the agent asks its steps at, as ``get_structured_ai_response`` gets them.
-STEP_GROUPING = RequirementAgent.STEPS.index(GROUPING)
-STEP_IDEAS = RequirementAgent.STEPS.index(IDEAS)
-
-
-def _answer(state: SimpleNamespace, schema, agent_data, step):
-    """What the faked model answers to a step of the prompt, named by its position."""
-    if step == STEP_GROUPING:
-        assert schema is RequirementGrouping
-        state.grouping_calls.append(agent_data)
-        if state.grouping_error is not None:
-            raise state.grouping_error
-        return state.grouping_result
-    assert step == STEP_IDEAS
+def _answer(state: SimpleNamespace, schema, agent_data):
+    """What the faked step chain answers: the answer of its last step."""
     assert schema is TestIdeaResult
     state.ai_calls.append(agent_data)
     if state.ai_error is not None:
         raise state.ai_error
-    # A callable answers per group, from the group's rendered context.
+    # A callable answers from the rendered context.
     result = state.ai_result(agent_data) if callable(state.ai_result) else state.ai_result
     if isinstance(result, Exception):
         raise result
@@ -222,11 +204,6 @@ def wired(monkeypatch):
         ),
         ai_error=None,
         ai_calls=[],
-        # The answer of the grouping step: by default the model groups nothing,
-        # so every requirement ends up in a group of its own.
-        grouping_result=RequirementGrouping(),
-        grouping_error=None,
-        grouping_calls=[],
         nodes=[],
         test_case_set_details={},
         theme_error=None,
@@ -256,8 +233,8 @@ def wired(monkeypatch):
             raise state.load_error
         return state.requirements
 
-    async def _ai(self, llm_client, llm_config, prompt_config, schema, agent_data=None, step=None):
-        return _answer(state, schema, agent_data, step)
+    async def _ai(self, llm_client, llm_config, prompt_config, schema, agent_data=None):
+        return _answer(state, schema, agent_data)
 
     monkeypatch.setattr(agent_module, "post_project_tov_structure", _structure)
     monkeypatch.setattr(utils_module, "get_test_theme_details", _theme_details_of)
@@ -372,16 +349,17 @@ class TestHappyPath:
 
         assert wired.recorder.calls == ["started", "generated"]
 
-    async def test_asks_once_for_requirements_grouped_together(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
-        wired.grouping_result = _grouping(["ER_1", "ER_2"])
+    async def test_asks_the_chain_once_for_all_requirements(self, wired):
+        wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
 
         await _run()
 
         (agent_data,) = wired.ai_calls
-        assert len(agent_data["requirements"]) == 2
-        assert "ER_1" in agent_data["requirements"][0]
-        assert agent_data["other_requirements"] == ""
+        assert [entry.splitlines()[0] for entry in agent_data["requirements"]] == [
+            "- ER_1: Automatic discount",
+            "- ER_2: Automatic discount",
+            "- ER_3: Automatic discount",
+        ]
         assert "Test theme: Discounts" in agent_data["existing_tests"]
 
     async def test_tells_the_model_which_test_case_sets_cover_a_requirement(self, wired):
@@ -825,147 +803,7 @@ class TestJobReporting:
         )
 
 
-def _grouping(*groups: list[str]) -> RequirementGrouping:
-    return RequirementGrouping(groups=[RequirementGroup(requirements=group) for group in groups])
-
-
-def _idea_for(agent_data) -> TestIdeaResult:
-    """One idea per group, titled and linked after the group's first requirement."""
-    identifier = agent_data["requirements"][0].split(":")[0].removeprefix("- ")
-    return TestIdeaResult(
-        groups=[
-            IdeaGroup(
-                ideas=[
-                    TestIdea(
-                        title=f"Idea for {identifier}",
-                        description="Checks it.",
-                        covered_requirements=[identifier, "ER_FOREIGN"],
-                    )
-                ]
-            )
-        ]
-    )
-
-
-class TestGrouping:
-    """The model groups the requirements first; each group is then asked on its own."""
-
-    async def test_a_single_requirement_is_not_grouped_by_the_model(self, wired):
-        await _run()
-
-        assert wired.grouping_calls == []
-        assert len(wired.ai_calls) == 1
-
-    async def test_shows_the_model_every_requirement_to_group(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
-
-        await _run()
-
-        (agent_data,) = wired.grouping_calls
-        assert [entry.splitlines()[0] for entry in agent_data["requirements"]] == [
-            "- ER_1: Automatic discount",
-            "- ER_2: Automatic discount",
-            "- ER_3: Automatic discount",
-        ]
-
-    async def test_asks_for_ideas_once_per_group(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
-        wired.grouping_result = _grouping(["ER_1", "ER_3"], ["ER_2"])
-
-        await _run()
-
-        asked = sorted(
-            [entry.splitlines()[0] for entry in agent_data["requirements"]]
-            for agent_data in wired.ai_calls
-        )
-        assert asked == [
-            ["- ER_1: Automatic discount", "- ER_3: Automatic discount"],
-            ["- ER_2: Automatic discount"],
-        ]
-
-    async def test_names_the_requirements_of_the_other_groups_by_title_only(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
-
-        await _run()
-
-        by_target = {
-            agent_data["requirements"][0].splitlines()[0]: agent_data["other_requirements"]
-            for agent_data in wired.ai_calls
-        }
-        assert by_target == {
-            "- ER_1: Automatic discount": "- ER_2: Automatic discount",
-            "- ER_2: Automatic discount": "- ER_1: Automatic discount",
-        }
-
-    async def test_a_requirement_the_model_left_out_gets_its_own_group(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
-        wired.grouping_result = _grouping(["ER_1", "ER_UNKNOWN"], ["ER_1", "ER_2"])
-
-        await _run()
-
-        asked = sorted(len(agent_data["requirements"]) for agent_data in wired.ai_calls)
-        assert asked == [1, 1, 1]
-
-    async def test_writes_the_ideas_of_all_groups_in_group_order(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
-        wired.ai_result = _idea_for
-
-        await _run()
-
-        written = wired.recorder.kwargs["generated"]["test_ideas"]
-        assert written.index("Idea for ER_1") < written.index("Idea for ER_2")
-        assert "ER_FOREIGN" not in written
-
-    async def test_an_idea_covers_requirements_of_its_own_group_only(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
-
-        def _claims_the_other_group(agent_data) -> TestIdeaResult:
-            result = _idea_for(agent_data)
-            result.ideas[0].covered_requirements = ["ER_1", "ER_2"]
-            return result
-
-        wired.ai_result = _claims_the_other_group
-
-        await _run()
-
-        written = wired.recorder.kwargs["generated"]["test_ideas"]
-        assert "Covers: ER_1\n" in written
-        assert written.rstrip().endswith("Covers: ER_2")
-
-    async def test_asks_the_groups_in_parallel(self, wired, monkeypatch):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
-        running = 0
-        most_at_once = 0
-
-        async def _slow(self, llm_client, llm_config, prompt_config, schema, agent_data, step):
-            nonlocal running, most_at_once
-            if step == STEP_GROUPING:
-                return RequirementGrouping()
-            running += 1
-            most_at_once = max(most_at_once, running)
-            await asyncio.sleep(0)
-            running -= 1
-            return _idea_for(agent_data)
-
-        monkeypatch.setattr(RequirementAgent, "get_structured_ai_response", _slow)
-
-        await _run(agent=RequirementAgent(RequirementAgentArgs(max_parallel_groups=2)))
-
-        assert most_at_once == 2
-
-    async def test_a_failed_grouping_rolls_back(self, wired):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
-        wired.grouping_error = StructuredOutputError("not JSON", raw_response="nope")
-
-        await _run()
-
-        assert wired.recorder.calls == ["started", "failed"]
-        assert wired.ai_calls == []
-
-
-class TestGroupFailure:
-    """A group that cannot be answered costs its own ideas, not those of the others."""
-
+class TestProgress:
     @pytest.fixture
     def job(self, tmp_path):
         store = JobStore(tmp_path / "usage.sqlite")
@@ -981,52 +819,18 @@ class TestGroupFailure:
         )
         return SimpleNamespace(store=store, handle=JobHandle("j1", store))
 
-    @staticmethod
-    def _fails_for(identifier: str):
-        def _answer(agent_data):
-            if identifier in agent_data["requirements"][0]:
-                return RuntimeError("upstream refused")
-            return _idea_for(agent_data)
-
-        return _answer
-
-    async def test_writes_the_ideas_of_the_other_groups_and_warns(self, wired, job):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
-        wired.ai_result = self._fails_for("ER_2")
-
-        with job_scope(job.handle):
-            await _run()
-        detail = job.store.get("j1", "u1")
-
-        assert wired.recorder.calls == ["started", "generated"]
-        assert "Idea for ER_1" in wired.recorder.kwargs["generated"]["test_ideas"]
-        assert job.handle.failed is False
-        assert detail.warnings == [
-            get_translation(
-                "requirement.job.group_failed", LanguageOption.ENGLISH, requirements="ER_2"
-            )
-        ]
-
-    async def test_fails_the_run_when_no_group_could_be_answered(self, wired, job):
-        wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
-        wired.ai_error = RuntimeError("upstream refused")
-
-        with job_scope(job.handle):
-            await _run()
-        detail = job.store.get("j1", "u1")
-
-        assert wired.recorder.calls == ["started", "failed"]
-        assert detail.status == "failed"
-        assert detail.warnings == []
-
-    async def test_reports_the_groups_as_progress(self, wired, job):
+    async def test_reports_the_one_request_as_progress(self, wired, job):
         wired.requirements = [_requirement("ER_1"), _requirement("ER_2")]
 
         with job_scope(job.handle):
             await _run()
         detail = job.store.get("j1", "u1")
 
-        assert (detail.progress.done, detail.progress.total) == (2, 2)
+        assert (detail.progress.done, detail.progress.total) == (1, 1)
+
+    def test_an_older_config_with_max_parallel_groups_still_loads(self):
+        with pytest.warns(DeprecationWarning, match="deprecated"):
+            assert RequirementAgentArgs(max_parallel_groups=2).max_parallel_groups == 2
 
 
 TB_5 = [5, 0]

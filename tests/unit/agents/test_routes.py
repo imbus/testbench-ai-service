@@ -10,7 +10,6 @@ import pytest
 import requests
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
 from testbench2robotframework.json_reader import TestBenchJsonReader
 
 from testbench_ai_service.agents.routes import validate_template_and_agent_vars
@@ -24,7 +23,6 @@ from testbench_ai_service.main import create_app
 from testbench_ai_service.models.agent import (
     ExecutionContext,
     PrecheckResult,
-    Step,
     TriggerAgentRequest,
 )
 from testbench_ai_service.models.config import ProjectAgentConfig, ProjectConfig
@@ -434,15 +432,26 @@ class _StepData(TypedDict, total=False):
     requirement: str
 
 
-class TestValidateStepVars:
-    @pytest.fixture
-    def prompt_file(self, tmp_path):
+class TestValidateStepChain:
+    @staticmethod
+    def _prompt(tmp_path, second_text):
         path = tmp_path / "prompt.yaml"
         path.write_text(
-            'name: "x"\ndefault_model: "m"\ndefault_variant: "A"\nvariants:\n'
-            '  - name: "A"\n    messages: []\n    steps:\n      - name: "Aspects"\n'
-            '        messages:\n          - role: "user"\n'
-            '            text: "{{ agent.requirement }}"\n',
+            f"""name: "x"
+default_model: "m"
+default_variant: "A"
+variants:
+  - name: "A"
+    steps:
+      - name: "aspects"
+        messages:
+          - role: "user"
+            text: "{{{{ agent.requirement }}}}"
+      - name: "gaps"
+        messages:
+          - role: "user"
+            text: "{second_text}"
+""",
             encoding="utf-8",
         )
         return path
@@ -450,13 +459,15 @@ class TestValidateStepVars:
     def _context(self, prompt_file):
         return SimpleNamespace(prompt_config=SimpleNamespace(file=prompt_file, variant=None))
 
-    def test_declared_step_variables_pass(self, prompt_file):
-        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData, STEPS=(Step(_StepData, BaseModel),))
+    def test_a_chain_reading_declared_variables_and_earlier_steps_passes(self, tmp_path):
+        prompt_file = self._prompt(tmp_path, "{{ steps.aspects }}")
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_StepData)
 
         validate_template_and_agent_vars(self._context(prompt_file), agent)
 
-    def test_undeclared_step_variables_are_a_422(self, prompt_file):
-        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData, STEPS=(Step(_NoData, BaseModel),))
+    def test_every_step_is_checked_against_the_agent_data(self, tmp_path):
+        prompt_file = self._prompt(tmp_path, "{{ steps.aspects }}")
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData)
 
         with pytest.raises(HTTPException) as caught:
             validate_template_and_agent_vars(self._context(prompt_file), agent)
@@ -464,7 +475,12 @@ class TestValidateStepVars:
         assert caught.value.status_code == 422
         assert "agent.requirement" in caught.value.detail
 
-    def test_agents_without_steps_are_unaffected(self, prompt_file):
-        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData)
+    def test_a_step_reading_a_later_step_is_a_422(self, tmp_path):
+        prompt_file = self._prompt(tmp_path, "{{ steps.final }}")
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_StepData)
 
-        validate_template_and_agent_vars(self._context(prompt_file), agent)
+        with pytest.raises(HTTPException) as caught:
+            validate_template_and_agent_vars(self._context(prompt_file), agent)
+
+        assert caught.value.status_code == 422
+        assert "steps.final" in caught.value.detail

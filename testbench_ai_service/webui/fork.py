@@ -150,7 +150,8 @@ def build_fork(
         }
         if variant.steps:
             forked["steps"] = [
-                {"name": step.name, "messages": copy(step.messages)} for step in variant.steps
+                {"name": step.name, "model": step.model, "messages": copy(step.messages)}
+                for step in variant.steps
             ]
         document["variants"].append(forked)
 

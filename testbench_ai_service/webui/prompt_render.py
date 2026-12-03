@@ -66,8 +66,11 @@ def render_messages(
     messages: list[PromptMessageDoc],
     prompt_vars: dict[str, Any],
     agent_context: dict[str, Any],
+    step_outputs: dict[str, str] | None = None,
 ) -> list[RenderedMessage]:
     """Render every message, reporting per-message failures in place.
+
+    *step_outputs* is what ``steps.<name>`` renders as, as in ``build_messages``.
 
     A failing message does not abort the batch, mirroring ``build_messages``,
     which logs and falls back rather than dropping the rest.
@@ -79,7 +82,7 @@ def render_messages(
         try:
             text = (
                 env.from_string(message.content)
-                .render(agent=agent_context, vars=prompt_vars)
+                .render(agent=agent_context, vars=prompt_vars, steps=step_outputs or {})
                 .strip()
             )
             rendered.append(RenderedMessage(role=message.role, content=text, error=None))

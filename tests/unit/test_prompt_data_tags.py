@@ -21,9 +21,7 @@ INSERTED = re.compile(r"^\s*\{\{\s*([\w.]+)\s*\}\}\s*$")
 def _templates(language: str, agent: str):
     prompt_file = PROMPTS / language / agent / "prompt.yaml"
     for variant in get_prompt_definition(prompt_file).variants:
-        for step in [None, *range(len(variant.steps))]:
-            if step is None and not variant.messages:
-                continue
+        for step in variant.chain():
             for message in variant.templates_for(step):
                 yield message.role, message.file, message.get_content(prompt_file.parent)
 

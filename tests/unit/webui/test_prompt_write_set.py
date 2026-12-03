@@ -330,24 +330,14 @@ def _steps_request(variant_name="A"):
     )
 
 
-def test_a_save_keeps_the_steps_from_disk(steps_prompt):
+def test_a_variant_sent_without_steps_or_messages_is_refused(steps_prompt):
+    """The request is the whole document: steps it leaves out are not kept from disk."""
     path = steps_prompt / "de/coverage/prompt.yaml"
 
-    plan = build_write_set(_steps_request(), path, steps_prompt)
+    with pytest.raises(HTTPException) as caught:
+        build_write_set(_steps_request(), path, steps_prompt)
 
-    parsed = yaml.safe_load(plan.writes[path])
-    assert parsed["name"] == "Coverage renamed"
-    assert parsed["variants"][0]["steps"] == [
-        {"name": "aspects", "messages": [{"role": "system", "file": "aspects_system.jinja"}]}
-    ]
-
-
-def test_a_save_does_not_delete_step_templates(steps_prompt):
-    path = steps_prompt / "de/coverage/prompt.yaml"
-
-    plan = build_write_set(_steps_request(), path, steps_prompt)
-
-    assert steps_prompt / "de/coverage/aspects_system.jinja" not in plan.deletes
+    assert caught.value.status_code == 422
 
 
 def test_renaming_a_step_variant_is_refused_instead_of_dropping_its_steps(steps_prompt):
@@ -386,39 +376,45 @@ def test_a_save_writes_an_edited_step_template(steps_prompt):
     ]
 
 
-def test_a_save_keeps_the_step_order_of_the_file(tmp_path):
-    """The agent runs steps by position, and the console sends them as a mapping."""
-    agent = tmp_path / "de" / "coverage"
-    agent.mkdir(parents=True)
-    path = agent / "prompt.yaml"
-    path.write_text(
-        'name: "x"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n'
-        '  - name: "A"\n    messages: []\n    steps:\n'
-        '      - name: "2"\n        messages:\n          - role: "user"\n            text: "two"\n'
-        '      - name: "1"\n        messages:\n          - role: "user"\n            text: "one"\n',
-        encoding="utf-8",
-    )
+def _user(content):
+    return PromptMessageDoc(role="user", source="inline", file=None, content=content)
 
-    def inline(content):
-        return PromptMessageDoc(role="user", source="inline", file=None, content=content)
 
-    request = PromptSaveRequest(
+def _chain_request(steps, step_models=None):
+    return PromptSaveRequest(
         name="x",
         default_model="m",
         default_variant="A",
         variants=[
-            PromptVariantDoc(
-                name="A", messages=[], steps={"1": [inline("one!")], "2": [inline("two!")]}
-            )
+            PromptVariantDoc(name="A", messages=[], steps=steps, step_models=step_models or {})
         ],
     )
 
-    plan = build_write_set(request, path, tmp_path)
+
+def test_a_save_writes_the_steps_in_the_order_sent_with_their_models(steps_prompt):
+    """The order the console sends is the run order of the chain."""
+    path = steps_prompt / "de/coverage/prompt.yaml"
+    request = _chain_request(
+        {"zeta": [_user("first")], "alpha": [_user("{{ steps.zeta }}")]},
+        {"zeta": "cheap-m"},
+    )
+
+    plan = build_write_set(request, path, steps_prompt)
 
     assert yaml.safe_load(plan.writes[path])["variants"][0]["steps"] == [
-        {"name": "2", "messages": [{"role": "user", "text": "two!"}]},
-        {"name": "1", "messages": [{"role": "user", "text": "one!"}]},
+        {"name": "zeta", "model": "cheap-m", "messages": [{"role": "user", "text": "first"}]},
+        {"name": "alpha", "messages": [{"role": "user", "text": "{{ steps.zeta }}"}]},
     ]
+
+
+def test_a_step_reading_a_later_step_is_refused(steps_prompt):
+    request = _chain_request({"first": [_user("{{ steps.later }}")], "later": [_user("x")]})
+
+    with pytest.raises(HTTPException) as caught:
+        build_write_set(request, steps_prompt / "de/coverage/prompt.yaml", steps_prompt)
+
+    assert caught.value.status_code == 422
+    assert "steps.later" in caught.value.detail
 
 
 def test_a_save_writes_an_inline_step_message_and_its_role(steps_prompt):

@@ -35,7 +35,7 @@ from testbench_ai_service.config import AppConfig
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.prompt import MessageTemplate, PromptDefinition
-from testbench_ai_service.utils.prompt_utils import get_prompt_definition
+from testbench_ai_service.utils.prompt_utils import get_prompt_definition, step_reference_errors
 from testbench_ai_service.webui.models import (
     PromptDocumentResponse,
     PromptMessageDoc,
@@ -347,44 +347,6 @@ def _previous_template_refs(prompt_path: Path, prompts_dir: Path) -> set[Path]:
     return refs
 
 
-def _steps_on_disk(prompt_path: Path) -> dict[str, list[dict[str, Any]]]:
-    """Each variant's raw ``steps`` list as the file on disk has it, by variant name.
-
-    A save takes the order of a variant's steps from here, because the agent runs
-    them by position and the console sends them as a mapping. A save that sends
-    no steps for a variant (an older console, say) carries them over entirely, so
-    it cannot drop them by omission.
-    """
-    try:
-        document = yaml.safe_load(Path(prompt_path).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        return {}
-    if not isinstance(document, dict) or not isinstance(document.get("variants"), list):
-        return {}
-    return {
-        variant["name"]: variant["steps"]
-        for variant in document["variants"]
-        if isinstance(variant, dict)
-        and isinstance(variant.get("name"), str)
-        and isinstance(variant.get("steps"), list)
-        and variant["steps"]
-    }
-
-
-def _ordered_steps(
-    sent: dict[str, list[dict[str, Any]]], disk_steps: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The steps a save writes: *sent* (name to messages) in the order of *disk_steps*.
-
-    Steps the file does not have yet (a variant created in the console) follow in
-    the order they were sent.
-    """
-    disk_names = [step.get("name") for step in disk_steps if isinstance(step, dict)]
-    names = [name for name in disk_names if name in sent]
-    names += [name for name in sent if name not in names]
-    return [{"name": name, "messages": sent[name]} for name in names]
-
-
 def _variant_entry(
     variant: PromptVariantDoc,
     messages: list[dict[str, Any]],
@@ -399,23 +361,11 @@ def _variant_entry(
         "messages": messages,
     }
     if steps:
+        # A step chain has no messages of its own; the file need not say so.
+        if not messages:
+            del entry["messages"]
         entry["steps"] = steps
     return entry
-
-
-def _step_template_targets(
-    disk_steps: dict[str, list[dict[str, Any]]], prompt_path: Path, prompts_dir: Path
-) -> set[Path]:
-    """Templates the carried-over on-disk steps reference, which a save never deletes."""
-    from testbench_ai_service.webui.template_refs import message_refs  # noqa: PLC0415
-
-    targets: set[Path] = set()
-    for ref in message_refs({"variants": [{"steps": steps} for steps in disk_steps.values()]}):
-        try:
-            targets.add(resolve_template_file(Path(prompts_dir), Path(prompt_path), ref))
-        except HTTPException:
-            continue
-    return targets
 
 
 def _plan_deletions(
@@ -499,6 +449,7 @@ def read_prompt_document(
                     step.name: [_message_doc(m, prompt_path, base) for m in step.messages]
                     for step in variant.steps
                 },
+                step_models={step.name: step.model for step in variant.steps if step.model},
             )
         )
 
@@ -840,7 +791,6 @@ def build_write_set(request: PromptSaveRequest, prompt_path: Path, prompts_dir: 
     """
     base = Path(prompts_dir)
     previous_refs = _previous_template_refs(prompt_path, base)
-    disk_steps = _steps_on_disk(prompt_path)
     targets = _SaveTargets(base, Path(prompt_path), previous_refs)
 
     document: dict[str, Any] = {
@@ -852,27 +802,22 @@ def build_write_set(request: PromptSaveRequest, prompt_path: Path, prompts_dir: 
         "variants": [],
     }
 
-    # Steps whose variant the request sends without any are carried over from disk.
-    carried_steps: dict[str, list[dict[str, Any]]] = {}
     for variant in request.variants:
         messages = [_message_entry(message, targets) for message in variant.messages]
-        if variant.steps:
-            steps: list[dict[str, Any]] | None = _ordered_steps(
-                {
-                    step: [_message_entry(message, targets) for message in templates]
-                    for step, templates in variant.steps.items()
-                },
-                disk_steps.get(variant.name, []),
-            )
-        else:
-            steps = disk_steps.get(variant.name)
-            if steps:
-                carried_steps[variant.name] = steps
-        entry = _variant_entry(variant, messages, steps)
-        document["variants"].append(entry)
+        # The steps run in the order they were sent, which is the editor's order.
+        steps = [
+            {
+                "name": step,
+                "model": variant.step_models.get(step),
+                "messages": [_message_entry(message, targets) for message in templates],
+            }
+            for step, templates in variant.steps.items()
+        ]
+        document["variants"].append(_variant_entry(variant, messages, steps))
 
     _validate_document(document)
     _refuse_invalid_jinja(request)
+    _refuse_bad_step_references(request)
 
     plan = WritePlan(creates=targets.created)
     for target, text in targets.bodies.items():
@@ -887,7 +832,7 @@ def build_write_set(request: PromptSaveRequest, prompt_path: Path, prompts_dir: 
         Path(prompt_path),
         base,
         previous_refs,
-        set(targets.bodies) | _step_template_targets(carried_steps, prompt_path, base),
+        set(targets.bodies),
     )
     return plan
 
@@ -923,6 +868,26 @@ def _refuse_invalid_jinja(request: PromptSaveRequest) -> None:
                     f"line {error.line}: {error.message}"
                 ),
             )
+
+
+def _refuse_bad_step_references(request: PromptSaveRequest) -> None:
+    """Refuse a save in which a step reads a step output that will not exist.
+
+    A step can read only the steps before it (``steps.<name>``); every other
+    reference would fail each run of the agent, so it fails the save instead.
+    """
+    errors: list[str] = []
+    for variant in request.variants:
+        chain: list[tuple[str | None, list[str]]] = [
+            (step, [message.content for message in templates])
+            for step, templates in variant.steps.items()
+        ] or [(None, [message.content for message in variant.messages])]
+        errors += step_reference_errors(variant.name, chain)
+    if errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=" | ".join(errors),
+        )
 
 
 def _validate_document(document: dict[str, Any]) -> None:

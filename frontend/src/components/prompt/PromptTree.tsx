@@ -40,6 +40,7 @@ export function PromptTree({
   onPickStep,
   onAddVariant,
   onAddMessage,
+  onAddStepMessage,
   onOpenRender,
 }: {
   variants: PromptVariantDoc[]
@@ -53,10 +54,12 @@ export function PromptTree({
   onPickVariant: (name: string) => void
   onOpenVariantSettings: (name: string, pin: boolean) => void
   onPickMessage: (index: number, pin: boolean) => void
-  /** Opens message `index` of step `step` (read-only). */
+  /** Opens message `index` of step `step`. */
   onPickStep: (step: string, index: number, pin: boolean) => void
   onAddVariant: () => void
   onAddMessage: () => void
+  /** Adds a message to step `step` of the open variant. */
+  onAddStepMessage: (step: string) => void
   /** Opens the variant's render preview tab. No handler, no row: the render
    * endpoint is admin-gated, and the preview renders nothing without it. */
   onOpenRender?: (pin: boolean) => void
@@ -229,8 +232,9 @@ export function PromptTree({
                   </button>
                 )
               })}
-            {/* A multi-step variant's message lists, one group per step. The agent's
-                code expects these steps, so there is no add or remove here. */}
+            {/* A step chain's message lists, one group per step, in run order.
+                The steps themselves are added, renamed and moved in the variant
+                settings; messages are added here, moved and removed in their tab. */}
             {open &&
               Object.entries(variant.steps ?? {}).map(([step, messages]) => (
                 <div
@@ -284,6 +288,21 @@ export function PromptTree({
                       </button>
                     )
                   })}
+                  {!readOnly && (
+                    <Button
+                      type="button"
+                      text
+                      className="text-muted"
+                      label={t('addMessageShort')}
+                      aria-label={`${t('addMessageShort')} (${step})`}
+                      onClick={() => onAddStepMessage(step)}
+                      style={{
+                        fontSize: 12,
+                        padding: '4px 14px 6px 44px',
+                        justifyContent: 'flex-start',
+                      }}
+                    />
+                  )}
                 </div>
               ))}
             {/* A variant uses either messages or steps, never both. */}

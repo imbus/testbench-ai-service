@@ -42,7 +42,6 @@ export function MessagePane({
   index,
   count,
   readOnly,
-  fixed = false,
   diagnostics,
   insertable,
   completion,
@@ -61,9 +60,6 @@ export function MessagePane({
   index: number
   count: number
   readOnly: boolean
-  /** A step message: its text and role are editable, but its place and where
-   * it is stored are not -- no move, delete, source or file controls. */
-  fixed?: boolean
   diagnostics?: LintError[]
   insertable: string[]
   completion?: CompletionContext
@@ -118,7 +114,7 @@ export function MessagePane({
             {path}
           </span>
           <div style={{ flex: 1 }} />
-          {!readOnly && !fixed && index > 0 && (
+          {!readOnly && index > 0 && (
             <Button
               type="button"
               text
@@ -127,7 +123,7 @@ export function MessagePane({
               onClick={() => onMove(index - 1)}
             />
           )}
-          {!readOnly && !fixed && index < count - 1 && (
+          {!readOnly && index < count - 1 && (
             <Button
               type="button"
               text
@@ -138,7 +134,7 @@ export function MessagePane({
           )}
           {/* Hidden on a variant's only message: the reducer refuses to remove
               it (PromptVariant requires one), so the button would do nothing. */}
-          {!readOnly && !fixed && count > 1 && (
+          {!readOnly && count > 1 && (
             <Button
               type="button"
               text
@@ -182,7 +178,7 @@ export function MessagePane({
               style={small}
             />
           </div>
-          {!readOnly && !fixed && (
+          {!readOnly && (
             <div style={pair}>
               <label htmlFor={sourceId} style={{ fontSize: 11 }}>
                 {t('messageSourceLabel')}
@@ -211,7 +207,7 @@ export function MessagePane({
               />
             </div>
           )}
-          {message.source === 'file' && !readOnly && !fixed && (
+          {message.source === 'file' && !readOnly && (
             <div style={pair}>
               <label htmlFor={fileId} style={{ fontSize: 11 }}>
                 {t('messageFileLabel')}
@@ -230,7 +226,7 @@ export function MessagePane({
               />
             </div>
           )}
-          {message.source === 'file' && (readOnly || fixed) && message.file && (
+          {message.source === 'file' && readOnly && message.file && (
             <span className="text-muted" style={{ fontSize: 11, fontFamily: codeFont }}>
               {message.file}
             </span>

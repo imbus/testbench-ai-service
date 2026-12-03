@@ -30,7 +30,11 @@ class RequirementAgentArgs(RmServiceArgs):
     max_parallel_groups: int = Field(
         default=4,
         gt=0,
-        description="Ask the model for at most this many requirement groups at once.",
+        deprecated=True,
+        description=(
+            "No longer used: the ideas are generated in one request through the "
+            "prompt's step chain. Still accepted, so an older configuration loads."
+        ),
     )
 
 
@@ -78,51 +82,6 @@ class ThemeContext(BaseModel):
                 if key in coverage:
                     coverage[key].append(test_case_set.path)
         return coverage
-
-
-class RequirementGroup(BaseModel):
-    """Requirements the model wants looked at together, as it returns them."""
-
-    requirements: list[str] = Field(default_factory=list)
-    reason: str = ""
-
-    @field_validator("requirements", mode="after")
-    @classmethod
-    def strip_identifiers(cls, identifiers: list[str]) -> list[str]:
-        return [identifier.strip() for identifier in identifiers if identifier.strip()]
-
-
-class RequirementGrouping(BaseModel):
-    """The model's answer to the ``grouping`` step."""
-
-    groups: list[RequirementGroup] = Field(default_factory=list)
-
-
-def normalize_grouping(grouping: RequirementGrouping, identifiers: list[str]) -> list[list[str]]:
-    """Turn the model's grouping into a partition of the theme's requirements.
-
-    The model's answer is not trusted to be one: identifiers the theme does not
-    have are dropped, a requirement named twice stays in the first group that
-    names it, and every requirement the model left out gets a group of its own.
-
-    Args:
-        grouping: The validated answer of the model.
-        identifiers: Identifiers of the theme's requirements, in their order.
-
-    Returns:
-        The groups, none of them empty; together they hold every identifier once.
-    """
-    remaining = dict.fromkeys(identifiers)
-    groups: list[list[str]] = []
-    for group in grouping.groups:
-        members = [identifier for identifier in group.requirements if identifier in remaining]
-        members = list(dict.fromkeys(members))
-        for identifier in members:
-            del remaining[identifier]
-        if members:
-            groups.append(members)
-    groups.extend([identifier] for identifier in remaining)
-    return groups
 
 
 class TestIdea(BaseModel):

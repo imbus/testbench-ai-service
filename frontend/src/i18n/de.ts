@@ -368,10 +368,19 @@ export const de = {
   nextVariant: 'Nächste Variante',
   promptMetaHint: 'Name · Zusammenfassung · Standardmodell · Standardvariante',
   variantSettings: 'Varianteneinstellungen',
-  variantSteps: 'Pipeline-Schritte',
+  variantSteps: 'Schritte',
   variantStep: 'Schritt',
-  variantStepsFixed:
-    'Der Agent erwartet genau diese Schritte und Messages. Text und Rolle bearbeitest du über den Baum, Schritte und Messages hinzufügen oder entfernen geht nicht.',
+  variantStepsHint:
+    'Die Schritte laufen nacheinander, je Item einmal. Ein späterer Schritt liest die Ausgabe eines früheren als steps.<name>; nur der letzte Schritt liefert die Antwort des Agenten.',
+  variantSingleHint:
+    'Diese Variante schickt einen einzigen Prompt. Mit „+ Schritt“ werden ihre Nachrichten zum ersten Schritt einer Kette.',
+  addStep: '+ Schritt',
+  stepOutputPlaceholder: '[Ausgabe von Schritt {{step}}]',
+  stepName: 'Name',
+  stepNameInvalid: 'Nur Kleinbuchstaben, Ziffern und _, nicht mit einer Ziffer am Anfang.',
+  stepNameTaken: 'Ein anderer Schritt heißt bereits so.',
+  stepModel: 'Modell',
+  stepModelInherit: 'wie die Variante',
   inlineMessage: 'inline',
   newVariantDefault: 'Neue Variante',
   addMessageShort: '+ Nachricht',

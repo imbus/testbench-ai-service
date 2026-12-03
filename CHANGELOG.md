@@ -39,26 +39,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     idea, all or nothing; `create_test_case_sets = false` switches that off, and a token without
     `ModifyTestStructureElements` falls back to the description with a job warning. Like the
     Test Case Set Reviewer, it refuses a theme another user is responsible for, with a localized
-    precheck warning naming that user. The model is asked in two steps: it first groups the
-    requirements that have to be looked at together, then derives the ideas per group, up to
-    `max_parallel_groups` groups at once. A group that fails costs only its own ideas and shows as
-    a job warning. The prompt variant carries two steps, the grouping first and the ideas
-    second; a customized prompt file with a single `messages` list has to be changed to these
-    steps.
+    precheck warning naming that user. Its prompt is a step chain: the model first groups the
+    requirements that have to be looked at together, then derives the ideas for all of them in
+    one request that reads the grouping.
   - **Test Planner** (`test_planner`): plans the most diverse test selection of a cycle via
     embeddings and sets the selected test cases to Planned.
   - **Coverage Checker** (`coverage_checker`): checks whether the test case sets linked to a
     requirement prove all its aspects and writes the result into their review comments.
   - **Link Finder** (`link_finder`): suggests unlinked test case sets that test a requirement,
     with a hint in each candidate's review comment. Links are never set.
-- Multi-step prompt variants. A variant may carry `steps` instead of `messages`, for agents that
-  ask the model several times: an ordered list written like the steps of a GitHub Actions job,
-  each step with a `name` and its own `messages`. The agent runs the steps by their position, so
-  the names are free text and may be translated; an agent declares its steps in `STEPS`, in the
-  same order, each a `Step(data class, answer model)`, and asks one with `ask_step`, or once per input in
-  parallel with `ask_many`. `prompt.schema.json`
-  accepts them, and the console's prompt editor edits and renders each step's messages; steps
-  cannot be added, removed or renamed there. Documented in `docs/prompts.md`.
+- Step chains in prompts. A variant may carry `steps` instead of `messages`: an ordered list,
+  written like the steps of a GitHub Actions job, each step with a `name` (an identifier such as
+  `grouping`), its own `messages` and an optional `model`. The steps run one after the other for
+  every item; a later step reads an earlier step's text answer as `{{ steps.<name> }}`, and the
+  last step gives the agent its answer. The chain is defined by the prompt author, not by the
+  agent, so it works for every agent through `get_ai_response` and `get_structured_ai_response`.
+  A step that reads its own, a later or an unknown step is refused at startup and on save. If a
+  step fails, the item fails and nothing of it is written back. The console's prompt editor adds,
+  removes, renames and reorders steps, sets a model per step, completes `steps.` with the earlier
+  steps' names and renders a step with placeholders for their outputs. Documented in
+  `docs/prompts.md` and `docs/web-console/prompts.md`.
 - A job can be opened in the browser. `POST /jobs/{job_id}/view-ticket` hands the job's owner a
   one-time ticket for `/jobs/{job_id}/view`, a standalone page that shows the job and refreshes
   while it runs; the JWT never reaches the browser. Each job now also keeps the `root_uid` of the

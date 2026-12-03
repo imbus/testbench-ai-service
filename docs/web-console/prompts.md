@@ -37,21 +37,41 @@ open message, and the sidebar on the right lists what the template can use:
 `agent.*`, the agent's context, and `vars.*`, the variables of the selected
 variant. New variables are declared at the bottom of that list.
 
-A variant of a multi-step agent (Link Finder, Coverage Checker) has `steps`
-instead of messages. The tree lists each step's messages under the variant,
-and they open in the editor like any message. Their text and role are
-editable, with the same live syntax check and the same save as a message.
-The steps themselves are not: the agent's code expects exactly these steps and
-messages, so a step message cannot be added, removed, moved or pointed at
-another template file. **Render** renders one step at a time: pick it in
-the **Step** field beside the output. Opened from a step message, Render
-starts on that message's step.
+A variant can be a **step chain**: instead of one list of messages it has
+`steps`, which run one after the other, and each later step can read what the
+steps before it answered as `steps.<name>` (see
+[Multi-step variants](../prompts.md#multi-step-variants)). The variant's
+settings list its steps under **Steps**. There you can:
+
+- add a step with **+ step**. On a variant that still has plain messages, the
+  first click turns those messages into the first step and adds a second one;
+- rename a step. A name is lowercase letters, digits and `_`, does not start
+  with a digit, and is unique within the variant. The field shows why a name is
+  refused;
+- give a step its own **Model**. Left empty, the step uses the variant's model;
+- move a step up or down, which changes the order the steps run in;
+- remove a step. The last step of a chain cannot be removed.
+
+![The steps of a variant in its settings](images/prompt-steps.png)
+
+The tree lists each step's messages under the variant, with a **+ message**
+button per step. They open in the editor like any message and can be edited,
+moved, removed or moved into a template file the same way. Completion offers
+`steps` and the names of the earlier steps only, and saving is refused when a
+message reads its own step, a later step or one the variant does not have.
+
+**Render** renders one step at a time: pick it in the **Step** field beside
+the output. Opened from a step message, Render starts on that message's step.
+The outputs of the earlier steps are not known without a model, so the preview
+shows a placeholder such as `[output of step grouping]` in their place.
+
+![A step rendered with the placeholder for the grouping step's output](images/prompt-step-render.png)
 
 ### Completion
 
 A message body is edited in a Jinja-aware code editor. Inside `{{ … }}` and
-`{% … %}` it suggests what the template can use: the roots `agent` and `vars`,
-then their fields as you type the dot, and the Jinja keywords (`if`, `for`,
+`{% … %}` it suggests what the template can use: the roots `agent` and `vars`
+(and `steps` in a later step of a chain), then their fields as you type the dot, and the Jinja keywords (`if`, `for`,
 `endif`, …). The suggestions come from the same agent context and variable
 declarations the preview renders with, so a name the editor offers is one the
 preview can resolve. Clicking an entry in the sidebar inserts it at the cursor.
@@ -116,8 +136,7 @@ about a real test case.
 
 A test run is the one console action that costs money, so it only starts when
 you click it. It is Administrator-only, one run per session at a time, and stops
-after 60 seconds. Variants with `steps` (Link Finder, Coverage Checker) cannot
-be test-run yet.
+after 60 seconds. Variants with `steps` cannot be test-run yet.
 
 The divider above the panel can be dragged to give the editor or the panel more
 room.

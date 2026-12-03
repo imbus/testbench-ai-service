@@ -139,38 +139,48 @@ Each message must have **either** `text` (inline template) **or** `file` (path t
 | `description` | String | Human-readable description.                                                                          | No       |
 | `model`       | String | LLM model to use (e.g.,`"gpt-5.5"`, `"claude-opus-5-5"`). Falls back to `default_model` if not set.         | No       |
 | `vars`        | Object | Declared user-provided variables for this variant (see [Variable declarations](#variable-declarations)). | No       |
-| `messages`    | List[Message]   | Ordered list of message blocks. Empty (`[]`) when the variant uses `steps`.                          | Yes      |
-| `steps`       | List[Step] | Ordered steps for agents that ask the model several times (see [Multi-step variants](#multi-step-variants)). | No       |
+| `messages`    | List[Message]   | Ordered list of message blocks. Either `messages` or `steps` is required.                            | Conditional |
+| `steps`       | List[Step] | A step chain: steps asked one after the other, each able to read the earlier ones' output (see [Multi-step variants](#multi-step-variants)). | Conditional |
 
 #### Multi-step variants
 
-Some agents, such as the [Coverage Checker](agents/coverage-checker.md) and the [Link Finder](agents/link-finder.md), ask the model several times in one run. Their variants carry `steps` instead of `messages`: an ordered list of steps, written like the steps of a GitHub Actions job. Each step has a `name` and its own `messages`. A variant uses either `messages` or `steps`, never both, and every step needs at least one message.
+A variant can ask the model several times in one run. Such a variant carries `steps` instead of `messages`: a **step chain**, an ordered list of steps written like the steps of a GitHub Actions job. Each step has a `name`, its own `messages` and optionally its own `model`. A variant uses either `messages` or `steps`, never both, and every step needs at least one message. A variant with plain `messages` is the same as a chain of one step.
+
+The steps run one after the other, in the order of the list, once per item the agent processes. Every step sees the same `{{ agent.* }}` and `{{ vars.* }}` values. A step can also read what an earlier step answered, as `{{ steps.<name> }}`. The answer of every step but the last is plain text. The **last** step gives the agent its answer, in the form the agent expects (text, or JSON that is repaired once if it is invalid). If any step fails, the whole item fails and nothing of it is written back.
 
 ```yaml
 variants:
-  - name: "Link search"
-    messages: []
+  - name: "Grouped"
     steps:
-      - name: "Aspects"
+      - name: "grouping"
+        model: "gpt-5.5-mini"
         messages:
           - role: "system"
-            file: "aspects_system.jinja"
+            file: "grouping_system.jinja"
           - role: "user"
-            file: "aspects_user.jinja"
-      - name: "Prefilter"
+            file: "grouping_user.jinja"
+      - name: "test_ideas"
         messages:
           - role: "system"
-            file: "prefilter_system.jinja"
+            file: "test_ideas_system.jinja"
           - role: "user"
-            file: "prefilter_user.jinja"
+            text: |
+              {{ agent.requirements }}
+
+              <requirement_groups>
+              {{ steps.grouping }}
+              </requirement_groups>
 ```
 
-| Field        | Type          | Description                                                                 | Required |
-| ------------ | ------------- | --------------------------------------------------------------------------- | -------- |
-| `name`     | String        | Display name of the step. Free text, unique within the variant.             | Yes      |
-| `messages` | List[Message] | The messages sent to the model in this step. At least one.                  | Yes      |
+| Field        | Type          | Description                                                                                                  | Required |
+| ------------ | ------------- | ------------------------------------------------------------------------------------------------------------ | -------- |
+| `name`     | String        | Name of the step, unique within the variant: lowercase letters, digits and `_`, not starting with a digit. Later steps read its output as `steps.<name>`. | Yes      |
+| `model`    | String        | LLM model for this step. Falls back to the variant's `model`, then to `default_model`.                       | No       |
+| `messages` | List[Message] | The messages sent to the model in this step. At least one.                                                   | Yes      |
 
-The agent runs the steps **by their position** in the list, not by their name: the first step of the list is the first one the agent asks for, and so on. The name is only shown to people (in the web console and in error messages), so you can rename or translate it freely. What is fixed is the number and the order of the steps: every variant of the prompt must have exactly as many steps as the agent runs, and each step may only use the `{{ agent.* }}` variables the agent provides at that position, otherwise the service refuses to start. Do not reorder, add or remove steps.
+You can add, remove, rename and reorder steps freely: the agent's code does not know them. A step may only read **earlier** steps. A reference to its own step, a later step or a step the variant does not have is refused when the service loads the prompt and when the web console saves it. A `model` set in the `llm_config` (globally, per project or per request) wins over the models in the prompt, for every step.
+
+In the job log, each model request of a step is labelled with the step's name; the job still shows the agent's work as one step.
 
 #### Message fields
 

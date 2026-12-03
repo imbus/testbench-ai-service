@@ -1,13 +1,11 @@
-import json
 from abc import ABC
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import BaseModel
 
 from testbench_ai_service.agents.base import Agent
-from testbench_ai_service.models.agent import Step
 from testbench_ai_service.models.config import PromptConfig
 
 
@@ -44,102 +42,127 @@ class _Answer(BaseModel):
     value: str
 
 
-async def test_a_structured_response_is_built_from_the_given_step(tmp_path):
+def _llm_config(model=None):
+    return SimpleNamespace(model=model, model_extra={})
+
+
+SINGLE = """\
+name: "x"
+default_model: "default-m"
+default_variant: "A"
+variants:
+  - name: "A"
+    messages:
+      - role: "user"
+        text: "single {{ agent.x }}"
+"""
+
+CHAIN = """name: "x"
+default_model: "default-m"
+default_variant: "A"
+variants:
+  - name: "A"
+    model: "variant-m"
+    steps:
+      - name: "draft"
+        model: "cheap-m"
+        messages:
+          - role: "user"
+            text: "draft {{ agent.x }}"
+      - name: "critique"
+        messages:
+          - role: "user"
+            text: "critique {{ steps.draft }}"
+      - name: "final"
+        messages:
+          - role: "user"
+            text: "final {{ steps.draft }} / {{ steps.critique }} / {{ agent.x }}"
+"""
+
+
+def _prompt(tmp_path, text):
     prompt = tmp_path / "prompt.yaml"
-    prompt.write_text(
-        'name: "x"\ndefault_model: "m"\ndefault_variant: "A"\nvariants:\n'
-        '  - name: "A"\n    messages: []\n    steps:\n      - name: "One"\n'
-        '        messages:\n          - role: "user"\n            text: "step {{ agent.x }}"\n',
-        encoding="utf-8",
-    )
-    llm_client = SimpleNamespace(query_llm=AsyncMock(return_value='{"value": "ok"}'))
+    prompt.write_text(text, encoding="utf-8")
+    return PromptConfig(file=prompt)
+
+
+def _replying(*replies):
+    """A client answering each query with the next of *replies*, recording the queries."""
+    queries = []
+    pending = list(replies)
+
+    async def query_llm(model, messages, **kwargs):
+        queries.append((model, [message.content for message in messages]))
+        reply = pending.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    return SimpleNamespace(query_llm=query_llm), queries
+
+
+async def test_a_single_prompt_is_one_structured_request(tmp_path):
+    llm_client, queries = _replying('{"value": "ok"}')
 
     result = await _ConcreteAgent().get_structured_ai_response(
-        llm_client,
-        SimpleNamespace(model="m", model_extra={}),
-        PromptConfig(file=prompt),
-        _Answer,
-        {"x": "1"},
-        step=0,
+        llm_client, _llm_config(), _prompt(tmp_path, SINGLE), _Answer, {"x": "1"}
     )
 
     assert result.value == "ok"
-    assert llm_client.query_llm.call_args.kwargs["messages"][0].content == "step 1"
+    assert queries == [("default-m", ["single 1"])]
 
 
-class _OtherAnswer(BaseModel):
-    count: int
+async def test_each_step_reads_the_outputs_of_the_steps_before_it(tmp_path):
+    llm_client, queries = _replying("D", "C", '{"value": "done"}')
 
-
-_FIRST = Step(dict, _Answer)
-_SECOND = Step(dict, _OtherAnswer)
-
-
-class _TwoStepAgent(_ConcreteAgent):
-    STEPS = (_FIRST, _SECOND)
-
-
-TWO_STEPS = (
-    'name: "x"\ndefault_model: "m"\ndefault_variant: "A"\nvariants:\n'
-    '  - name: "A"\n    messages: []\n    steps:\n'
-    '      - name: "Erster"\n        messages:\n'
-    '          - role: "user"\n            text: "first {{ agent.x }}"\n'
-    '      - name: "Zweiter"\n        messages:\n'
-    '          - role: "user"\n            text: "second {{ agent.x }}"\n'
-)
-
-
-async def test_ask_step_sends_the_step_at_its_position_and_validates_its_answer(tmp_path):
-    prompt = tmp_path / "prompt.yaml"
-    prompt.write_text(TWO_STEPS, encoding="utf-8")
-    llm_client = SimpleNamespace(query_llm=AsyncMock(return_value='{"count": 3}'))
-    context = SimpleNamespace(
-        llm_config=SimpleNamespace(model="m", model_extra={}),
-        prompt_config=PromptConfig(file=prompt),
+    result = await _ConcreteAgent().get_structured_ai_response(
+        llm_client, _llm_config(), _prompt(tmp_path, CHAIN), _Answer, {"x": "1"}
     )
 
-    result = await _TwoStepAgent().ask_step(
-        _SECOND, {"x": "1"}, context=context, llm_client=llm_client
+    assert result.value == "done"
+    assert [contents for _, contents in queries] == [
+        ["draft 1"],
+        ["critique D"],
+        ["final D / C / 1"],
+    ]
+
+
+async def test_a_step_is_sent_to_its_own_model_else_the_variants(tmp_path):
+    llm_client, queries = _replying("D", "C", '{"value": "done"}')
+
+    await _ConcreteAgent().get_structured_ai_response(
+        llm_client, _llm_config(), _prompt(tmp_path, CHAIN), _Answer, {"x": "1"}
     )
 
-    assert result == _OtherAnswer(count=3)
-    assert llm_client.query_llm.call_args.kwargs["messages"][0].content == "second 1"
+    assert [model for model, _ in queries] == ["cheap-m", "variant-m", "variant-m"]
 
 
-async def test_ask_step_refuses_a_step_the_agent_does_not_declare():
-    with pytest.raises(ValueError, match="_TwoStepAgent does not declare this step"):
-        await _TwoStepAgent().ask_step(
-            Step(dict, _Answer), {}, context=SimpleNamespace(), llm_client=SimpleNamespace()
+async def test_a_configured_model_wins_for_every_step(tmp_path):
+    llm_client, queries = _replying("D", "C", '{"value": "done"}')
+
+    await _ConcreteAgent().get_structured_ai_response(
+        llm_client, _llm_config("config-m"), _prompt(tmp_path, CHAIN), _Answer, {"x": "1"}
+    )
+
+    assert [model for model, _ in queries] == ["config-m"] * 3
+
+
+async def test_a_failing_step_ends_the_chain_before_the_answer_is_asked(tmp_path):
+    llm_client, queries = _replying("D", RuntimeError("model down"), '{"value": "never"}')
+
+    with pytest.raises(RuntimeError, match="model down"):
+        await _ConcreteAgent().get_structured_ai_response(
+            llm_client, _llm_config(), _prompt(tmp_path, CHAIN), _Answer, {"x": "1"}
         )
 
+    assert len(queries) == 2
 
-async def test_ask_many_asks_once_per_input_and_keeps_a_failed_request_apart(tmp_path):
-    prompt = tmp_path / "prompt.yaml"
-    prompt.write_text(TWO_STEPS, encoding="utf-8")
 
-    async def query_llm(model, messages, **kwargs):
-        if messages[0].content == "second bad":
-            raise RuntimeError("model down")
-        return json.dumps({"count": len(messages[0].content)})
+async def test_a_text_answer_is_the_last_steps_output(tmp_path):
+    llm_client, _ = _replying("D", "C", "the answer")
 
-    context = SimpleNamespace(
-        llm_config=SimpleNamespace(model="m", model_extra={}),
-        prompt_config=PromptConfig(file=prompt),
-    )
-    reported = []
-
-    async def on_done(done, total):
-        reported.append((done, total))
-
-    first, failed, last = await _TwoStepAgent().ask_many(
-        _SECOND,
-        [{"x": "a"}, {"x": "bad"}, {"x": "ccc"}],
-        context=context,
-        llm_client=SimpleNamespace(query_llm=query_llm),
-        max_parallel=2,
-        on_done=on_done,
+    result = await _ConcreteAgent().get_ai_response(
+        llm_client, _llm_config(), _prompt(tmp_path, CHAIN), {"x": "1"}
     )
 
-    assert (first, last) == (_OtherAnswer(count=8), _OtherAnswer(count=10))
-    assert isinstance(failed, RuntimeError)
-    assert reported == [(1, 3), (2, 3), (3, 3)]
+    assert result.result == "the answer"

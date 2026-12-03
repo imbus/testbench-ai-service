@@ -200,9 +200,8 @@ default_model: "m"
 default_variant: "A"
 variants:
   - name: "A"
-    messages: []
     steps:
-      - name: "Aspects"
+      - name: "aspects"
         messages:
           - role: "system"
             file: "aspects_system.jinja"
@@ -218,7 +217,7 @@ variants:
       - role: "user"
         text: "hi"
     steps:
-      - name: "Aspects"
+      - name: "aspects"
         messages:
           - role: "user"
             text: "hi"
@@ -237,4 +236,12 @@ def test_messages_and_steps_together_do_not_match_the_schema(tmp_path):
     path.write_text(BOTH_PROMPT, encoding="utf-8")
 
     with pytest.raises(ValueError, match="Schema validation error"):
+        validate_yaml_to_schema(path)
+
+
+def test_a_step_name_that_is_no_identifier_does_not_match_the_schema(tmp_path):
+    path = tmp_path / "prompt.yaml"
+    path.write_text(STEPS_PROMPT.replace('"aspects"', '"Erster Schritt"'), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="does not match"):
         validate_yaml_to_schema(path)

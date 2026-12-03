@@ -65,6 +65,7 @@ function setup(overrides = {}) {
     onPickStep: vi.fn(),
     onAddVariant: vi.fn(),
     onAddMessage: vi.fn(),
+    onAddStepMessage: vi.fn(),
     onOpenRender: vi.fn(),
     ...overrides,
   }

@@ -1,7 +1,5 @@
-from collections.abc import Callable, Sequence
-from functools import partial
+from collections.abc import Sequence
 from pathlib import Path
-from typing import get_type_hints
 
 import yaml
 from jinja2 import (
@@ -85,19 +83,18 @@ def _build_ast_path(node: nodes.Node) -> str | None:
     return None
 
 
-def template_variables(prompt_file: Path, step: int | None = None) -> set[str]:
+def template_variables(prompt_file: Path) -> set[str]:
     """The ``agent.*`` paths the templates of *prompt_file* reference.
 
-    Without *step* the variants' ``messages`` are read; with one, the templates of
-    the step at that zero-based position, of every variant that has it.
+    Every template of every variant counts, the steps of a step chain included:
+    each step is rendered with the same agent data.
     """
     prompt_definition = get_prompt_definition(prompt_file)
     base_path = Path(prompt_file).parent
     extracted_paths: set[str] = set()
     for variant in prompt_definition.variants:
-        if step is not None and step >= len(variant.steps):
-            continue
-        extracted_paths |= _agent_paths(variant.templates_for(step), base_path)
+        for step in variant.chain():
+            extracted_paths |= _agent_paths(variant.templates_for(step), base_path)
     return extracted_paths
 
 
@@ -171,59 +168,77 @@ def validate_agent_variable(
     return template_variables.issubset(allowed_variables)
 
 
-def step_agent_variable_errors(prompt_file: Path, step_data_classes: Sequence[type]) -> list[str]:
-    """Check the steps of the prompt against the data classes the agent renders them with.
+def step_references(content: str) -> set[str]:
+    """The step names *content* reads as ``steps.<name>`` or ``steps["<name>"]``.
 
-    Steps are matched by position: the first step of a variant is rendered with
-    the first data class, and so on. Every variant must have exactly as many
-    steps as the agent runs, because the agent renders whichever variant the
-    trigger selects.
+    A template that does not parse reads none: the lint reports that, not this.
+    """
+    try:
+        ast = Environment().parse(content)
+    except Exception:
+        return set()
+    names: set[str] = set()
+    for node in ast.find_all((nodes.Getattr, nodes.Getitem)):
+        if not (isinstance(node.node, nodes.Name) and node.node.name == "steps"):
+            continue
+        if isinstance(node, nodes.Getattr):
+            names.add(node.attr)
+        elif isinstance(node.arg, nodes.Const) and isinstance(node.arg.value, str):
+            names.add(node.arg.value)
+    return names
+
+
+def step_reference_errors(
+    variant: str, chain: Sequence[tuple[str | None, Sequence[str]]]
+) -> list[str]:
+    """Check that every step of a chain reads only the outputs of the steps before it.
+
+    A step's output exists only once it has run, so a template reading its own
+    step, a later one or a name the variant does not have would fail every run.
+    That makes it a configuration error, reported here, not a runtime one.
 
     Args:
-        prompt_file: The prompt YAML.
-        step_data_classes: The ``AgentData`` TypedDict of each step, in step order.
+        variant: The variant's name, for the messages.
+        chain: Each step's name (``None`` for a single prompt) and the contents
+            of its message templates, in run order.
 
     Returns:
-        One readable error per problem; empty if the prompt fits the agent.
+        One readable error per bad reference; empty if the chain is sound.
     """
-    return _step_errors(
-        prompt_file,
-        [partial(_type_hint_names, data_class) for data_class in step_data_classes],
-    )
+    names = [name for name, _ in chain if name is not None]
+    errors: list[str] = []
+    for position, (name, contents) in enumerate(chain):
+        earlier = names[:position]
+        where = f"Variant '{variant}'" + (f", step '{name}'" if name is not None else "")
+        read = set().union(*(step_references(content) for content in contents))
+        for ref in sorted(read - set(earlier)):
+            if ref == name:
+                reason = "its own output, which does not exist before the step has run"
+            elif ref in names:
+                reason = "the output of a later step, which has not run yet"
+            else:
+                reason = "the output of a step the variant does not have"
+            errors.append(f"{where} reads steps.{ref}: {reason}")
+    return errors
 
 
-def step_field_errors(prompt_file: Path, step_fields: Sequence[Sequence[str]]) -> list[str]:
-    """Like :func:`step_agent_variable_errors`, with each step's field names given directly.
+def chain_reference_errors(prompt_file: Path) -> list[str]:
+    """:func:`step_reference_errors` for every variant of *prompt_file*.
 
-    Used for agents described by an inspection report instead of their imported class.
+    A template file that cannot be read is skipped: rendering reports that.
     """
-    return _step_errors(prompt_file, [partial(list, fields) for fields in step_fields])
-
-
-def _type_hint_names(cls: type) -> list[str]:
-    return list(get_type_hints(cls))
-
-
-def _step_errors(prompt_file: Path, steps: Sequence[Callable[[], list[str]]]) -> list[str]:
-    if not steps:
-        return []
     definition = get_prompt_definition(prompt_file)
-    errors = [
-        f"Variant '{variant.name}' has {len(variant.steps)} step(s), the agent runs {len(steps)}"
-        for variant in definition.variants
-        if len(variant.steps) != len(steps)
-    ]
-    if errors:
-        return errors
     base_path = Path(prompt_file).parent
-    for position, declared_fields in enumerate(steps):
-        allowed = {f"agent.{name}" for name in declared_fields()}
-        for variant in definition.variants:
-            step = variant.steps[position]
-            undeclared = sorted(_agent_paths(step.messages, base_path) - allowed)
-            if undeclared:
-                errors.append(
-                    f"Step {position + 1} ('{step.name}') of variant '{variant.name}' "
-                    f"uses undeclared agent variables: {undeclared}"
-                )
+    errors: list[str] = []
+    for variant in definition.variants:
+        chain: list[tuple[str | None, list[str]]] = []
+        for step in variant.chain():
+            contents: list[str] = []
+            for template in variant.templates_for(step):
+                try:
+                    contents.append(template.get_content(base_path))
+                except OSError:
+                    continue
+            chain.append((step, contents))
+        errors += step_reference_errors(variant.name, chain)
     return errors

@@ -90,6 +90,8 @@ export function useRenderPrompt() {
       messages: PromptMessageDoc[]
       vars: Record<string, unknown>
       agent_context: Record<string, unknown>
+      /** What `steps.<name>` renders as: the outputs of the steps before the rendered one. */
+      steps?: Record<string, string>
     }) =>
       apiFetch<RenderResponse>('/prompts/render', {
         method: 'POST',

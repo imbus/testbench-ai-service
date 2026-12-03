@@ -219,8 +219,14 @@ export type PromptVariantDoc = {
   model: string | null
   vars: Record<string, PromptVarDecl>
   messages: PromptMessageDoc[]
-  /** Named message lists of a multi-step agent. Read-only in the console. */
+  /**
+   * The variant's step chain: step name to the step's messages, in run order.
+   * A step name is an identifier (never integer-like), so the key order of
+   * this object is the order the steps run in. Empty for a single prompt.
+   */
   steps?: Record<string, PromptMessageDoc[]>
+  /** The model a step names for itself, by step name; a step absent here uses the variant's. */
+  step_models?: Record<string, string>
 }
 
 export type PromptDocument = {

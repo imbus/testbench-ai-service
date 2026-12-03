@@ -119,6 +119,12 @@ export function RenderPreview({
   // still shows here for every var the operator has not touched.
   const [varEdits, setVarEdits] = useState<Record<string, unknown>>({})
   const sending = effectiveVars(vars, decls, varEdits)
+  // A step reads the outputs of the steps before it; the preview has none, so
+  // it renders a marker naming each one instead.
+  const before = step ? steps.slice(0, Math.max(steps.indexOf(step), 0)) : []
+  const stepOutputs = Object.fromEntries(
+    before.map((name) => [name, t('stepOutputPlaceholder', { step: name })]),
+  )
   const declEntries = Object.entries(decls)
   // Tracks the skeleton this pane was last reconciled against, so the merge
   // below runs only when the skeleton itself actually changes (a different
@@ -126,7 +132,7 @@ export function RenderPreview({
   const previousSkeleton = useRef(skeleton)
   // Every input of a render, serialised: the props are new objects on every
   // parent render, so only their content says whether anything changed.
-  const inputKey = JSON.stringify([messages, sending, contextText])
+  const inputKey = JSON.stringify([messages, sending, contextText, stepOutputs])
   // The inputs the last render was attempted for (sent, or refused as
   // invalid JSON). Recorded when attempted, not when the effect runs, so
   // StrictMode's mount-unmount-mount does not send twice.
@@ -161,17 +167,19 @@ export function RenderPreview({
     }
     setParseError(false)
     const id = ++sequence.current
-    render.mutateAsync({ messages, vars: sending, agent_context: context }).then(
-      (data) => {
-        if (id !== sequence.current) return
-        setResult(data)
-        setRequestError(null)
-      },
-      (error: unknown) => {
-        if (id !== sequence.current) return
-        setRequestError(error instanceof Error ? error : new Error(String(error)))
-      },
-    )
+    render
+      .mutateAsync({ messages, vars: sending, agent_context: context, steps: stepOutputs })
+      .then(
+        (data) => {
+          if (id !== sequence.current) return
+          setResult(data)
+          setRequestError(null)
+        },
+        (error: unknown) => {
+          if (id !== sequence.current) return
+          setRequestError(error instanceof Error ? error : new Error(String(error)))
+        },
+      )
   }
 
   useEffect(() => {
