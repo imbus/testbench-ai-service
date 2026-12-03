@@ -611,7 +611,7 @@ log_format = "%(asctime)s - %(levelname)8s - %(name)s - %(message)s"
 
 **`[testbench-ai-service.logging.activity]`**
 
-A separate JSON Lines file that feeds the activity view of the [web console](web-console.md): what each user's agent runs did, and, for administrators, what the service itself did. Credentials found in the environment are masked in this file only.
+A separate JSON Lines file that feeds the activity view of the [web console](web-console/index.md): what each user's agent runs did, and, for administrators, what the service itself did. Credentials found in the environment are masked in this file only.
 
 | Option         | Type    | Description                                                                   | Default                                  |
 | -------------- | ------- | ----------------------------------------------------------------------------- | ---------------------------------------- |
@@ -652,5 +652,5 @@ enabled = true
 require_loopback = false
 ```
 
-See [Web Console](web-console.md) for signing in, the roles it checks, and the
+See [Web Console](web-console/index.md) for signing in, the roles it checks, and the
 security implications of a non-loopback `host`.

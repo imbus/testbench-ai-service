@@ -81,7 +81,7 @@ Full documentation is available in the [docs/](https://github.com/imbus/testbenc
 - [Installation](https://github.com/imbus/testbench-ai-service/blob/main/docs/getting-started/installation.md)
 - [Quickstart](https://github.com/imbus/testbench-ai-service/blob/main/docs/getting-started/quickstart.md)
 - [Configuration](https://github.com/imbus/testbench-ai-service/blob/main/docs/configuration.md)
-- [Web Console](https://github.com/imbus/testbench-ai-service/blob/main/docs/web-console.md)
+- [Web Console](https://github.com/imbus/testbench-ai-service/blob/main/docs/web-console/index.md)
 - [Agents](https://github.com/imbus/testbench-ai-service/blob/main/docs/agents/index.md)
 - [Prompts](https://github.com/imbus/testbench-ai-service/blob/main/docs/prompts.md)
 - [TestBench Integration](https://github.com/imbus/testbench-ai-service/blob/main/docs/testbench-integration.md)
