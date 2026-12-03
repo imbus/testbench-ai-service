@@ -13,6 +13,95 @@ AI-powered quality reviews of test case sets. The service analyzes test case str
 This agent requires **TestBench 4.1 or newer**. Against an older TestBench server the precheck fails immediately with a `409 Conflict` and an unsupported-version message.
 :::
 
+## At a glance
+
+|                     |                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| **Start it on**     | A test case set, a test theme, or the root of the test theme tree, in a TOV or in a cycle      |
+| **It processes**    | Every test case set below that element that passes the TestBench filter and the precheck      |
+| **It reads**        | Name, description, test steps (with flow/check type and parameters) and parameter combinations |
+| **It writes**       | A time-stamped **AI Review** block at the top of each set's **review comment**                 |
+| **It does not**     | Change the test steps, the name, the description or the test cases                            |
+| **Roles**           | Test Manager or Test Designer                                                                 |
+
+## Using it in TestBench
+
+### Before you start
+
+- The test case sets have **test steps**. A set without steps can still be
+  reviewed, but the review will only say that steps are missing.
+- Nobody else has the **specification** of the sets locked, and nobody else is
+  entered as **responsible**. Such sets are skipped (see
+  [Troubleshooting](#troubleshooting)). If you are the responsible person, the
+  set is processed.
+- Optional: a **glossary** of the keyword terms your project uses. With one,
+  the review also flags step names that use a synonym instead of the agreed
+  term.
+
+### Starting a review
+
+1. In the test theme tree, select what you want reviewed: one test case set,
+   a test theme (all sets below it), or the root (all sets of the TOV or
+   cycle). Narrow it with the tree's filters if you only want some of them.
+2. Right-click, **Export**, and choose the AI plugin for the Test Case Set
+   Reviewer (or use **Plugin Quick Access**).
+3. In the plugin window choose the **Variant**:
+   - **Full Review** — checks name, description, step form, validation steps
+     and consistency between them. Use it for a real review.
+   - **Quick Review** — at most four findings on missing validation steps,
+     generic names and wrong step form. Use it to screen many sets quickly.
+4. Optional: open **Prompt Variables** and paste the **Glossary**, one term per
+   line, for example `ABS = Anti-lock Braking System`.
+5. Select **Start**. If some sets cannot be processed, the plugin lists them
+   with the reason; the others are reviewed.
+6. When the job has succeeded, reload the test case sets and open the
+   **review comment** of their specification.
+
+![The job page of a review: one test case set loaded, one AI request, the review written back](images/reviewer-job.png)
+
+The job page shows one line per test case set in the *AI requests* step and,
+in the last step, which review comments were written and whether the lock was
+released.
+
+### The result
+
+The review is put **above** the existing review comment, so earlier reviews
+and your own notes stay below it:
+
+```text
+AI Review - 2026-12-02 09:12:27
+The test case set misses a validation of the login result.
+- No step of type check verifies that the dashboard is shown after "Submit Login Form".
+- Step "User enters password" is not in imperative form; use "Enter Password".
+──────────────────────────
+AI-generated responses may be inaccurate.
+
+<previous review comment>
+```
+
+A set without findings gets `Review successful! No findings.` The review lists
+problems only; it does not rewrite steps or suggest new ones.
+
+While the review runs, the review comment shows *"… AI review started …"*. If
+the run fails for a set, its review comment becomes *"AI Review failed"* with
+the previous comment below it, and nothing else of the set changes.
+
+### Running it again
+
+Each run adds a new block on top. Delete old blocks from the review comment
+yourself if you no longer need them.
+
+### Troubleshooting
+
+| What you see                                                                 | Why                                                                                           | What to do                                                                       |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| *The specification is currently locked (UID: …)*                             | Another user has the specification of this set locked.                                         | Ask them to release the lock, then start again.                                  |
+| *The AI agent cannot process the test case set because '…' is entered as the responsible person* | Someone else is the responsible person of the set's specification.      | Clear the responsible person, enter yourself, or let that person start the review. |
+| *Missing test object version key …*                                          | The plugin was not started inside a test object version or cycle.                             | Select the element in a TOV or cycle and start again.                            |
+| The precheck fails with an unsupported-version message                       | The TestBench server is older than 4.1.                                                       | Update TestBench.                                                                |
+| *AI Review failed* in the review comment                                     | The model could not be reached or answered with an error.                                     | Open the job page: the *AI requests* step names the error. See also [LLM providers](../llm-providers/index.md). |
+| A set is missing from the run                                                | It is hidden by a filter in the TestBench tree, or it was skipped by the precheck (see the warnings). | Clear the filter or fix the reason, then start the agent on that set.     |
+
 ## Authorization
 
 The triggering user must hold at least one of the following **project roles**:

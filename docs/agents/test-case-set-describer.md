@@ -13,6 +13,92 @@ Automatic generation of descriptive summaries for test case sets. The service an
 This agent requires **TestBench 4.1 or newer**. Against an older TestBench server the precheck fails immediately with a `409 Conflict` and an unsupported-version message.
 :::
 
+## At a glance
+
+|                     |                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| **Start it on**     | A test case set, a test theme, or the root of the test theme tree, in a TOV or in a cycle      |
+| **It processes**    | Every test case set below that element that passes the TestBench filter and the precheck      |
+| **It reads**        | Name, test steps (with flow/check type and parameters) and parameter combinations             |
+| **It writes**       | A time-stamped **AI Description** block at the end of each set's **description**              |
+| **It does not**     | Replace or shorten the existing description, or change steps and test cases                   |
+| **Roles**           | Test Manager or Test Designer                                                                 |
+
+## Using it in TestBench
+
+### Before you start
+
+- The test case sets have **test steps** and, ideally, **parameter
+  combinations**: the description is derived only from them. The agent does
+  not invent preconditions or expected results that the steps do not show.
+- Nobody else has the **specification** of the sets locked, and nobody else is
+  entered as **responsible**. Such sets are skipped.
+
+### Generating descriptions
+
+1. In the test theme tree, select one test case set, a test theme (all sets
+   below it) or the root. Use the tree's filters to leave sets out.
+2. Right-click, **Export**, and choose the AI plugin for the Test Case Set
+   Describer (or use **Plugin Quick Access**).
+3. Choose the **Variant**:
+   - **Full Description** — test objective, the key verifications, and one
+     line per test case of the parameter combinations. Use it as the actual
+     documentation of the set.
+   - **Short Description** — a single sentence with the test objective. Use it
+     when you only want a label for many sets.
+4. Select **Start**. Sets that cannot be processed are listed with the reason;
+   the others are described.
+5. When the job has succeeded, reload the sets and open their
+   **description**.
+
+![The job page of a description run](images/describer-job.png)
+
+### The result
+
+The description is added **below** the existing description, which is kept
+unchanged. With *Full Description*:
+
+```text
+<previous description>
+
+AI Description - 2026-12-02 09:12:38
+This test case set verifies that a registered user can log in with valid credentials.
+
+Verifications:
+- Verify Dashboard Displayed confirms the successful login.
+
+Test cases:
+- Login as user "alice" with timeout 30.
+- Login as user "bob" with timeout 30.
+──────────────────────────
+AI-generated responses may be inaccurate.
+```
+
+While the agent runs, the description starts with *"… AI description
+generation started …"*. If it fails for a set, the previous description is
+restored and *"AI Description failed"* is added below it.
+
+:::tip
+Read the generated description before you rely on it and edit it like any other
+text. The [Test Case Set Reviewer](test-case-set-reviewer.md) flags
+descriptions that still look like unreviewed AI output.
+:::
+
+### Running it again
+
+Each run adds another *AI Description* block. Remove the older block yourself
+if you only want to keep the newest.
+
+### Troubleshooting
+
+| What you see                                                                 | Why                                                                           | What to do                                                                     |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| *The specification is currently locked (UID: …)*                             | Another user has the specification locked.                                    | Ask them to release the lock, then start again.                                |
+| *… because '…' is entered as the responsible person*                         | Someone else is the responsible person of the specification.                  | Clear the responsible person, enter yourself, or let that person start it.     |
+| *Missing test object version key …*                                          | The plugin was not started inside a test object version or cycle.             | Select the element in a TOV or cycle and start again.                          |
+| *AI Description failed* in the description                                   | The model could not be reached or answered with an error.                     | Open the job page; the *AI requests* step names the error.                     |
+| The description is very generic                                              | The set has few steps or no parameter combinations to describe.               | Add check steps and parameter combinations, or use *Short Description*.        |
+
 ## Authorization
 
 The triggering user must hold at least one of the following **project roles**:

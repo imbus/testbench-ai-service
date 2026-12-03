@@ -18,6 +18,71 @@ Execution-level agents, such as the Defect Explainer, do not support XML-based t
 
 ---
 
+## Which agent for which task
+
+| You want to …                                              | Agent                                                    | Start it on                                     | Where the result lands                                  |
+| ---------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------- |
+| check the quality of specified test case sets              | [Test Case Set Reviewer](test-case-set-reviewer.md)      | a test case set, a test theme or the whole tree | **Review comment** of each test case set's specification |
+| get a description for test case sets that have none        | [Test Case Set Describer](test-case-set-describer.md)    | a test case set, a test theme or the whole tree | **Description** of each test case set's specification    |
+| understand why tests failed in a cycle                     | [Defect Explainer](defect-explainer.md)                  | a test case set or test theme **in a test cycle** | **Execution comment** next to each failed test case     |
+| derive new tests from the requirements of a test theme     | [Test Idea Generator](generate-test-ideas.md)            | exactly one **test theme**                      | New test case sets below the theme (TestBench 5.0+), otherwise the theme's description |
+
+## Starting an agent from TestBench
+
+Users never call the endpoints below themselves. The TestBench client starts an
+agent through an **AI plugin**, one per agent, and sends the request on the
+user's behalf. The plugin setup is described in
+[TestBench Integration](../testbench-integration.md#ai-service-plugins-in-testbench);
+in short:
+
+1. **Select the element** the agent should work on. Where you select it decides
+   the scope:
+   - in the **test object version** (specification), the agent works on the
+     specification of the TOV;
+   - in a **test cycle** (execution), the agent also knows the cycle. The
+     Defect Explainer only works here, because it reads execution results.
+   - Selecting a **test theme** or the **root** includes every test case set
+     below it. The **filters** active in the TestBench tree are applied too, so
+     a filtered-out test case set is not processed.
+2. **Open the plugin**: right-click the element, **Export**, then the AI plugin —
+   or use **Plugin Quick Access**.
+3. **Fill in the form**: pick a **Variant** of the prompt (for example
+   *Full Review* or *Quick Review*) and, where the variant declares any, the
+   **Prompt Variables** (for example a glossary). The form is built from the
+   agent's [prompt file](../prompts.md), so a variable a variant declares shows
+   up here without a plugin update.
+4. **Start**. The service runs the *precheck* at once: it checks your project
+   role, the TestBench version, locks and the responsible person. If nothing
+   can be processed, the plugin shows the reason and nothing is changed in
+   TestBench. Otherwise the run continues in the background.
+5. **Follow the run**: the plugin shows the progress of the job and can open
+   its [job page](#job-page-in-the-browser) in the browser, with every step and
+   its log. The same job appears on the [Jobs](../web-console/jobs.md) screen
+   of the web console.
+6. **Reload the element** in TestBench once the job has succeeded to see the
+   result.
+
+![The job page of a Test Case Set Reviewer run: precheck, loading the test case set, one AI request, writing the review back](images/reviewer-job.png)
+
+While the Reviewer, the Describer or the Test Idea Generator works on an
+element, it **locks** the specification for the triggering user and writes a
+marker such as *"AI review started …"* into the field it is going to fill. When
+the run ends, the marker is replaced by the result, or by a *"failed"* notice
+with the previous content restored, and the lock is released — unless you had
+locked the element yourself before, then it stays locked for you. The Defect
+Explainer writes no marker; it imports its explanations into the execution
+results in one go at the end.
+
+:::tip Running an agent again
+Every agent can be run again on the same elements. The Reviewer and the
+Describer add a new, time-stamped block and keep the earlier ones; the Defect
+Explainer replaces its earlier explanation of the same failure; the Test Idea
+Generator ignores its earlier ideas when reading the theme. See each agent's
+page for the details.
+:::
+
+---
+
 ## Built-in Agents
 
 | Agent key                                                | Description                                                                                                                                |

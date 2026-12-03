@@ -13,6 +13,115 @@ AI-generated test ideas for requirements. The agent is triggered on a test theme
 This agent is **not registered by default**. You have to add it to `config.toml` yourself. See [Configuration](#configuration).
 :::
 
+## At a glance
+
+|                     |                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Start it on**     | Exactly one **test theme**, in a TOV or in a cycle                                                      |
+| **It processes**    | All requirements assigned below that theme, at most `max_requirements`                                  |
+| **It reads**        | The requirements (with their full text if an RM service is configured) and the tests that already exist below the theme |
+| **It writes**       | From TestBench 5.0: one new **test case set per idea** below the theme. Before 5.0: an **AI Test Ideas** block in the theme's **description** |
+| **It does not**     | Link requirements, create test steps, create subthemes, or change existing test case sets               |
+| **Roles**           | Test Manager or Test Designer                                                                           |
+
+## Using it in TestBench
+
+### Before you start
+
+- **Requirements are assigned** below the test theme — to the theme itself or
+  to test case sets below it. Without assigned requirements the precheck stops
+  with *No requirements are assigned below test theme …*.
+- For good ideas the model needs the **requirement text**. TestBench only
+  carries ID, title and version; the description comes from the RM service.
+  Ask your administrator whether `rm_service_url` is configured (see
+  [Agent arguments](#agent-arguments)). Without it, the ideas are based on the
+  titles alone.
+- Nobody else has the theme **locked**, and nobody else is entered as
+  **responsible** for the theme's specification.
+- The theme should not be too large: one run asks the model once per group of
+  related requirements, and a theme with more than `max_requirements`
+  requirements is refused. Start the agent on a subtheme instead.
+
+### Generating test ideas
+
+1. In the test theme tree, select the **test theme** whose requirements you
+   want tests for. A test case set or the root is refused with *Trigger the
+   test idea generator on a test theme …*.
+2. Right-click, **Export**, and choose the AI plugin for the test idea
+   generator (or use **Plugin Quick Access**).
+3. Leave the **Variant** at **Test Ideas** and select **Start**. The variant
+   has no prompt variables.
+4. Wait for the job: it is the slowest of the built-in agents, typically
+   between half a minute and a few minutes, depending on the number of
+   requirements. While it runs, the theme's description shows *"generation
+   started"* and the theme is locked for you.
+5. When the job has succeeded, **reload the theme**. From TestBench 5.0 the new
+   test case sets appear directly below it.
+
+![The job page of a test idea run: requirements loaded and grouped, ideas generated per group, four test case sets created](images/test-ideas-job.png)
+
+The steps of the job page follow the run: *loading requirements*, *grouping
+requirements*, *generating test ideas per requirement group* (one AI request
+per group) and *writing back*, where one `POST …/testCaseSets` line appears per
+created set.
+
+### The result
+
+**TestBench 5.0 and later.** Every idea becomes a test case set below the
+theme, named after the idea. Its description holds the idea:
+
+```text
+AI Test Idea - 2026-12-01 15:06:01
+Objective: Check that an order just below the minimum order value gets no discount.
+Preconditions:
+- A customer account without special conditions
+Approach:
+1. Put together an order just below the minimum order value.
+2. Complete the order.
+3. Open the invoice.
+Checks:
+- Order value just below the threshold (boundary)
+Expected result:
+- No discount is applied.
+- The invoice shows no discount line.
+Covers: REQ-12
+──────────────────────────
+AI-generated responses may be inaccurate.
+```
+
+The sets have **no test steps** and are **not linked** to the requirements yet:
+the TestBench API cannot do either. Link the requirements named under
+*Covers* and specify the steps yourself, or delete the sets you do not want.
+The theme's own description is left exactly as it was.
+
+**Before TestBench 5.0**, or with `create_test_case_sets = false`, the ideas
+are written as one text block into the theme's description instead, grouped
+into proposed subthemes (see [Output](#output)). Create the test case sets from
+it by hand.
+
+### Running it again
+
+You can run the agent on the same theme again, for example after new
+requirements were assigned. The model sees the test case sets that exist below
+the theme, including those created by the earlier run, and is told not to
+repeat what they already cover. Earlier *AI Test Ideas* blocks in the
+description are left out of what the model reads, so it does not count its own
+old ideas as existing tests.
+
+### Troubleshooting
+
+| What you see                                                                | Why                                                                                  | What to do                                                                       |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| *Trigger the test idea generator on a test theme of a test object version.* | It was started on a test case set, a requirement or the root.                        | Select a test theme.                                                             |
+| *No requirements are assigned below test theme …*                           | Nothing to derive ideas from.                                                        | Assign requirements to the theme or its test case sets.                          |
+| *Test theme … has N requirements, more than the M allowed.*                 | The theme is larger than `max_requirements`.                                         | Start it on a subtheme, or ask your administrator to raise the limit.            |
+| *Test theme … is locked by another user.*                                   | Another user has the theme locked.                                                   | Ask them to release the lock.                                                    |
+| *… because '…' is entered as the responsible person.*                       | Someone else is the responsible person of the theme's specification.                 | Clear the responsible person, enter yourself, or let that person start it.       |
+| *Test theme … has no specification to write the test ideas into.*          | TestBench returned no specification for the theme.                                  | Check the theme in TestBench; the agent needs its specification to write into.   |
+| The ideas are in the description, not as test case sets, and the job shows a warning | The API token lacks `ModifyTestStructureElements`.                          | Ask your administrator to grant it (see [Authorization](#authorization)).        |
+| The ideas are shallow or only paraphrase the titles                         | No RM service is configured, or it does not know the requirements.                   | Configure `rm_service_url` (see [Agent arguments](#agent-arguments)); the job log shows when a requirement fell back to its TOV data. |
+| The job warns that some requirements got no ideas                           | The AI request of one group failed; the other groups were still written.             | Run the agent again; existing ideas are not repeated.                            |
+
 ## Authorization
 
 The triggering user must hold at least one of the following **project roles**:

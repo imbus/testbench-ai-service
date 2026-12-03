@@ -13,6 +13,85 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 The Defect Explainer does not support XML-based test-object versions (TOVs).
 :::
 
+## At a glance
+
+|                     |                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| **Start it on**     | A test case set, a test theme or the root **inside a test cycle**                                  |
+| **It processes**    | Every test case set below that element whose execution is *Performed* with verdict *Fail* or *To Verify* |
+| **It reads**        | The executed steps with their verdicts and parameters, and the failure message of each failed test case |
+| **It writes**       | One **AI Explanation** per failed test case into the set's **execution comment**                    |
+| **It does not**     | Change verdicts, execution status or the specification                                             |
+| **Roles**           | Test Manager or Tester                                                                             |
+
+## Using it in TestBench
+
+### Before you start
+
+- The tests were **executed and their results imported** into the cycle,
+  typically by testbench2robotframework (tb2rf). The agent reads the failure
+  message from the execution comment tb2rf writes; comments from tb2rf 1.2 or
+  newer let it place each explanation exactly next to its failure.
+- The test object version uses the **JSON** exchange format, not XML.
+- Nobody else has the **execution** of the sets locked.
+
+### Explaining failures
+
+1. Open the **test cycle** whose results you want explained and select a
+   failed test case set, a test theme or the root. Starting the plugin outside
+   a cycle fails with *Missing cycle key*.
+2. Right-click, **Export**, and choose the AI plugin for the Defect Explainer
+   (or use **Plugin Quick Access**).
+3. Leave the **Variant** at **Detailed Explanation**. Optional: under
+   **Prompt Variables** switch on **Validate Output**; the model then checks
+   that its answer is exactly one plain sentence before returning it.
+4. Select **Start**. Sets that passed, were not performed or are locked are
+   listed as skipped; the failed ones are explained.
+5. When the job has succeeded, reload the set and open its **execution
+   comment** in the execution overview.
+
+![The job page of a Defect Explainer run: one failed test case found, one AI request, the explanation imported into the cycle](images/defect-explainer-job.png)
+
+### The result
+
+Each failed test case gets **one sentence** in business language, directly
+below its failure message in the execution comment:
+
+```text
+iTB-TC-30-PC-93   FAIL   Expected 'Dashboard' but was 'Login'
+                         AI Explanation:
+                         The user could not log in with the password `secret`, so the dashboard was never shown.
+──────────────────────────
+AI-generated responses may be inaccurate.
+```
+
+If the agent cannot find the failure message of a test case in the comment
+(for example a comment written by hand or by an old tb2rf), it collects those
+explanations in one *AI Explanation* block at the end of the comment, each
+headed by the test case ID.
+
+The explanations are written by importing the changed execution results into
+the cycle. If the AI request for a set fails, its comment gets an *AI
+Explanation failed* notice instead, and the failure messages stay as they were.
+
+### Running it again
+
+A second run on the same failures **replaces** the earlier explanation of each
+failure instead of adding another one. Run it again after a re-execution to
+explain the new failures.
+
+### Troubleshooting
+
+| What you see                                                                   | Why                                                                                   | What to do                                                                      |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| *Missing cycle key. Please select a cycle to continue.*                        | The plugin was started in the test object version, not in a cycle.                    | Open the cycle and start the plugin there.                                      |
+| *The AI agent does not support XML-based test object versions …*              | The TOV (or the project default) uses the XML exchange format.                        | Use a JSON-based TOV.                                                           |
+| *The execution verdict must be 'To Verify' or 'Fail'*                          | The set passed or has no verdict; there is nothing to explain.                        | Nothing to do — only failed sets are explained.                                 |
+| *The execution status must be 'Performed'*                                     | The set has not been executed yet.                                                    | Import the execution results first.                                             |
+| *The test case set has no execution data*                                      | No results were imported for this set in this cycle.                                  | Import the execution results first.                                             |
+| *The execution is currently locked*                                            | Another user has the execution of this set locked.                                    | Ask them to release the lock.                                                   |
+| The explanation is at the end of the comment instead of next to the failure    | The failure message could not be matched in the comment (no tb2rf comment, or tb2rf older than 1.2). | Re-import with a current tb2rf, then run the agent again.              |
+
 ## Authorization
 
 The triggering user must hold at least one of the following **project roles**:
@@ -95,20 +174,21 @@ The built-in prompt variants declare the following user-provided variable, acces
 
 ```toml
 # config.toml
+# Switch the agent off for one project ...
 [testbench-ai-service.projects."My Project".agents.defect_explainer]
 enabled = false
 
-[testbench-ai-service.projects."My Project".agents.defect_explainer.prompt]
-variant = "Quick Summary"
+# ... or let another project's explanations run the self-check
+[testbench-ai-service.projects."Other Project".agents.defect_explainer.prompt.vars]
+validate_output = true
 ```
 
 ## Prompt variants
 
-The built-in prompt file (`defect_explainer/prompt.yaml`) ships with the following variants:
+The built-in prompt file (`defect_explainer/prompt.yaml`) ships with the following variant:
 
 | Variant                            | Model       | Description                                                                                                                                                                                       |
 | ---------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Detailed Explanation` (default) | `gpt-5.5` | Structured failure analysis with a focused step-by-step examination. Produces a business-readable one-sentence summary. Uses system+user message structure for best results with GPT chat models. |
-| `Quick Summary`                  | `gpt-5.5` | Fast one-sentence business explanation of the failure based on the highest-level failing step. Cost-efficient; suitable for high-volume runs where speed matters.                                 |
 
-Both variants support the optional `validate_output` user-provided variable. See [Prompts](../prompts.md) for details on how to customize or create your own variants.
+The variant supports the optional `validate_output` user-provided variable. See [Prompts](../prompts.md) for details on how to customize or create your own variants.
