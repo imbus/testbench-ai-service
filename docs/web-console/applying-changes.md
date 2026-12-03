@@ -22,12 +22,10 @@ are queued, reviewed, then written — nothing is saved as you type.
    The changed field gets a **Revert** button.
 
    ![The strip counting unapplied changes](images/pending-changes.png)
-
 2. **Review & apply…** opens the exact unified diff that would be written, the
    file it would be written to, and whether the change needs a service restart.
 
    ![The diff shown before applying](images/review-diff.png)
-
 3. **Apply** in that dialog validates the result, writes `config.toml`
    atomically, and reloads the service in place. **Discard…** on the strip
    throws the queued changes away after you confirm.
@@ -66,13 +64,13 @@ clients.
 
 These cannot be swapped in a running process:
 
-| Setting | Why |
-| --- | --- |
-| `host`, `port` | Handed to the web server when it binds its socket |
-| `ssl_cert`, `ssl_key`, `ssl_ca_cert` | Same — TLS is configured at bind time |
-| `trusted_proxies` | Fixed when the middleware stack is built |
-| `admin_ui.enabled` | The console and its static files are mounted once, at startup |
-| An agent's `endpoint_path` or `class_path` | Agent routes are registered once, at startup |
+| Setting                                        | Why                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------- |
+| `host`, `port`                             | Handed to the web server when it binds its socket             |
+| `ssl_cert`, `ssl_key`, `ssl_ca_cert`     | Same — TLS is configured at bind time                        |
+| `trusted_proxies`                            | Fixed when the middleware stack is built                      |
+| `admin_ui.enabled`                           | The console and its static files are mounted once, at startup |
+| An agent's `endpoint_path` or `class_path` | Agent routes are registered once, at startup                  |
 
 Note that `admin_ui.require_loopback` is hot-swappable — it is read per request,
 unlike its sibling `admin_ui.enabled`.
@@ -87,7 +85,7 @@ until it restarts.
 ![The restart-needed strip with Restart now](images/restart-needed.png)
 
 An administrator can restart it from that strip with **Restart now**. The
-restart happens inside the running process: the web server shuts down, the
+restart happens inside the running process: the service shuts down, the
 configuration is read again, and a new server starts with it. It therefore
 works the same in a terminal, from the executable and as a Windows service.
 While it restarts:

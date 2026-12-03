@@ -41,17 +41,17 @@ comments and formatting are preserved.
 
 The navigation on the left leads to one screen each:
 
-| Screen | What it is for |
-| --- | --- |
-| [Status](status.md) | Service health, TestBench connection, API keys, token usage and the activity log |
-| [Jobs](jobs.md) | The agent runs you started, with their steps, logs and reports |
-| [Service](service.md) | The `[testbench-ai-service]` settings: TestBench connection, address, language, TLS, proxy |
-| [LLM provider](llm-provider.md) | Provider, model and the models the service offers, globally or per project |
-| [Logging](logging.md) | Level, format and file of the console and file log |
-| [Agents](agents.md) | Which agents run, on which model, with which prompt and variables |
-| [Projects](projects.md) | What a single TestBench project does differently |
-| [Prompts](prompts.md) | The prompt editor: messages, variables, variants, preview and test run |
-| [Raw config.toml](raw-config.md) | The complete file the pending changes would produce |
+| Screen                          | What it is for                                                                               |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| [Status](status.md)              | Service health, TestBench connection, API keys, token usage and the activity log             |
+| [Jobs](jobs.md)                  | The agent runs you started, with their steps, logs and reports                               |
+| [Service](service.md)            | The `[testbench-ai-service]` settings: TestBench connection, address, language, TLS, proxy |
+| [LLM provider](llm-provider.md)  | Provider, model and the models the service offers, globally or per project                   |
+| [Logging](logging.md)            | Level, format and file of the console and file log                                           |
+| [Agents](agents.md)              | Which agents run, on which model, with which prompt and variables                            |
+| [Projects](projects.md)          | What a single TestBench project does differently                                             |
+| [Prompts](prompts.md)            | The prompt editor: messages, variables, variants, preview and test run                       |
+| [Raw config.toml](raw-config.md) | The complete file the pending changes would produce                                          |
 
 Changes on the Service, LLM provider, Logging, Agents and Projects screens are
 queued and written together — see [Applying changes](applying-changes.md).
@@ -88,10 +88,10 @@ The language you pick (DE/EN) and the theme are remembered in the browser.
 
 The console reads your global TestBench roles at sign-in:
 
-| Role                             | What you get                                       |
-| -------------------------------- | -------------------------------------------------- |
-| Global `Administrator`           | Full console, including changing configuration     |
-| Any other role                   | Read-only console                                  |
+| Role                     | What you get                                   |
+| ------------------------ | ---------------------------------------------- |
+| Global `Administrator` | Full console, including changing configuration |
+| Any other role           | Read-only console                              |
 
 Editing is Administrator-only. A non-admin session sees the same screens with
 the values displayed rather than as form fields, and every route that changes
@@ -107,10 +107,10 @@ config.toml** carry a lock in the navigation.
 
 **`[testbench-ai-service.admin_ui]`**
 
-| Option              | Type    | Description                                                             | Default  |
-| ------------------- | ------- | ----------------------------------------------------------------------- | -------- |
-| `enabled`           | Boolean | Serve the console at `/admin`. When `false`, both `/admin` and the console API return `404`. | `true`   |
-| `require_loopback`  | Boolean | Refuse console requests from any client that is not on this machine.    | `false`  |
+| Option               | Type    | Description                                                                                          | Default   |
+| -------------------- | ------- | ---------------------------------------------------------------------------------------------------- | --------- |
+| `enabled`          | Boolean | Serve the console at `/admin`. When `false`, both `/admin` and the console API return `404`. | `true`  |
+| `require_loopback` | Boolean | Refuse console requests from any client that is not on this machine.                                 | `false` |
 
 **Example:**
 
@@ -161,19 +161,6 @@ to operator access to the service host.
 ---
 
 ## Troubleshooting
-
-**`/admin` shows a page saying the console has not been built.**
-The service is running from a source checkout whose frontend assets were never
-built. Build them once:
-
-```bash
-cd frontend
-npm ci
-npm run build
-```
-
-Then restart the service. Release binaries ship with the console already built,
-so this only affects development installs.
 
 **`/admin` returns `404`.**
 The console is switched off. Set `enabled = true` under
