@@ -65,6 +65,10 @@ testbench-ai-service start
 
 Visit [http://127.0.0.1:8010/docs](http://127.0.0.1:8010/docs) to explore the API interactively.
 
+The web console at [http://127.0.0.1:8010/admin](http://127.0.0.1:8010/admin)
+configures everything else in the browser — see the
+[Configuration walkthrough](configuration-walkthrough.md).
+
 ## 5. Activate the plugins in the Testbench client
 
 To use the AI-service, you need the [plugins](../testbench-integration.md#ai-service-plugins-in-TestBench) in the Testbench client.
@@ -87,6 +91,7 @@ Once the service is running, these endpoints are available without authenticatio
 
 ## Next steps
 
+- Set everything up in the web console → [Configuration walkthrough](configuration-walkthrough.md)
 - Customize the service → [Configuration](../configuration.md)
 - Learn about Agents → [Agents overview](../agents/index.md)
 - Customize prompts → [Prompts](../prompts.md)
