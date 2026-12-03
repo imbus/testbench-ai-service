@@ -30,39 +30,90 @@ Execution-level agents, such as the Defect Explainer, do not support XML-based t
 ## Starting an agent from TestBench
 
 Users never call the endpoints below themselves. The TestBench client starts an
-agent through an **AI plugin**, one per agent, and sends the request on the
-user's behalf. The plugin setup is described in
-[TestBench Integration](../testbench-integration.md#ai-service-plugins-in-testbench);
-in short:
+agent from its **KI-Service** dialog (*AI Service*) and sends the request on
+the user's behalf. One dialog serves every agent; you pick the agent in it. The
+setup on the TestBench side is described in
+[TestBench Integration](../testbench-integration.md#ai-service-plugins-in-testbench).
 
-1. **Select the element** the agent should work on. Where you select it decides
-   the scope:
-   - in the **test object version** (specification), the agent works on the
-     specification of the TOV;
-   - in a **test cycle** (execution), the agent also knows the cycle. The
-     Defect Explainer only works here, because it reads execution results.
-   - Selecting a **test theme** or the **root** includes every test case set
-     below it. The **filters** active in the TestBench tree are applied too, so
-     a filtered-out test case set is not processed.
-2. **Open the plugin**: right-click the element, **Export**, then the AI plugin —
-   or use **Plugin Quick Access**.
-3. **Fill in the form**: pick a **Variant** of the prompt (for example
-   *Full Review* or *Quick Review*) and, where the variant declares any, the
-   **Prompt Variables** (for example a glossary). The form is built from the
-   agent's [prompt file](../prompts.md), so a variable a variant declares shows
-   up here without a plugin update.
-4. **Start**. The service runs the *precheck* at once: it checks your project
-   role, the TestBench version, locks and the responsible person. If nothing
-   can be processed, the plugin shows the reason and nothing is changed in
-   TestBench. Otherwise the run continues in the background.
-5. **Follow the run**: the plugin shows the progress of the job and can open
-   its [job page](#job-page-in-the-browser) in the browser, with every step and
-   its log. The same job appears on the [Jobs](../web-console/jobs.md) screen
-   of the web console.
-6. **Reload the element** in TestBench once the job has succeeded to see the
-   result.
+The screenshots below come from a German TestBench client. The labels are
+**KI-Service** (AI Service), **Agent**, **Variante** (Variant),
+**Beschreibung** (Description), **Prompt-Variablen** (Prompt Variables),
+**Starten** (Start) and **Abbrechen** (Cancel).
+
+### 1. Select the element
+
+Select the element the agent should work on in the test theme tree. Where you
+select it decides the scope:
+
+- In the **Spezifikation** tab (specification) the agent works on the test
+  object version. This is where the Reviewer, the Describer and the Test Idea
+  Generator are started.
+- In the **Durchführung** tab (execution) of a **test cycle** the agent also
+  knows the cycle. The Defect Explainer only works here, because it reads
+  execution results.
+- Selecting a **test theme** or the **root** includes every test case set
+  below it. The **filters** active in the TestBench tree are applied too, so
+  a filtered-out test case set is not processed.
+
+### 2. Open the KI-Service dialog
+
+Click **KI-Service**. In the Spezifikation tab the button is in the
+*Verwaltungsinformationen* (management information) area, next to *Test
+simulieren*:
+
+![The KI-Service button in the Spezifikation tab of a test theme](images/tb-ki-service-button-spec.png)
+
+In the Durchführung tab it is below *Beginnen*, *Fortsetzen* and *Betrachte
+Details*:
+
+![The KI-Service button in the Durchführung tab of a test cycle](images/tb-ki-service-button-execution.png)
+
+The button is the AI plugin in **Plugin Quick Access**. Without it, open the
+same dialog via right-click on the element, **Export**, and the AI plugin.
+
+### 3. Choose the agent and fill in the form
+
+![The KI-Service dialog with the Test Case Set Reviewer, its Quick Review variant and the Glossary prompt variable](images/tb-ki-service-dialog.png)
+
+- **Agent** lists the agents enabled for this project, named in the project's
+  language: for example *Testfallsatz-Reviewer* for the Test Case Set
+  Reviewer. Each agent page names its German label.
+- **Variante** lists the variants of the agent's prompt, for example
+  *Kompakte Prüfung* (*Quick Review*).
+- **Beschreibung** folds open to what the agent and the variant do.
+- **Prompt-Variablen** shows the variables the variant declares, such as the
+  *Glossar* of the Reviewer. The arrow next to a field resets it to its
+  default. The form is built from the agent's [prompt file](../prompts.md), so
+  a variable a variant declares shows up here without a TestBench update.
+
+### 4. Start
+
+Click **Starten**. The service runs the *precheck* at once: it checks your
+project role, the TestBench version, locks and the responsible person. If
+nothing can be processed, an *Anfragefehler* (request error) names the reason
+and nothing is changed in TestBench:
+
+![A failed precheck: the specification of the test case set is locked](images/tb-precheck-error.png)
+
+If the precheck passes, the run continues in the background and TestBench
+confirms the start:
+
+![The confirmation that an agent was started, with the button to open its job page](images/tb-agent-started.png)
+
+### 5. Follow the run
+
+**Job-Seite öffnen** (open job page) opens the [job page](#job-page-in-the-browser)
+of the run in the browser, with every step and its log. The same job appears on
+the [Jobs](../web-console/jobs.md) screen of the web console.
 
 ![The job page of a Test Case Set Reviewer run: precheck, loading the test case set, one AI request, writing the review back](images/reviewer-job.png)
+
+### 6. See the result
+
+Once the job has succeeded, **reload the element** in TestBench. Where the
+result lands is listed in [Which agent for which task](#which-agent-for-which-task).
+
+### Locks and markers
 
 While the Reviewer, the Describer or the Test Idea Generator works on an
 element, it **locks** the specification for the triggering user and writes a

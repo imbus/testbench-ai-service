@@ -38,15 +38,16 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 
 1. In the test theme tree, select one test case set, a test theme (all sets
    below it) or the root. Use the tree's filters to leave sets out.
-2. Right-click, **Export**, and choose the AI plugin for the Test Case Set
-   Describer (or use **Plugin Quick Access**).
+2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
+   **Test Case Set Describer** (German: *Testfallsatz-Beschreiber*). See
+   [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
 3. Choose the **Variant**:
-   - **Full Description** — test objective, the key verifications, and one
+   - **Full Description** (*Vollständige Beschreibung*) — test objective, the key verifications, and one
      line per test case of the parameter combinations. Use it as the actual
      documentation of the set.
-   - **Short Description** — a single sentence with the test objective. Use it
+   - **Short Description** (*Kurzbeschreibung*) — a single sentence with the test objective. Use it
      when you only want a label for many sets.
-4. Select **Start**. Sets that cannot be processed are listed with the reason;
+4. Click **Start** (*Starten*). Sets that cannot be processed are listed with the reason;
    the others are described.
 5. When the job has succeeded, reload the sets and open their
    **description**.

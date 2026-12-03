@@ -43,17 +43,26 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 1. In the test theme tree, select what you want reviewed: one test case set,
    a test theme (all sets below it), or the root (all sets of the TOV or
    cycle). Narrow it with the tree's filters if you only want some of them.
-2. Right-click, **Export**, and choose the AI plugin for the Test Case Set
-   Reviewer (or use **Plugin Quick Access**).
-3. In the plugin window choose the **Variant**:
-   - **Full Review** — checks name, description, step form, validation steps
+2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
+   **Test Case Set Reviewer** (German: *Testfallsatz-Reviewer*). See
+   [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
+3. Choose the **Variant**:
+   - **Full Review** (*Umfassende Prüfung*) — checks name, description, step form, validation steps
      and consistency between them. Use it for a real review.
-   - **Quick Review** — at most four findings on missing validation steps,
+   - **Quick Review** (*Kompakte Prüfung*) — at most four findings on missing validation steps,
      generic names and wrong step form. Use it to screen many sets quickly.
-4. Optional: open **Prompt Variables** and paste the **Glossary**, one term per
-   line, for example `ABS = Anti-lock Braking System`.
-5. Select **Start**. If some sets cannot be processed, the plugin lists them
-   with the reason; the others are reviewed.
+4. Optional: open **Prompt Variables** (*Prompt-Variablen*) and paste the
+   **Glossary** (*Glossar*), one term per line, for example
+   `ABS = Anti-lock Braking System`.
+
+   ![The KI-Service dialog with the Test Case Set Reviewer, the Quick Review variant and the Glossary field](images/tb-ki-service-dialog.png)
+
+5. Click **Start** (*Starten*). If some sets cannot be processed, TestBench
+   lists them with the reason; the others are reviewed. If none can be
+   processed, the precheck fails and nothing is changed:
+
+   ![A failed precheck: the specification of the selected test case set is locked](images/tb-precheck-error.png)
+
 6. When the job has succeeded, reload the test case sets and open the
    **review comment** of their specification.
 

@@ -71,18 +71,31 @@ You can start AI plugins in two ways.
 **Option B: Plugin Quick Access (recommended)**
 
 Add frequently used plugins to **Plugin Quick Access** in **Project Management** for faster access.
+The AI plugin then shows up as the **KI-Service** button (*AI Service*): in the **Spezifikation**
+tab next to *Test simulieren*, and in the **Durchführung** tab of a test cycle below *Betrachte Details*.
+
+![The KI-Service button in the Spezifikation tab](agents/images/tb-ki-service-button-spec.png)
 
 ### Run the plugin
 
-After opening the plugin, the configuration window appears.
+After opening the plugin, the **KI-Service** dialog appears. One dialog serves all agents.
 
-1. Select a variant in **Variant** (for example, *Detailed Explanation*).
-2. If required, expand **Prompt Variables** and provide additional input.
-3. Select **Start**.
+1. Select the agent in **Agent**. The list shows the agents enabled for the project, named in the
+   project's language (for example *Testfallsatz-Reviewer*).
+2. Select a variant in **Variante** (for example, *Kompakte Prüfung*). **Beschreibung** folds open
+   to what the agent and the variant do.
+3. If required, expand **Prompt-Variablen** and provide additional input, such as a glossary.
+4. Select **Starten**.
+
+![The KI-Service dialog](agents/images/tb-ki-service-dialog.png)
 
 **Precheck and errors**
 
-When you select **Start**, TestBench AI Service runs a precheck. If it passes, the AI service generates the result. If it fails, an error message explains what must be corrected.
+When you select **Starten**, TestBench AI Service runs a precheck. If it fails, an *Anfragefehler* dialog explains what must be corrected and nothing is changed. If it passes, the AI service generates the result in the background and TestBench confirms the start; **Job-Seite öffnen** opens the run's job page in the browser.
+
+![The confirmation that an agent was started](agents/images/tb-agent-started.png)
+
+The steps per agent are described in [Starting an agent from TestBench](agents/index.md#starting-an-agent-from-testbench).
 
 ---
 

@@ -47,9 +47,11 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 1. In the test theme tree, select the **test theme** whose requirements you
    want tests for. A test case set or the root is refused with *Trigger the
    test idea generator on a test theme …*.
-2. Right-click, **Export**, and choose the AI plugin for the test idea
-   generator (or use **Plugin Quick Access**).
-3. Leave the **Variant** at **Test Ideas** and select **Start**. The variant
+2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
+   **Requirement Test Ideas** (German: *Testideen zu Anforderung*). See
+   [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
+3. Leave the **Variant** at **Test Ideas** (*Testideen*) and click **Start**
+   (*Starten*). The variant
    has no prompt variables.
 4. Wait for the job: it is the slowest of the built-in agents, typically
    between half a minute and a few minutes, depending on the number of
@@ -88,6 +90,12 @@ Covers: REQ-12
 ──────────────────────────
 AI-generated responses may be inaccurate.
 ```
+
+In TestBench (German client) the four sets created for the requirement of
+*5 Neues Testthema* look like this; the selected set shows its idea in the
+description:
+
+![Four test case sets created below a test theme, with the description of the first one](images/tb-test-ideas-result.png)
 
 The sets have **no test steps** and are **not linked** to the requirements yet:
 the TestBench API cannot do either. Link the requirements named under
