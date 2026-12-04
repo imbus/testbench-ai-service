@@ -362,7 +362,7 @@ def test_plan_change_still_writes_the_real_secret(credentialed_config_file, make
     app = make_app()
     running = app.state.config
 
-    _preview, text_to_write, _has_write = plan_change(
+    _preview, text_to_write, _has_write, _candidate = plan_change(
         {"llm_config.model": "gpt-4o"}, credentialed_config_file, running
     )
 

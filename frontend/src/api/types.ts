@@ -113,6 +113,15 @@ export interface PreviewResponse {
   restart_required: string[]
   in_flight_tasks: number
   toml: string
+  /** The edits change `tb_server_url`: applying them needs an Administrator
+   * login at the new server. */
+  server_login_required?: boolean
+}
+
+/** Credentials for the TestBench server a config change points the service at. */
+export interface ServerLogin {
+  username: string
+  password: string
 }
 
 export interface ApplyResponse {
@@ -122,6 +131,8 @@ export interface ApplyResponse {
   reloaded: boolean
   in_flight_tasks: number
   reload_detail: string | null
+  /** The caller's new session after a server change, or null/absent. */
+  session?: SessionInfo | null
 }
 
 /** One TestBench project, named the way a `[projects."<name>"]` block keys it. */

@@ -223,6 +223,15 @@ class ConfigEditsRequest(BaseModel):
     """
 
     edits: dict[str, Any] = Field(default_factory=dict)
+    server_login: LoginRequest | None = Field(
+        default=None,
+        description=(
+            "Credentials for the TestBench server the edits point the service at. "
+            "Required, and checked, only when the edits change tb_server_url: the "
+            "account must sign in there and hold the Administrator role. Ignored "
+            "otherwise."
+        ),
+    )
 
 
 class PreviewResponse(BaseModel):
@@ -234,6 +243,9 @@ class PreviewResponse(BaseModel):
     restart_required: list[str]
     in_flight_tasks: int
     toml: str
+    server_login_required: bool = False
+    """True when the edits change ``tb_server_url``: applying them then needs an
+    Administrator login at the new server (``ConfigEditsRequest.server_login``)."""
 
 
 class ApplyResponse(BaseModel):
@@ -245,6 +257,9 @@ class ApplyResponse(BaseModel):
     reloaded: bool
     in_flight_tasks: int
     reload_detail: str | None = None
+    session: SessionResponse | None = None
+    """The caller's new session after a server change, signed in at the new
+    server; ``None`` when the apply left the session alone."""
 
 
 class PromptMessageDoc(BaseModel):

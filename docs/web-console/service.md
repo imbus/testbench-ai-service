@@ -18,7 +18,7 @@ Clearing a field removes the key, so the setting returns to its default.
 
 | Field | Meaning |
 | --- | --- |
-| `tb_server_url` | Base URL of the TestBench REST API. The console signs you in against this server |
+| `tb_server_url` | Base URL of the TestBench REST API. The console signs you in against this server. Changing it needs an Administrator login at the new server, see [Changing the TestBench server](applying-changes.md#changing-the-testbench-server) |
 | `host` | Address the service binds to. `127.0.0.1` keeps it on this machine |
 | `port` | Port the service listens on |
 | `debug` | Verbose logging |

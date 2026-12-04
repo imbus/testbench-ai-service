@@ -332,3 +332,75 @@ describe('DiffDialog', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 })
+
+describe('DiffDialog — changing the TestBench server', () => {
+  const PREVIEW_SERVER = {
+    ...PREVIEW_OK,
+    restart_required: [],
+    server_login_required: true,
+    diffs: [
+      {
+        path: '/tmp/config.toml',
+        diff: '-tb_server_url = "https://old:9443/api/"\n+tb_server_url = "https://new:9443/api/"\n',
+        added: 1,
+        removed: 1,
+      },
+    ],
+  }
+
+  it('asks for an Administrator login at the new server before it lets the change apply', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(PREVIEW_SERVER))
+
+    renderDialog()
+
+    expect(await screen.findByText(/sign in there as an Administrator/i)).toBeInTheDocument()
+    const apply = screen.getByRole('button', { name: 'Apply' })
+    expect(apply).toBeDisabled()
+
+    await userEvent.type(screen.getByLabelText('Username'), 'b.admin')
+    await userEvent.type(screen.getByLabelText('Password'), 'secret')
+
+    expect(apply).toBeEnabled()
+  })
+
+  it('sends the login along with the edits', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(PREVIEW_SERVER)).mockResolvedValueOnce(
+      jsonResponse({
+        written: ['/tmp/config.toml'],
+        backup: null,
+        restart_required: [],
+        reloaded: true,
+        in_flight_tasks: 0,
+        reload_detail: null,
+        session: {
+          username: 'b.admin',
+          roles: ['Administrator'],
+          is_admin: true,
+          tb_server_url: 'https://new:9443/api/',
+          has_user_key: true,
+        },
+      }),
+    )
+    const onClose = vi.fn()
+    renderDialog(onClose)
+
+    await screen.findByText(/sign in there as an Administrator/i)
+    await userEvent.type(screen.getByLabelText('Username'), 'b.admin')
+    await userEvent.type(screen.getByLabelText('Password'), 'secret')
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(body.server_login).toEqual({ username: 'b.admin', password: 'secret' })
+  })
+
+  it('asks for no login when the server stays the same', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(PREVIEW_OK))
+
+    renderDialog()
+
+    await screen.findByText(/-port = 8010/)
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+  })
+})

@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from testbench_ai_service.config import AppConfig
 from testbench_ai_service.dependencies import get_app_config
@@ -25,6 +26,7 @@ from testbench_ai_service.webui.agent_args import AgentArgsResponse, describe_ag
 from testbench_ai_service.webui.agent_context import agent_context_sample
 from testbench_ai_service.webui.atomic import write_atomic
 from testbench_ai_service.webui.auth import (
+    LoginResult,
     authenticate,
     bind_log_user,
     clear_session_cookies,
@@ -43,6 +45,7 @@ from testbench_ai_service.webui.models import (
     ActivityEntry,
     ApplyResponse,
     ConfigEditsRequest,
+    ConfigIssue,
     ConfigResponse,
     LintRequest,
     LintResponse,
@@ -489,9 +492,7 @@ async def preview_config(
     it is gated exactly like ``apply`` rather than becoming a way for a
     non-admin to explore the config surface.
     """
-    preview, _text, _has_write = plan_change(
-        body.edits, Path(request.app.state.config_path), config
-    )
+    preview = plan_change(body.edits, Path(request.app.state.config_path), config).preview
     preview.in_flight_tasks = registry.count
     return preview
 
@@ -500,8 +501,11 @@ async def preview_config(
 async def apply_config(
     body: ConfigEditsRequest,
     request: Request,
+    *,
+    response: Response,
     config: AppConfig = Depends(get_app_config),
     registry: TaskRegistry = Depends(get_task_registry),
+    store: SessionStore = Depends(get_session_store),
     _: Session = Depends(require_admin),
     __: None = Depends(require_csrf),
     _log: Session = Depends(bind_log_user),
@@ -535,9 +539,16 @@ async def apply_config(
     fail (``read_config_file`` raises ``HTTPException`` on a decode error),
     and that is reported through ``reload_detail`` on a normal 200, not
     raised -- the write already succeeded and the response must say so.
+
+    A change of ``tb_server_url`` is refused (422, nothing written) unless
+    ``server_login`` signs in at the *new* server with the Administrator role
+    there: being an admin of the old TestBench says nothing about the new one.
+    Once written, every console session -- all of them belong to the old
+    server -- ends, and the caller gets a fresh one from that login, so they
+    keep working without signing in again.
     """
     config_path = Path(request.app.state.config_path)
-    preview, proposed_text, has_write = plan_change(body.edits, config_path, config)
+    preview, proposed_text, has_write, candidate = plan_change(body.edits, config_path, config)
 
     if not preview.valid:
         raise HTTPException(
@@ -546,6 +557,12 @@ async def apply_config(
                 "message": "The configuration is not valid and was not written.",
                 "issues": [issue.model_dump() for issue in preview.issues],
             },
+        )
+
+    new_server_login: LoginResult | None = None
+    if preview.server_login_required and candidate is not None:
+        new_server_login = await run_in_threadpool(
+            _sign_in_at_new_server, candidate, body.server_login
         )
 
     if not has_write:
@@ -593,6 +610,12 @@ async def apply_config(
                     f"Wrote the configuration, but it failed re-validation before reload: {reasons}"
                 )
 
+    moved_session: SessionResponse | None = None
+    if new_server_login is not None and body.server_login is not None and candidate is not None:
+        moved_session = _move_sessions_to_new_server(
+            store, response, candidate, body.server_login.username, new_server_login
+        )
+
     return ApplyResponse(
         written=[str(config_path.resolve())],
         backup=str(backup) if backup is not None else None,
@@ -600,6 +623,91 @@ async def apply_config(
         reloaded=reloaded,
         reload_detail=reload_detail,
         in_flight_tasks=registry.count,
+        session=moved_session,
+    )
+
+
+def _server_issue(message: str) -> HTTPException:
+    """A refused server change, addressed to the ``tb_server_url`` field.
+
+    Always 422, never the 401 a failed login would normally be: the console
+    reads a 401 as "your own session expired" and would sign the operator out.
+    """
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={
+            "message": "The TestBench server was not changed.",
+            "issues": [
+                ConfigIssue(
+                    path="tb_server_url",
+                    message=message,
+                    toml_section="[testbench-ai-service] tb_server_url",
+                ).model_dump()
+            ],
+        },
+    )
+
+
+def _sign_in_at_new_server(candidate: AppConfig, login: LoginRequest | None) -> LoginResult:
+    """Log in at the server *candidate* points to; it must make the user an admin.
+
+    Uses *candidate*'s URL and SSL settings, i.e. exactly the connection the
+    service will use once the change is live.
+    """
+    url = candidate.tb_server_url
+    if login is None:
+        raise _server_issue(f"Changing the TestBench server needs an Administrator login at {url}.")
+    try:
+        result = authenticate(candidate, login.username, login.password)
+    except HTTPException as e:
+        reason = (
+            "the credentials were rejected"
+            if e.status_code == status.HTTP_401_UNAUTHORIZED
+            else f"the login failed: {e.detail}"
+        )
+        logger.warning(
+            "Refused to change the TestBench server to %s for %r: %s", url, login.username, reason
+        )
+        raise _server_issue(f"Could not sign in at {url}: {reason}.") from e
+    if not is_admin_role(result.roles):
+        logger.warning(
+            "Refused to change the TestBench server to %s: %r is not an Administrator there",
+            url,
+            login.username,
+        )
+        raise _server_issue(f"{login.username!r} is not an Administrator at {url}.")
+    return result
+
+
+def _move_sessions_to_new_server(
+    store: SessionStore,
+    response: Response,
+    candidate: AppConfig,
+    username: str,
+    login: LoginResult,
+) -> SessionResponse:
+    """End every session of the old server and sign the caller in at the new one."""
+    store.revoke_all()
+    session = store.create(
+        username=username,
+        roles=login.roles,
+        is_admin=is_admin_role(login.roles),
+        tb_session_token=login.token,
+        user_key=login.user_key,
+    )
+    record_projects(session, login.projects)
+    set_session_cookies(response, session, candidate)
+    logger.info(
+        "TestBench server changed to %s; console sessions moved, signed in as %r",
+        candidate.tb_server_url,
+        username,
+    )
+    return SessionResponse(
+        username=session.username,
+        roles=session.roles,
+        is_admin=session.is_admin,
+        tb_server_url=candidate.tb_server_url,
+        has_user_key=bool(session.user_key),
     )
 
 
@@ -939,7 +1047,7 @@ async def fork_prompt(
         raise
 
     try:
-        preview, proposed_text, _has_write = plan_change(edits, config_path, config)
+        preview, proposed_text, _has_write, _candidate = plan_change(edits, config_path, config)
         if not preview.valid:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -56,6 +56,27 @@ A configuration the service could not start with is refused before anything is
 written, with the error marked against the offending field. A rejected apply
 cannot leave a file the service will not boot from.
 
+## Changing the TestBench server
+
+Being an administrator of one TestBench says nothing about another, so a change
+of `tb_server_url` is only applied after you prove you administer the new
+server. When the queued changes point the service at a different server, the
+diff dialog asks for a username and password for that server:
+
+- The console signs in at the **new** server with the TLS settings the change
+  would use. The account must have the **Administrator** role there.
+- If the sign-in fails, the server is unreachable, or the account is not an
+  Administrator, nothing is written. The reason is shown in the dialog and
+  marked against the `tb_server_url` field.
+- Once the change is written, every console session ends, because they all
+  belong to the old server. You continue straight away, signed in with the
+  account you just entered. Everyone else signs in again, against the new
+  server.
+
+Changing only TLS settings, timeouts or retries needs no extra sign-in. The
+check covers changes made in the console; editing `config.toml` by hand or
+passing `--tb_server_url` on the command line is not checked.
+
 ## Hot reload and restart
 
 Most changes take effect immediately. The service re-applies logging, reloads

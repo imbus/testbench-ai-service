@@ -85,7 +85,7 @@ describe('usePreview', () => {
     )
     const { result } = renderHook(() => usePreview(), { wrapper })
 
-    result.current.mutate({ port: 'nope' })
+    result.current.mutate({ edits: { port: 'nope' } })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
     expect(result.current.data?.valid).toBe(false)
@@ -107,7 +107,7 @@ describe('useApply', () => {
     )
     const { result } = renderHook(() => useApply(), { wrapper })
 
-    result.current.mutate({ language: 'en' })
+    result.current.mutate({ edits: { language: 'en' } })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
     const [url, init] = fetchMock.mock.calls[0]
@@ -115,12 +115,28 @@ describe('useApply', () => {
     expect(JSON.parse(init.body)).toEqual({ edits: { language: 'en' } })
   })
 
+  it('sends the new-server login along when one is given', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ written: [], backup: null, restart_required: [] }))
+    const { result } = renderHook(() => useApply(), { wrapper })
+
+    result.current.mutate({
+      edits: { tb_server_url: 'https://tb2:9443/api/' },
+      serverLogin: { username: 'b.admin', password: 'pw' },
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      edits: { tb_server_url: 'https://tb2:9443/api/' },
+      server_login: { username: 'b.admin', password: 'pw' },
+    })
+  })
+
   it('reports a 422 as an error carrying the server detail', async () => {
     const detailObj = { message: 'not valid', issues: [{ path: 'port', message: 'invalid' }] }
     fetchMock.mockResolvedValue(jsonResponse({ detail: detailObj }, 422))
     const { result } = renderHook(() => useApply(), { wrapper })
 
-    result.current.mutate({ port: 'nope' })
+    result.current.mutate({ edits: { port: 'nope' } })
     await waitFor(() => expect(result.current.isError).toBe(true))
 
     const error = result.current.error as ApiError

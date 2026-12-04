@@ -10,6 +10,8 @@ interface SessionState {
   busy: boolean
   signIn: (username: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  /** Take over a session the server issued outside sign-in (a server change). */
+  replaceSession: (next: SessionInfo) => void
 }
 
 const SessionContext = createContext<SessionState | null>(null)
@@ -62,12 +64,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  const replaceSession = useCallback((next: SessionInfo) => setSession(next), [])
+
   return (
-    <SessionContext.Provider value={{ session, loading, busy, error, signIn, signOut }}>
+    <SessionContext.Provider
+      value={{ session, loading, busy, error, signIn, signOut, replaceSession }}
+    >
       {children}
     </SessionContext.Provider>
   )
 }
+
+/**
+ * Replace the signed-in identity, or do nothing outside a SessionProvider --
+ * for components (the apply dialog) that are also rendered on their own.
+ */
+export function useReplaceSession(): (next: SessionInfo) => void {
+  return useContext(SessionContext)?.replaceSession ?? noop
+}
+
+function noop() {}
 
 export function useSession(): SessionState {
   const value = useContext(SessionContext)

@@ -109,6 +109,14 @@ class SessionStore:
     def revoke(self, sid: str) -> None:
         self._sessions.pop(sid, None)
 
+    def revoke_all(self) -> None:
+        """End every session, e.g. once the service points at another TestBench.
+
+        A session's TestBench token and roles belong to the server it signed in
+        to; after a server change none of them describe the new one.
+        """
+        self._sessions.clear()
+
     def _expired(self, session: Session, moment: datetime) -> bool:
         return (
             moment - session.last_seen > self._idle_timeout

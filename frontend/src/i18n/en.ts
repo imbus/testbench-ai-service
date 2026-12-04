@@ -173,6 +173,8 @@ export const en = {
   applied: 'Applied',
   noChanges: 'No changes to apply.',
   invalidDraft: 'These changes were not written:',
+  serverLoginNeeded:
+    'This change points the service at another TestBench server. To apply it, sign in there as an Administrator; every console session then moves to that server.',
   restartNeeded: 'Some changes need a service restart to take effect.',
   restartWhich: 'Needs a restart:',
   restartNow: 'Restart now',

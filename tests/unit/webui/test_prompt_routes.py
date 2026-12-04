@@ -590,6 +590,7 @@ def test_a_fork_producing_an_unloadable_config_removes_what_it_created(
             ),
             "",
             True,
+            None,
         )
 
     monkeypatch.setattr("testbench_ai_service.webui.routes.plan_change", invalid)

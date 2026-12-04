@@ -1,11 +1,14 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
 import { Message } from 'primereact/message'
+import { Password } from 'primereact/password'
 import type { ApiError } from '../api/client'
 import { useApply, usePreview } from '../api/mutations'
 import type { ConfigIssue } from '../api/types'
 import { useTranslation } from 'react-i18next'
 import { useDraft } from '../state/draft'
+import { useReplaceSession } from '../state/session'
 import { Modal } from './Modal'
 
 /** What IssueList needs — a preview's `ConfigIssue` and a validated apply-rejection entry both satisfy this. */
@@ -97,6 +100,9 @@ export function DiffDialog({
   const draft = useDraft()
   const preview = usePreview()
   const apply = useApply()
+  const replaceSession = useReplaceSession()
+  const [serverUser, setServerUser] = useState('')
+  const [serverPassword, setServerPassword] = useState('')
 
   useEffect(() => {
     preview.mutate(draft.edits)
@@ -106,6 +112,8 @@ export function DiffDialog({
   }, [])
 
   const data = preview.data
+  const needsServerLogin = !!data?.valid && !!data.server_login_required
+  const serverLoginMissing = needsServerLogin && (!serverUser || !serverPassword)
   const applyIssues = apply.isError ? issuesOf((apply.error as ApiError).detail) : null
 
   useEffect(() => {
@@ -135,19 +143,28 @@ export function DiffDialog({
   }, [apply.error, onIssues])
 
   const onApply = () => {
-    apply.mutate(draft.edits, {
-      onSuccess: (response) => {
-        // The edits are on disk now, so the overlay has nothing left to say.
-        draft.discardAll()
-        onIssues?.([])
-        // A populated reload_detail means the reload failed for a reason other
-        // than a required restart (e.g. the log file could not be opened) — in
-        // that exact case the reason cannot be written to the log, so this
-        // dialog is the operator's only channel for it. Stay open to show it
-        // instead of closing out from under the message.
-        if (!response.reload_detail) onClose()
+    const serverLogin = needsServerLogin
+      ? { username: serverUser, password: serverPassword }
+      : undefined
+    apply.mutate(
+      { edits: draft.edits, serverLogin },
+      {
+        onSuccess: (response) => {
+          // A server change re-issued the session at the new server (the old
+          // one is gone server-side): adopt it, or the next request would 401.
+          if (response.session) replaceSession(response.session)
+          // The edits are on disk now, so the overlay has nothing left to say.
+          draft.discardAll()
+          onIssues?.([])
+          // A populated reload_detail means the reload failed for a reason other
+          // than a required restart (e.g. the log file could not be opened) — in
+          // that exact case the reason cannot be written to the log, so this
+          // dialog is the operator's only channel for it. Stay open to show it
+          // instead of closing out from under the message.
+          if (!response.reload_detail) onClose()
+        },
       },
-    })
+    )
   }
 
   return (
@@ -222,6 +239,42 @@ export function DiffDialog({
         </div>
       )}
 
+      {needsServerLogin && !apply.isSuccess && (
+        <Message
+          severity="warn"
+          style={{ justifyContent: 'flex-start' }}
+          content={
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+              <div>{t('serverLoginNeeded')}</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <div className="field" style={{ flex: 1, minWidth: 180 }}>
+                  <label htmlFor="server-login-user">{t('username')}</label>
+                  <InputText
+                    id="server-login-user"
+                    autoComplete="off"
+                    style={{ width: '100%' }}
+                    value={serverUser}
+                    onChange={(event) => setServerUser(event.target.value)}
+                  />
+                </div>
+                <div className="field" style={{ flex: 1, minWidth: 180 }}>
+                  <label htmlFor="server-login-pass">{t('password')}</label>
+                  <Password
+                    inputId="server-login-pass"
+                    feedback={false}
+                    autoComplete="off"
+                    value={serverPassword}
+                    onChange={(event) => setServerPassword(event.target.value)}
+                    style={{ display: 'flex' }}
+                    inputStyle={{ width: '100%' }}
+                  />
+                </div>
+              </div>
+            </div>
+          }
+        />
+      )}
+
       {data && data.in_flight_tasks > 0 && (
         <div style={{ fontSize: 13 }}>{t('inFlight', { count: data.in_flight_tasks })}</div>
       )}
@@ -266,7 +319,7 @@ export function DiffDialog({
             type="button"
             label={apply.isPending ? t('applying') : t('apply')}
             onClick={onApply}
-            disabled={apply.isPending}
+            disabled={apply.isPending || serverLoginMissing}
           />
         )}
       </div>

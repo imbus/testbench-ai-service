@@ -12,6 +12,7 @@ import type {
   PromptSaveResponse,
   PromptTestResult,
   RenderResponse,
+  ServerLogin,
 } from './types'
 
 /**
@@ -34,6 +35,10 @@ export function usePreview() {
 /**
  * Write the draft and reload the service.
  *
+ * `serverLogin` is only read by the server when the edits change
+ * `tb_server_url`; it then has to sign in at the new server as an
+ * Administrator, or nothing is written.
+ *
  * On success the saved config and the status both changed, so both queries are
  * invalidated — the pending-change count is measured against the saved config,
  * and leaving it stale would keep every just-applied edit counted as pending.
@@ -41,10 +46,10 @@ export function usePreview() {
 export function useApply() {
   const queries = useQueryClient()
   return useMutation({
-    mutationFn: (edits: Edits) =>
+    mutationFn: ({ edits, serverLogin }: { edits: Edits; serverLogin?: ServerLogin }) =>
       apiFetch<ApplyResponse>('/config/apply', {
         method: 'POST',
-        body: JSON.stringify({ edits }),
+        body: JSON.stringify(serverLogin ? { edits, server_login: serverLogin } : { edits }),
       }),
     onSuccess: () => {
       void queries.invalidateQueries({ queryKey: ['config'] })
