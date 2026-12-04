@@ -1,6 +1,7 @@
 import { Avatar } from 'primereact/avatar'
 import { Button } from 'primereact/button'
 import { BrandMark } from './BrandMark'
+import { HelpButton } from './HelpButton'
 import { LangSeg } from './LangSeg'
 import { ThemeButton } from './ThemeButton'
 import { useTranslation } from 'react-i18next'
@@ -51,6 +52,7 @@ export function TopBar({ session, theme, serviceLabel, onToggleTheme, onSignOut 
       )}
       <div style={{ flex: 1 }} />
       <LangSeg compact />
+      <HelpButton size={32} />
       <ThemeButton theme={theme} onToggle={onToggleTheme} size={32} />
       <div
         style={{

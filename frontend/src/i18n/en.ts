@@ -89,6 +89,7 @@ export const en = {
   login: 'Sign in',
   consoleSubtitle: 'Configuration console',
   footerVersion: 'Version {{version}}',
+  help: 'Help (opens the documentation in a new tab)',
   loginHint:
     'The JWT is validated against the TestBench REST API. Admin: full access · Test manager: read-only.',
   username: 'Username',

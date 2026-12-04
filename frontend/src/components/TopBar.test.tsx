@@ -64,3 +64,15 @@ it('switches the language', async () => {
   expect(i18n.language).toBe('en')
   expect(screen.getByRole('button', { name: 'EN' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+it('links to the documentation in a new tab', () => {
+  render(<TopBar {...props} />)
+
+  const help = screen.getByRole('link', { name: /Hilfe/ })
+  expect(help).toHaveAttribute(
+    'href',
+    'https://imbus.github.io/testbench-ecosystem-documentation/testbench-ai-service/intro',
+  )
+  expect(help).toHaveAttribute('target', '_blank')
+  expect(help).toHaveAttribute('rel', expect.stringContaining('noopener'))
+})
