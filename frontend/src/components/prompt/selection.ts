@@ -6,8 +6,10 @@ export type Selection =
   | { kind: 'variant' }
   | { kind: 'render' }
   | { kind: 'message'; index: number }
-  /** A message of a multi-step variant's step -- read-only in the console. */
+  /** A message of a multi-step variant's step. */
   | { kind: 'step'; step: string; index: number }
+  /** A step's own pane: its name and model. */
+  | { kind: 'stepSettings'; step: string }
 
 /** The tree/tab label: a file-backed message by its file, an inline one by its first line. */
 export function messageLabel(message: PromptMessageDoc, empty: string): string {

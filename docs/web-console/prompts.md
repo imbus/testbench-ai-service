@@ -40,25 +40,41 @@ variant. New variables are declared at the bottom of that list.
 A variant can be a **step chain**: instead of one list of messages it has
 `steps`, which run one after the other, and each later step can read what the
 steps before it answered as `steps.<name>` (see
-[Multi-step variants](../prompts.md#multi-step-variants)). The variant's
-settings list its steps under **Steps**. There you can:
+[Multi-step variants](../prompts.md#multi-step-variants)). The tree shows each
+step as a node under its variant, numbered in run order, with the step's
+messages below it. Everything about the steps is done in the tree:
 
-- add a step with **+ step**. On a variant that still has plain messages, the
-  first click turns those messages into the first step and adds a second one;
-- rename a step. A name is lowercase letters, digits and `_`, does not start
-  with a digit, and is unique within the variant. The field shows why a name is
-  refused;
-- give a step its own **Model**. Left empty, the step uses the variant's model;
-- move a step up or down, which changes the order the steps run in;
-- remove a step. The last step of a chain cannot be removed.
+- **+ step**, the last entry under the open variant, opens a name field. It
+  starts with a free name such as `step_3`. A name is lowercase letters, digits
+  and `_`, does not start with a digit, and is unique within the variant; the
+  field says why a name is refused. **Enter** adds the step, **Escape** cancels.
+  The new step gets one empty `user` message, which opens in the editor right
+  away. On a variant that still has plain messages, those messages first become
+  the step `step_1`, and the new step follows it.
+- Hovering a step shows **↑** and **↓**, which move it up or down and with that
+  change the order the steps run in.
+- The bin beside them removes the step. If the step holds a message with
+  content, or a later step reads its output, a short dialog asks first and says
+  what would go. The last step of a chain cannot be removed.
 
-![The steps of a variant in its settings](images/prompt-steps.png)
+![The steps of a variant in the tree](images/prompt-steps.png)
 
-The tree lists each step's messages under the variant, with a **+ message**
-button per step. They open in the editor like any message and can be edited,
-moved, removed or moved into a template file the same way. Completion offers
-`steps` and the names of the earlier steps only, and saving is refused when a
-message reads its own step, a later step or one the variant does not have.
+Clicking a step opens its own pane. There you set its **Name** and its
+**Model**; left empty, the step uses the variant's model. A new name is taken
+with **Enter** or when you leave the field. If other messages read the step as
+`steps.<name>`, a dialog asks whether to rewrite those references to the new
+name. **Rewrite references** changes them in inline messages and in template
+files only this variant uses. A file that another variant also uses stays as it
+is, because that variant may have a step of the old name; the dialog names such
+files so you can adjust them by hand. **Rename only** leaves every reference
+alone.
+
+Each step has a **+ message** button for its messages. They open in the editor
+like any message and can be edited, moved, removed or moved into a template
+file the same way. Completion offers `steps` and the names of the earlier steps
+only. A step that reads its own output, a later step or one the variant does not
+have is marked red in the tree, its pane says why, and **Save** stays disabled
+until it is fixed. That also catches a reference that a move or a rename broke.
 
 **Render** renders one step at a time: pick it in the **Step** field beside
 the output. Opened from a step message, Render starts on that message's step.

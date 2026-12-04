@@ -25,6 +25,7 @@ import {
   uniqueVariantName,
   type Selection,
 } from '../components/prompt/selection'
+import { StepPane } from '../components/prompt/StepPane'
 import { undeclaredVars, usedTemplateVars } from '../components/prompt/templateVars'
 import { VariantPane } from '../components/prompt/VariantPane'
 import { VarSidebar, type LintState } from '../components/prompt/VarSidebar'
@@ -38,13 +39,17 @@ import {
   closeTab,
   messageTabOf,
   openTab,
+  parseStepSettingsTab,
   parseStepTab,
   pinTab,
+  stepSettingsTabOf,
   stepTabOf,
   useEditorTabs,
   type TabId,
 } from '../state/editorTabs'
 import {
+  FIRST_STEP,
+  hasContent,
   isDirty,
   isMessageDirty,
   isStepMessageDirty,
@@ -52,10 +57,14 @@ import {
   isVariantDirty,
   newMessageUid,
   promptDraftReducer,
+  stepChainIssues,
   stepNamesOf,
+  stepUsage,
   withMessageUids,
   withoutMessageUids,
   type PromptDraftAction,
+  type StepIssue,
+  type StepUsage,
 } from '../state/promptDraft'
 
 function emptyDocument(lang: string, agent: string): PromptDocument {
@@ -203,6 +212,32 @@ function selectedVariantOf(draft: PromptDocument, selected: string | null) {
   return draft.variants.find((v) => v.name === name) ?? draft.variants[0]
 }
 
+/** One step chain issue as the tree, the step pane and the save banner show it. */
+function stepIssueText(t: TFunction, issue: StepIssue): string {
+  if (issue.kind === 'empty') return t('stepIssueEmpty', { step: issue.step })
+  const key =
+    issue.reason === 'self'
+      ? 'stepIssueSelf'
+      : issue.reason === 'later'
+        ? 'stepIssueLater'
+        : 'stepIssueUnknown'
+  return t(key, { step: issue.step, ref: issue.ref })
+}
+
+/** Whether step `step`'s name, model or place changed since the load. */
+function isStepDirty(
+  original: PromptDocument,
+  variant: PromptDocument['variants'][number],
+  step: string,
+): boolean {
+  const before = original.variants.find((v) => v.name === variant.name)
+  if (!before?.steps?.[step]) return true
+  return (
+    stepNamesOf(before).indexOf(step) !== stepNamesOf(variant).indexOf(step) ||
+    before.step_models?.[step] !== variant.step_models?.[step]
+  )
+}
+
 /** Names one step message across variants: its tab id repeats in every variant. */
 function stepKey(variant: string, tab: TabId): string {
   return `${variant}/${tab}`
@@ -274,6 +309,18 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
   // Which step the render tab renders, for a multi-step variant. Unset (or a
   // step this variant does not have) falls back to its first step.
   const [renderStep, setRenderStep] = useState<string | null>(null)
+  // A step rename that other messages read, waiting for "rewrite them too?".
+  const [pendingRename, setPendingRename] = useState<{
+    from: string
+    to: string
+    usage: StepUsage
+  } | null>(null)
+  // A step removal that would lose content, waiting for its confirmation.
+  const [pendingRemove, setPendingRemove] = useState<{
+    step: string
+    messages: number
+    readers: string[]
+  } | null>(null)
 
   /** Every prior lint result is invalid: a variant switch, a document reset,
    * a removed message, or a reordering (`diagnostics` is keyed by index, so
@@ -499,6 +546,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
   const tabs = tabsState.tabsFor(selectedVariantObj)
   const activeIndex = messages.findIndex((m, i) => messageTabOf(m, i) === tabs.active)
   const activeStep = parseStepTab(tabs.active)
+  const activeStepSettings = parseStepSettingsTab(tabs.active)
   const current: Selection | null =
     tabs.active === 'meta'
       ? { kind: 'meta' }
@@ -510,7 +558,9 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
             ? { kind: 'message', index: activeIndex }
             : activeStep
               ? { kind: 'step', ...activeStep }
-              : null
+              : activeStepSettings !== null
+                ? { kind: 'stepSettings', step: activeStepSettings }
+                : null
   const currentMessage = current?.kind === 'message' ? messages[current.index] : undefined
   // `tabs.open` only holds tabs that resolve, so an active step tab has its message.
   const currentStepMessage =
@@ -585,6 +635,10 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
       }),
   )
   const invalidAll = [...invalidJinja, ...invalidStepJinja]
+  // The selected variant's step chain as the server will check it on save:
+  // a reference to a later or unknown step, or a step without a message.
+  const stepIssues = selectedVariantObj ? stepChainIssues(selectedVariantObj) : []
+  const invalidSteps = [...new Set(stepIssues.map((issue) => issue.step))]
 
   /**
    * Which control a 422 names, whichever of the two requests it came from.
@@ -769,19 +823,52 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
     setStepDiagnostics({})
   }
 
-  const stepActions = {
-    onAdd: () => changeSteps({ type: 'addStep', variant: variantName }),
-    onRemove: (step: string) => changeSteps({ type: 'removeStep', variant: variantName, step }),
-    onRename: (from: string, to: string) => {
-      changeSteps({ type: 'renameStep', variant: variantName, from, to })
-      if (renderStep === from) setRenderStep(to)
-    },
-    onMove: (step: string, to: number) =>
-      changeSteps({ type: 'moveStep', variant: variantName, step, to }),
-    onModel: (step: string, model: string | null) => {
-      pinActive()
-      dispatch({ type: 'setStepModel', variant: variantName, step, model })
-    },
+  /** Adds step `name` and opens its first, empty message to write it. */
+  const addStep = (name: string) => {
+    const before = variantTabs(variantName)
+    const converts = Object.keys(before.steps ?? {}).length === 0
+    changeSteps({ type: 'addStep', variant: variantName, name })
+    // A single prompt's messages become step_1: their index-keyed results go.
+    if (converts) clearDiagnostics()
+    // Resolved against the variant the reducer is about to produce.
+    const steps = converts
+      ? { [FIRST_STEP]: before.messages, [name]: [emptyMessage()] }
+      : { ...before.steps, [name]: [emptyMessage()] }
+    tabsState.update(
+      { name: variantName, messages: converts ? [] : before.messages, steps },
+      (prev) => openTab(prev, stepTabOf(name, 0), true),
+    )
+  }
+
+  const moveStep = (step: string, to: number) =>
+    changeSteps({ type: 'moveStep', variant: variantName, step, to })
+
+  const removeStep = (step: string) => {
+    changeSteps({ type: 'removeStep', variant: variantName, step })
+    if (renderStep === step) setRenderStep(null)
+    setPendingRemove(null)
+  }
+
+  /** Removes at once what holds nothing; asks first when content or a reader would go. */
+  const requestRemoveStep = (step: string) => {
+    const stepMessages = selectedVariantObj?.steps?.[step] ?? []
+    const { readers } = stepUsage(draft, variantName, step)
+    if (!stepMessages.some(hasContent) && readers.length === 0) removeStep(step)
+    else setPendingRemove({ step, messages: stepMessages.length, readers })
+  }
+
+  const renameStep = (from: string, to: string, rewriteReferences: boolean) => {
+    changeSteps({ type: 'renameStep', variant: variantName, from, to, rewriteReferences })
+    tabsState.renameStep(variantName, from, to)
+    if (renderStep === from) setRenderStep(to)
+    setPendingRename(null)
+  }
+
+  /** Renames at once when nothing reads the step; asks first whether the readers follow. */
+  const requestRenameStep = (from: string, to: string) => {
+    const usage = stepUsage(draft, variantName, from)
+    if (usage.messages === 0) renameStep(from, to, false)
+    else setPendingRename({ from, to, usage })
   }
 
   const declareUndeclared = () => {
@@ -994,7 +1081,36 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
               pinActive()
               dispatch({ type: 'removeVar', variant: variantName, key })
             }}
-            steps={isAdmin ? stepActions : undefined}
+          />
+        </div>
+      )}
+      {current?.kind === 'stepSettings' && selectedVariantObj?.steps?.[current.step] && (
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'auto',
+          }}
+        >
+          <StepPane
+            name={current.step}
+            model={selectedVariantObj.step_models?.[current.step]}
+            messages={selectedVariantObj.steps[current.step]}
+            position={selectedStepNames.indexOf(current.step)}
+            count={selectedStepNames.length}
+            otherNames={selectedStepNames.filter((name) => name !== current.step)}
+            readOnly={!isAdmin}
+            issues={stepIssues
+              .filter((issue) => issue.step === current.step)
+              .map((issue) => stepIssueText(t, issue))}
+            onRename={(to) => requestRenameStep(current.step, to)}
+            onModel={(model) => {
+              pinActive()
+              dispatch({ type: 'setStepModel', variant: variantName, step: current.step, model })
+            }}
+            onOpenMessage={(index, pin) => open(stepTabOf(current.step, index), pin)}
           />
         </div>
       )}
@@ -1205,6 +1321,17 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
         preview: isPreview,
       }
     }
+    const settingsOf = parseStepSettingsTab(id)
+    if (settingsOf !== null) {
+      return {
+        id,
+        label: settingsOf,
+        prefix: t('variantStep'),
+        dirty: selectedVariantObj ? isStepDirty(original, selectedVariantObj, settingsOf) : false,
+        flagged: invalidSteps.includes(settingsOf),
+        preview: isPreview,
+      }
+    }
     const step = parseStepTab(id)
     if (step) {
       const message = selectedVariantObj?.steps?.[step.step]?.[step.index] as PromptMessageDoc
@@ -1237,12 +1364,17 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
         activeTab={tabs.active}
         flagged={flagged}
         invalidVariants={saveFieldError?.kind === 'emptyVariants' ? saveFieldError.names : []}
+        invalidSteps={invalidSteps}
         readOnly={!isAdmin}
         onOpenMeta={(pin) => open('meta', pin)}
         onPickVariant={pickVariant}
         onOpenVariantSettings={openVariantSettings}
         onPickMessage={(index, pin) => open(messageTabOf(messages[index], index), pin)}
         onPickStep={(step, index, pin) => open(stepTabOf(step, index), pin)}
+        onOpenStep={(step, pin) => open(stepSettingsTabOf(step), pin)}
+        onAddStep={addStep}
+        onMoveStep={moveStep}
+        onRemoveStep={requestRemoveStep}
         onAddVariant={addVariant}
         onAddMessage={addMessage}
         onAddStepMessage={addStepMessage}
@@ -1327,7 +1459,12 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
         selectedVariant={variantName}
         onVariant={pickVariant}
         showSave={isAdmin}
-        canSave={dirty && emptyEnumVariants.length === 0 && invalidAll.length === 0}
+        canSave={
+          dirty &&
+          emptyEnumVariants.length === 0 &&
+          invalidAll.length === 0 &&
+          stepIssues.length === 0
+        }
         onSave={openConfirm}
       />
 
@@ -1355,6 +1492,20 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
                     `${label} (${message.role}${message.source === 'file' && message.file ? `, ${message.file}` : ''}), ${t('lintLine', { line: error.line, message: error.message })}`,
                 )
                 .join(' · ')}
+            </>
+          }
+        />
+      )}
+      {isAdmin && stepIssues.length > 0 && (
+        <Message
+          severity="error"
+          role="status"
+          data-testid="save-blocked-steps"
+          style={alertStyle}
+          text={
+            <>
+              {t('saveBlockedSteps')}{' '}
+              {stepIssues.map((issue) => stepIssueText(t, issue)).join(' · ')}
             </>
           }
         />
@@ -1390,6 +1541,64 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
             />
           )}
         </SavePromptDialog>
+      )}
+
+      {pendingRename && (
+        <Modal label={t('renameStepTitle', pendingRename)} width={480}>
+          <h3 style={{ margin: 0 }}>{t('renameStepTitle', pendingRename)}</h3>
+          <div style={{ fontSize: 13 }}>
+            {t('renameStepReferences', {
+              count: pendingRename.usage.messages,
+              from: pendingRename.from,
+              to: pendingRename.to,
+            })}
+          </div>
+          {pendingRename.usage.sharedFiles.length > 0 && (
+            <Message
+              severity="warn"
+              style={{ fontSize: 12, justifyContent: 'flex-start' }}
+              text={t('renameStepShared', { files: pendingRename.usage.sharedFiles.join(', ') })}
+            />
+          )}
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <Button
+              type="button"
+              outlined
+              label={t('renameStepOnly')}
+              onClick={() => renameStep(pendingRename.from, pendingRename.to, false)}
+            />
+            <Button
+              type="button"
+              label={t('renameStepRewrite')}
+              onClick={() => renameStep(pendingRename.from, pendingRename.to, true)}
+            />
+          </div>
+        </Modal>
+      )}
+
+      {pendingRemove && (
+        <Modal label={t('removeStepTitle', { step: pendingRemove.step })} width={480}>
+          <h3 style={{ margin: 0 }}>{t('removeStepTitle', { step: pendingRemove.step })}</h3>
+          <div style={{ fontSize: 13 }}>
+            {t('removeStepMessages', { count: pendingRemove.messages })}
+            {pendingRemove.readers.length > 0 &&
+              ` ${t('removeStepReadBy', { steps: pendingRemove.readers.join(', ') })}`}
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <Button
+              type="button"
+              outlined
+              label={t('cancel')}
+              onClick={() => setPendingRemove(null)}
+            />
+            <Button
+              type="button"
+              severity="danger"
+              label={t('remove')}
+              onClick={() => removeStep(pendingRemove.step)}
+            />
+          </div>
+        </Modal>
       )}
 
       {blocker.state === 'blocked' && (

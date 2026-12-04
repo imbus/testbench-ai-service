@@ -1,0 +1,13 @@
+/* A step node's ↑ ↓ 🗑 show on hover and keyboard focus only, so the tree
+   stays quiet while it is read. Opacity, not display: the buttons keep their
+   place and stay reachable with Tab. */
+.prompt-tree-row .prompt-tree-actions {
+  opacity: 0;
+}
+.prompt-tree-row:hover .prompt-tree-actions,
+.prompt-tree-row:focus-within .prompt-tree-actions {
+  opacity: 1;
+}
+.prompt-tree-row:hover {
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+}

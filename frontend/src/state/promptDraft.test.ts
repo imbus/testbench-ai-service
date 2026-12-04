@@ -9,6 +9,11 @@ import {
   isStepMessageDirty,
   isVariantDirty,
   promptDraftReducer as reduce,
+  rewriteStepReferences,
+  stepChainIssues,
+  stepReferences,
+  stepUsage,
+  takenStepNames,
   withMessageUids,
   withoutMessageUids,
 } from './promptDraft'
@@ -636,7 +641,7 @@ describe('step messages', () => {
 
 describe('step chain', () => {
   const variantOf = (doc: PromptDocument) => doc.variants[0]
-  const twoSteps = reduce(base, { type: 'addStep', variant: 'A' })
+  const twoSteps = reduce(base, { type: 'addStep', variant: 'A', name: 'step_2' })
 
   it("turns a single prompt's messages into the first step and adds a second", () => {
     const v = variantOf(twoSteps)
@@ -645,9 +650,21 @@ describe('step chain', () => {
     expect(v.steps?.step_1.map((m) => m.content)).toEqual(['S', 'U'])
   })
 
-  it('adds a step under a free name at the end', () => {
-    const three = reduce(twoSteps, { type: 'addStep', variant: 'A' })
-    expect(Object.keys(variantOf(three).steps ?? {})).toEqual(['step_1', 'step_2', 'step_3'])
+  it('adds a named step at the end with one empty user message', () => {
+    const three = reduce(twoSteps, { type: 'addStep', variant: 'A', name: 'answer' })
+    expect(Object.keys(variantOf(three).steps ?? {})).toEqual(['step_1', 'step_2', 'answer'])
+    expect(variantOf(three).steps?.answer).toEqual([
+      { role: 'user', source: 'inline', file: null, content: '', readable: true },
+    ])
+  })
+
+  it.each(['Answer', '1st', '', 'step_2'])('refuses to add a step named %j', (name) => {
+    expect(reduce(twoSteps, { type: 'addStep', variant: 'A', name })).toEqual(twoSteps)
+  })
+
+  it('keeps step_1 free for the messages of a single prompt', () => {
+    expect(takenStepNames(variantOf(base))).toEqual(['step_1'])
+    expect(reduce(base, { type: 'addStep', variant: 'A', name: 'step_1' })).toEqual(base)
   })
 
   it('renames a step and carries its model', () => {
@@ -717,5 +734,139 @@ describe('step chain', () => {
       model: 'cheap',
     })
     expect(changedFiles(twoSteps, modelled)).toContain('de/explainer/prompt.yaml')
+  })
+})
+
+describe('step references', () => {
+  it('finds both forms inside Jinja blocks only', () => {
+    expect(
+      stepReferences(
+        'See steps.prose. {{ steps.aspects }} {% for x in steps["groups"] %}{{ x }}{% endfor %}',
+      ),
+    ).toEqual(new Set(['aspects', 'groups']))
+    expect(stepReferences("{{ mysteps.a }} {{ x.steps.b }} {{ steps['c'] }}")).toEqual(
+      new Set(['c']),
+    )
+  })
+
+  it('rewrites only reads of the renamed step', () => {
+    expect(
+      rewriteStepReferences(
+        'steps.old {{ steps.old }} {{ steps.older }} {{ steps["old"] }} {% if steps . old %}',
+        'old',
+        'new',
+      ),
+    ).toBe('steps.old {{ steps.new }} {{ steps.older }} {{ steps["new"] }} {% if steps . new %}')
+  })
+})
+
+describe('renaming a step that other steps read', () => {
+  const msg = (content: string, file: string | null = null): PromptMessageDoc => ({
+    role: 'user',
+    source: file ? 'file' : 'inline',
+    file,
+    content,
+    readable: true,
+  })
+  const doc: PromptDocument = {
+    ...base,
+    variants: [
+      {
+        name: 'A',
+        description: null,
+        model: null,
+        vars: {},
+        messages: [],
+        steps: {
+          summarize: [msg('Sum it up')],
+          answer: [
+            msg('{{ steps.summarize }}'),
+            msg('Own {{ steps.summarize }}', 'own.jinja'),
+            msg('Shared {{ steps.summarize }}', 'shared.jinja'),
+          ],
+        },
+      },
+      {
+        name: 'B',
+        description: null,
+        model: null,
+        vars: {},
+        messages: [msg('Shared {{ steps.summarize }}', 'shared.jinja')],
+      },
+    ],
+  }
+
+  it('names the readers and the template files other variants share', () => {
+    expect(stepUsage(doc, 'A', 'summarize')).toEqual({
+      readers: ['answer'],
+      messages: 3,
+      sharedFiles: ['shared.jinja'],
+    })
+    expect(stepUsage(doc, 'A', 'answer')).toEqual({ readers: [], messages: 0, sharedFiles: [] })
+  })
+
+  it('rewrites inline messages and own files, never a shared file', () => {
+    const renamed = reduce(doc, {
+      type: 'renameStep',
+      variant: 'A',
+      from: 'summarize',
+      to: 'summary',
+      rewriteReferences: true,
+    })
+    expect(renamed.variants[0].steps?.answer.map((m) => m.content)).toEqual([
+      '{{ steps.summary }}',
+      'Own {{ steps.summary }}',
+      'Shared {{ steps.summarize }}',
+    ])
+    expect(renamed.variants[1]).toBe(doc.variants[1])
+  })
+
+  it('leaves every reference alone without the rewrite', () => {
+    const renamed = reduce(doc, { type: 'renameStep', variant: 'A', from: 'summarize', to: 'x' })
+    expect(renamed.variants[0].steps?.answer.map((m) => m.content)).toEqual(
+      doc.variants[0].steps?.answer.map((m) => m.content),
+    )
+    expect(stepChainIssues(renamed.variants[0])).toEqual([
+      { step: 'answer', kind: 'reference', ref: 'summarize', reason: 'unknown' },
+    ])
+  })
+})
+
+describe('step chain issues', () => {
+  const variant = (steps: Record<string, string[]>) => ({
+    name: 'A',
+    description: null,
+    model: null,
+    vars: {},
+    messages: [],
+    steps: Object.fromEntries(
+      Object.entries(steps).map(([name, contents]) => [
+        name,
+        contents.map((content) => ({
+          role: 'user' as const,
+          source: 'inline' as const,
+          file: null,
+          content,
+          readable: true,
+        })),
+      ]),
+    ),
+  })
+
+  it('accepts a chain that reads only earlier steps', () => {
+    expect(stepChainIssues(variant({ a: ['x'], b: ['{{ steps.a }}'] }))).toEqual([])
+  })
+
+  it('flags its own, a later and an unknown step, and a step without a message', () => {
+    expect(
+      stepChainIssues(
+        variant({ a: ['{{ steps.a }} {{ steps.b }} {{ steps.zzz }}'], b: [], c: ['ok'] }),
+      ),
+    ).toEqual([
+      { step: 'a', kind: 'reference', ref: 'a', reason: 'self' },
+      { step: 'a', kind: 'reference', ref: 'b', reason: 'later' },
+      { step: 'a', kind: 'reference', ref: 'zzz', reason: 'unknown' },
+      { step: 'b', kind: 'empty' },
+    ])
   })
 })

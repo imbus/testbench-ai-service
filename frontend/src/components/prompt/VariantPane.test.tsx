@@ -239,14 +239,12 @@ describe('VariantPane steps', () => {
       />,
     )
 
-  it('lists each step with its message sources, read-only', () => {
+  it('leaves the steps to the prompt tree', () => {
     renderPane(stepVariant)
 
-    const steps = screen.getByTestId('variant-steps')
-    expect(within(steps).getByText('aspects')).toBeInTheDocument()
-    expect(within(steps).getByText(/system · aspects_system\.jinja/)).toBeInTheDocument()
-    expect(within(steps).getByText(/user · inline/)).toBeInTheDocument()
-    expect(within(steps).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('variant-steps')).not.toBeInTheDocument()
+    expect(screen.queryByText('aspects')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '+ step' })).not.toBeInTheDocument()
   })
 
   it('shows no steps section for a plain variant', () => {

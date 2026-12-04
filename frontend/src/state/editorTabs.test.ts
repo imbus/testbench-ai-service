@@ -8,6 +8,7 @@ import {
   openTab,
   parseStepTab,
   pinTab,
+  stepSettingsTabOf,
   stepTabOf,
   useEditorTabs,
   visibleTabs,
@@ -218,5 +219,40 @@ describe('step tabs', () => {
     expect(result.current.tabsFor(steps).open).toEqual(['step:0:aspects'])
     act(() => result.current.update(steps, (t) => openTab(t, stepTabOf('prefilter', 0), true)))
     expect(result.current.tabsFor(steps).open).toEqual(['step:0:aspects', 'step:0:prefilter'])
+  })
+})
+
+describe('step settings tabs', () => {
+  const steps = {
+    name: 'S',
+    messages: [],
+    steps: { aspects: [msg('a'), msg('b')], prefilter: [msg('c')] },
+  }
+
+  it("resolve while the step exists and follow the step's rename", () => {
+    const { result } = renderHook(() => useEditorTabs())
+    act(() =>
+      result.current.update(steps, (t) =>
+        openTab(openTab(t, stepTabOf('aspects', 1), true), stepSettingsTabOf('aspects'), true),
+      ),
+    )
+    expect(result.current.tabsFor(steps).open).toEqual([
+      'step:0:aspects',
+      'step:1:aspects',
+      'stepcfg:aspects',
+    ])
+
+    act(() => result.current.renameStep('S', 'aspects', 'split'))
+    const renamed = { ...steps, steps: { split: steps.steps.aspects, prefilter: [msg('c')] } }
+    expect(result.current.tabsFor(renamed)).toEqual({
+      open: ['step:0:split', 'step:1:split', 'stepcfg:split'],
+      active: 'stepcfg:split',
+      preview: 'step:0:split',
+    })
+
+    // A removed step's tabs stop resolving.
+    expect(result.current.tabsFor({ ...renamed, steps: { prefilter: [msg('c')] } }).open).toEqual(
+      [],
+    )
   })
 })

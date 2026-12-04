@@ -1,9 +1,15 @@
+import { useState } from 'react'
 import { Button } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
+import { Message } from 'primereact/message'
 import { Tag } from 'primereact/tag'
 import type { PromptVariantDoc } from '../../api/types'
 import { useTranslation } from 'react-i18next'
-import { messageTabOf, stepTabOf, type TabId } from '../../state/editorTabs'
+import { messageTabOf, stepSettingsTabOf, stepTabOf, type TabId } from '../../state/editorTabs'
+import { FIRST_STEP, freeStepName, stepNamesOf, takenStepNames } from '../../state/promptDraft'
 import { messageLabel } from './selection'
+import { stepNameError } from './StepPane'
+import './PromptTree.css'
 
 const codeFont = 'var(--font-code)'
 const rowButton = {
@@ -13,6 +19,69 @@ const rowButton = {
   font: 'inherit',
   cursor: 'pointer',
   textAlign: 'left' as const,
+}
+
+const stepAction = { padding: '0 3px', fontSize: 12, minWidth: 0 }
+
+/**
+ * "+ step" and, once clicked, the name field of the step it adds (ADR 0003).
+ *
+ * The field starts with a free `step_<n>` and is checked as it is typed.
+ * Enter adds the step, Escape cancels; leaving the field adds it if the name
+ * is valid and cancels otherwise.
+ */
+function AddStep({ variant, onAdd }: { variant: PromptVariantDoc; onAdd: (name: string) => void }) {
+  const { t } = useTranslation()
+  const [name, setName] = useState<string | null>(null)
+  const taken = takenStepNames(variant)
+  const converts = stepNamesOf(variant).length === 0
+
+  if (name === null) {
+    return (
+      <Button
+        type="button"
+        text
+        className="text-muted"
+        label={t('addStep')}
+        title={converts ? t('addStepConvertHint', { first: FIRST_STEP }) : undefined}
+        onClick={() => setName(freeStepName(taken))}
+        style={{ fontSize: 12, padding: '4px 14px 6px 34px', justifyContent: 'flex-start' }}
+      />
+    )
+  }
+
+  const error = stepNameError(name, taken, t)
+  const finish = (add: boolean) => {
+    if (add && !error) onAdd(name)
+    setName(null)
+  }
+  return (
+    <div style={{ padding: '4px 14px 6px 34px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <InputText
+        autoFocus
+        aria-label={t('newStepName')}
+        value={name}
+        invalid={error !== null}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? 'new-step-error' : undefined}
+        style={{ fontFamily: codeFont, fontSize: 12, padding: '3px 6px' }}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') finish(true)
+          if (event.key === 'Escape') finish(false)
+        }}
+        onBlur={() => finish(true)}
+      />
+      {error && (
+        <Message id="new-step-error" severity="error" text={error} style={{ fontSize: 11 }} />
+      )}
+      {converts && (
+        <span className="text-muted" style={{ fontSize: 11 }}>
+          {t('addStepConvertHint', { first: FIRST_STEP })}
+        </span>
+      )}
+    </div>
+  )
 }
 
 /**
@@ -32,12 +101,17 @@ export function PromptTree({
   activeTab,
   flagged,
   invalidVariants = [],
+  invalidSteps = [],
   readOnly,
   onOpenMeta,
   onPickVariant,
   onOpenVariantSettings,
   onPickMessage,
   onPickStep,
+  onOpenStep,
+  onAddStep,
+  onMoveStep,
+  onRemoveStep,
   onAddVariant,
   onAddMessage,
   onAddStepMessage,
@@ -49,6 +123,8 @@ export function PromptTree({
   flagged: number[]
   /** Variants a save 422 named (e.g. "needs at least one message") -- marked on their row. */
   invalidVariants?: string[]
+  /** Steps of the open variant the step chain check flagged. */
+  invalidSteps?: string[]
   readOnly: boolean
   onOpenMeta: (pin: boolean) => void
   onPickVariant: (name: string) => void
@@ -56,6 +132,13 @@ export function PromptTree({
   onPickMessage: (index: number, pin: boolean) => void
   /** Opens message `index` of step `step`. */
   onPickStep: (step: string, index: number, pin: boolean) => void
+  /** Opens step `step`'s own pane: its name and model. */
+  onOpenStep: (step: string, pin: boolean) => void
+  /** Adds step `name` at the end of the open variant's chain. */
+  onAddStep: (name: string) => void
+  onMoveStep: (step: string, to: number) => void
+  /** Asks for the removal of step `step`; the caller decides whether to confirm. */
+  onRemoveStep: (step: string) => void
   onAddVariant: () => void
   onAddMessage: () => void
   /** Adds a message to step `step` of the open variant. */
@@ -232,79 +315,161 @@ export function PromptTree({
                   </button>
                 )
               })}
-            {/* A step chain's message lists, one group per step, in run order.
-                The steps themselves are added, renamed and moved in the variant
-                settings; messages are added here, moved and removed in their tab. */}
+            {/* A step chain: one node per step, in run order, with its messages
+                below it. The steps are added, moved and removed here (ADR 0003);
+                messages are added here, moved and removed in their tab. */}
             {open &&
-              Object.entries(variant.steps ?? {}).map(([step, messages]) => (
-                <div
-                  key={step}
-                  role="group"
-                  aria-label={`${t('variantStep')}: ${step}`}
-                  style={{ display: 'flex', flexDirection: 'column' }}
-                >
+              Object.entries(variant.steps ?? {}).map(([step, messages], position, all) => {
+                const stepTab = stepSettingsTabOf(step)
+                const stepCurrent = activeTab === stepTab
+                const stepInvalid = invalidSteps.includes(step)
+                const last = all.length === 1
+                return (
                   <div
-                    className="text-muted"
-                    style={{ padding: '6px 14px 2px 34px', fontSize: 11, fontFamily: codeFont }}
+                    key={step}
+                    role="group"
+                    aria-label={`${t('variantStep')}: ${step}`}
+                    style={{ display: 'flex', flexDirection: 'column' }}
                   >
-                    {t('variantStep')}: {step}
-                  </div>
-                  {messages.map((message, index) => {
-                    const tab = stepTabOf(step, index)
-                    const current = activeTab === tab
-                    return (
+                    <div
+                      className="prompt-tree-row"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '4px 14px 2px 34px',
+                        background: stepCurrent ? 'var(--color-surface)' : 'transparent',
+                      }}
+                    >
                       <button
-                        key={index}
                         type="button"
-                        aria-current={current || undefined}
-                        onClick={() => onPickStep(step, index, false)}
-                        onDoubleClick={() => onPickStep(step, index, true)}
+                        aria-current={stepCurrent || undefined}
+                        aria-invalid={stepInvalid || undefined}
+                        onClick={() => onOpenStep(step, false)}
+                        onDoubleClick={() => onOpenStep(step, true)}
                         style={{
                           ...rowButton,
+                          padding: 0,
+                          flex: 1,
+                          minWidth: 0,
                           fontSize: 12,
-                          padding: '5px 14px 5px 44px',
+                          fontFamily: codeFont,
                           display: 'flex',
                           gap: 6,
                           alignItems: 'center',
-                          background: current ? 'var(--color-surface)' : 'transparent',
+                          color: stepInvalid ? 'var(--color-danger)' : 'inherit',
                         }}
                       >
-                        <Tag
-                          severity="secondary"
-                          value={message.role}
-                          style={{ padding: '0 5px', fontSize: 10 }}
-                        />
-                        <span
+                        <span className="text-muted" style={{ fontFamily: 'inherit' }}>
+                          {position + 1}.
+                        </span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{step}</span>
+                        {variant.step_models?.[step] && (
+                          <span className="text-muted" style={{ fontSize: 11 }}>
+                            {variant.step_models[step]}
+                          </span>
+                        )}
+                        {stepInvalid && (
+                          <span aria-hidden style={{ color: 'var(--color-danger)' }}>
+                            ●
+                          </span>
+                        )}
+                      </button>
+                      {!readOnly && (
+                        <span className="prompt-tree-actions" style={{ display: 'flex' }}>
+                          <Button
+                            type="button"
+                            text
+                            label="↑"
+                            aria-label={`${t('moveStepUp')}: ${step}`}
+                            title={t('moveStepUp')}
+                            disabled={position === 0}
+                            onClick={() => onMoveStep(step, position - 1)}
+                            style={stepAction}
+                          />
+                          <Button
+                            type="button"
+                            text
+                            label="↓"
+                            aria-label={`${t('moveStepDown')}: ${step}`}
+                            title={t('moveStepDown')}
+                            disabled={position === all.length - 1}
+                            onClick={() => onMoveStep(step, position + 1)}
+                            style={stepAction}
+                          />
+                          {/* A disabled button shows no tooltip, so its wrapper carries it. */}
+                          <span title={last ? t('removeStepLast') : t('removeStep')}>
+                            <Button
+                              type="button"
+                              text
+                              severity="danger"
+                              label="🗑"
+                              aria-label={`${t('removeStep')}: ${step}`}
+                              disabled={last}
+                              onClick={() => onRemoveStep(step)}
+                              style={stepAction}
+                            />
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    {messages.map((message, index) => {
+                      const tab = stepTabOf(step, index)
+                      const current = activeTab === tab
+                      return (
+                        <button
+                          key={index}
+                          type="button"
+                          aria-current={current || undefined}
+                          onClick={() => onPickStep(step, index, false)}
+                          onDoubleClick={() => onPickStep(step, index, true)}
                           style={{
-                            fontFamily: codeFont,
-                            flex: 1,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
+                            ...rowButton,
+                            fontSize: 12,
+                            padding: '5px 14px 5px 44px',
+                            display: 'flex',
+                            gap: 6,
+                            alignItems: 'center',
+                            background: current ? 'var(--color-surface)' : 'transparent',
                           }}
                         >
-                          {messageLabel(message, t('emptyMessage'))}
-                        </span>
-                      </button>
-                    )
-                  })}
-                  {!readOnly && (
-                    <Button
-                      type="button"
-                      text
-                      className="text-muted"
-                      label={t('addMessageShort')}
-                      aria-label={`${t('addMessageShort')} (${step})`}
-                      onClick={() => onAddStepMessage(step)}
-                      style={{
-                        fontSize: 12,
-                        padding: '4px 14px 6px 44px',
-                        justifyContent: 'flex-start',
-                      }}
-                    />
-                  )}
-                </div>
-              ))}
+                          <Tag
+                            severity="secondary"
+                            value={message.role}
+                            style={{ padding: '0 5px', fontSize: 10 }}
+                          />
+                          <span
+                            style={{
+                              fontFamily: codeFont,
+                              flex: 1,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {messageLabel(message, t('emptyMessage'))}
+                          </span>
+                        </button>
+                      )
+                    })}
+                    {!readOnly && (
+                      <Button
+                        type="button"
+                        text
+                        className="text-muted"
+                        label={t('addMessageShort')}
+                        aria-label={`${t('addMessageShort')} (${step})`}
+                        onClick={() => onAddStepMessage(step)}
+                        style={{
+                          fontSize: 12,
+                          padding: '4px 14px 6px 44px',
+                          justifyContent: 'flex-start',
+                        }}
+                      />
+                    )}
+                  </div>
+                )
+              })}
             {/* A variant uses either messages or steps, never both. */}
             {open && !readOnly && Object.keys(variant.steps ?? {}).length === 0 && (
               <Button
@@ -315,6 +480,9 @@ export function PromptTree({
                 onClick={onAddMessage}
                 style={{ fontSize: 12, padding: '4px 14px 6px 34px', justifyContent: 'flex-start' }}
               />
+            )}
+            {open && !readOnly && (
+              <AddStep key={variant.name} variant={variant} onAdd={onAddStep} />
             )}
             {/* Not gated on readOnly: rendering is not an edit. */}
             {open && onOpenRender && (

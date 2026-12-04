@@ -63,6 +63,10 @@ function setup(overrides = {}) {
     onOpenVariantSettings: vi.fn(),
     onPickMessage: vi.fn(),
     onPickStep: vi.fn(),
+    onOpenStep: vi.fn(),
+    onAddStep: vi.fn(),
+    onMoveStep: vi.fn(),
+    onRemoveStep: vi.fn(),
     onAddVariant: vi.fn(),
     onAddMessage: vi.fn(),
     onAddStepMessage: vi.fn(),
@@ -185,5 +189,97 @@ describe('PromptTree', () => {
     expect(
       screen.getByText(/aspects_system\.jinja/, { selector: '[data-testid="tree-files"] *' }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('PromptTree steps', () => {
+  const pipeline = () => setup({ selectedVariant: 'Pipeline', activeTab: 'stepcfg:prefilter' })
+
+  it("opens a step's pane from its node and marks it while open", async () => {
+    const props = pipeline()
+    const node = screen.getByRole('button', { name: /^2\.\s*prefilter/ })
+    expect(node).toHaveAttribute('aria-current', 'true')
+    await userEvent.click(screen.getByRole('button', { name: /^1\.\s*aspects/ }))
+    expect(props.onOpenStep).toHaveBeenCalledWith('aspects', false)
+    await userEvent.dblClick(node)
+    expect(props.onOpenStep).toHaveBeenLastCalledWith('prefilter', true)
+  })
+
+  it('moves a step up or down, never past either end', async () => {
+    const props = pipeline()
+    expect(screen.getByRole('button', { name: 'Move step up: aspects' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Move step down: prefilter' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Move step down: aspects' }))
+    expect(props.onMoveStep).toHaveBeenCalledWith('aspects', 1)
+    await userEvent.click(screen.getByRole('button', { name: 'Move step up: prefilter' }))
+    expect(props.onMoveStep).toHaveBeenLastCalledWith('prefilter', 0)
+  })
+
+  it('asks to remove a step, but never the only one', async () => {
+    const props = pipeline()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove step: aspects' }))
+    expect(props.onRemoveStep).toHaveBeenCalledWith('aspects')
+
+    const one = VARIANTS[2].steps!
+    setup({
+      variants: [{ ...VARIANTS[2], name: 'One', steps: { only: one.prefilter } }],
+      selectedVariant: 'One',
+    })
+    const remove = screen.getByRole('button', { name: 'Remove step: only' })
+    expect(remove).toBeDisabled()
+    expect(remove.parentElement).toHaveAttribute('title', 'A variant needs at least one step.')
+  })
+
+  it('adds a named step from a checked name field', async () => {
+    const props = pipeline()
+    await userEvent.click(screen.getByRole('button', { name: '+ step' }))
+    const field = screen.getByRole('textbox', { name: 'Name of the new step' })
+    expect(field).toHaveValue('step_3')
+
+    await userEvent.clear(field)
+    await userEvent.type(field, 'aspects')
+    expect(screen.getByText('Another step already has this name.')).toBeInTheDocument()
+    await userEvent.type(field, '{Enter}')
+    expect(props.onAddStep).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: '+ step' }))
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name of the new step' }))
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Name of the new step' }),
+      'answer{Enter}',
+    )
+    expect(props.onAddStep).toHaveBeenCalledWith('answer')
+    expect(screen.queryByRole('textbox', { name: 'Name of the new step' })).not.toBeInTheDocument()
+  })
+
+  it('cancels the new step with Escape', async () => {
+    const props = pipeline()
+    await userEvent.click(screen.getByRole('button', { name: '+ step' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new step' }), '{Escape}')
+    expect(props.onAddStep).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '+ step' })).toBeInTheDocument()
+  })
+
+  it("says that a single prompt's messages become step_1", async () => {
+    setup()
+    await userEvent.click(screen.getByRole('button', { name: '+ step' }))
+    expect(screen.getByRole('textbox', { name: 'Name of the new step' })).toHaveValue('step_2')
+    expect(screen.getByText("The variant's messages become step step_1.")).toBeInTheDocument()
+  })
+
+  it('marks a step the chain check flagged', () => {
+    setup({ selectedVariant: 'Pipeline', invalidSteps: ['prefilter'] })
+    expect(screen.getByRole('button', { name: /^2\.\s*prefilter/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('offers no step actions in a read-only session', () => {
+    setup({ selectedVariant: 'Pipeline', readOnly: true })
+    expect(screen.getByRole('button', { name: /^1\.\s*aspects/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Move step/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Remove step/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '+ step' })).not.toBeInTheDocument()
   })
 })

@@ -9,8 +9,15 @@ import type { PromptMessageDoc } from '../api/types'
  * message's client-only `uid` (see `withMessageUids`), never its index, so a
  * reorder or delete never points a tab at a different message. `render` is
  * the variant's render preview -- one per variant, like its settings.
+ * `stepcfg:<name>` is a step's own pane (its name and model).
  */
-export type TabId = 'meta' | 'variant' | 'render' | `msg:${string}` | `step:${string}`
+export type TabId =
+  | 'meta'
+  | 'variant'
+  | 'render'
+  | `msg:${string}`
+  | `step:${string}`
+  | `stepcfg:${string}`
 
 export type VariantTabs = {
   /** In opening order -- a reorder of the messages does not reorder tabs. */
@@ -33,9 +40,10 @@ export function messageTabOf(message: PromptMessageDoc, index: number): `msg:${s
 /**
  * The tab of message `index` of a multi-step variant's step `step`.
  *
- * Steps are read-only in the console, so they never move or get deleted and
- * their position is a stable identity. The index comes first so a step name
- * holding a colon still parses (`parseStepTab`).
+ * Named by step name and position: moving a step keeps its tabs, a rename
+ * carries them over (`renameStep` of `useEditorTabs`), and a removed step's
+ * tabs stop resolving. The index comes first so a step name holding a colon
+ * still parses (`parseStepTab`).
  */
 export function stepTabOf(step: string, index: number): `step:${string}` {
   return `step:${index}:${step}`
@@ -46,6 +54,22 @@ export function parseStepTab(tab: TabId | null): { step: string; index: number }
   const rest = tab.slice(5)
   const colon = rest.indexOf(':')
   return { index: Number(rest.slice(0, colon)), step: rest.slice(colon + 1) }
+}
+
+/** The tab of step `step`'s own pane. */
+export function stepSettingsTabOf(step: string): `stepcfg:${string}` {
+  return `stepcfg:${step}`
+}
+
+export function parseStepSettingsTab(tab: TabId | null): string | null {
+  return tab?.startsWith('stepcfg:') ? tab.slice(8) : null
+}
+
+/** `tab` as it reads once step `from` is called `to`; any other tab as it is. */
+export function renamedStepTab(tab: TabId, from: string, to: string): TabId {
+  if (parseStepSettingsTab(tab) === from) return stepSettingsTabOf(to)
+  const step = parseStepTab(tab)
+  return step?.step === from ? stepTabOf(to, step.index) : tab
 }
 
 /** Every step message's tab, in the order the tree lists them. */
@@ -119,6 +143,7 @@ function validTabs(variant: TabsVariant): TabId[] {
     'render',
     ...variant.messages.map(messageTabOf),
     ...stepTabsOf(variant),
+    ...Object.keys(variant.steps ?? {}).map(stepSettingsTabOf),
   ]
 }
 
@@ -154,6 +179,23 @@ export function useEditorTabs() {
     })
   }, [])
 
+  /** Step `from` of `variant` is now called `to`: its open tabs follow it. */
+  const renameStep = useCallback((variant: string, from: string, to: string) => {
+    setState((current) => {
+      const tabs = current[variant]
+      if (!tabs) return current
+      const rename = (tab: TabId | null) => (tab ? renamedStepTab(tab, from, to) : tab)
+      return {
+        ...current,
+        [variant]: {
+          open: tabs.open.map((tab) => renamedStepTab(tab, from, to)),
+          active: rename(tabs.active),
+          preview: rename(tabs.preview),
+        },
+      }
+    })
+  }, [])
+
   const removeVariant = useCallback((name: string) => {
     setState((current) => {
       if (!(name in current)) return current
@@ -164,5 +206,5 @@ export function useEditorTabs() {
 
   const reset = useCallback(() => setState({}), [])
 
-  return { tabsFor, update, renameVariant, removeVariant, reset }
+  return { tabsFor, update, renameVariant, renameStep, removeVariant, reset }
 }

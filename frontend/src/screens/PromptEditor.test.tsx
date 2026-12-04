@@ -2033,4 +2033,143 @@ describe('a multi-step variant', () => {
     await waitFor(() => expect(renderCalls()).toHaveLength(1))
     expect(renderedContents()).toEqual(['Screen {{ agent.test_case_sets }}'])
   })
+
+  // ADR 0003: the steps are managed in the tree and in their own pane.
+  const pipeline = (doc: PromptDocument) => doc.variants.find((v) => v.name === 'Pipeline')!
+  /** STEPS_DOC with prefilter reading the output of aspects. */
+  const READING_DOC: PromptDocument = {
+    ...STEPS_DOC,
+    variants: STEPS_DOC.variants.map((v) =>
+      v.name === 'Pipeline'
+        ? {
+            ...v,
+            steps: {
+              aspects: v.steps!.aspects,
+              prefilter: [{ ...v.steps!.prefilter[0], content: 'Screen {{ steps.aspects }}' }],
+            },
+          }
+        : v,
+    ),
+  }
+  const savedBody = async () => {
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(await within(dialog).findByRole('button', { name: /^confirm$/i }))
+    await waitFor(() => expect(putCalls()).toHaveLength(1))
+    return JSON.parse(String((putCalls()[0][1] as RequestInit).body)) as PromptDocument
+  }
+
+  it('adds a named step and opens its first message', async () => {
+    docBody = STEPS_DOC
+    renderEditor({ lang: 'en' })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: '+ step' }))
+    const field = screen.getByRole('textbox', { name: 'Name of the new step' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'answer{Enter}')
+
+    expect(screen.getByRole('group', { name: 'Step: answer' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /answer · \(empty\)/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await userEvent.type(screen.getByLabelText('user'), 'Answer it')
+    const body = await savedBody()
+    expect(Object.keys(pipeline(body).steps ?? {})).toEqual(['aspects', 'prefilter', 'answer'])
+    expect(pipeline(body).steps?.answer[0].content).toBe('Answer it')
+  })
+
+  it('edits name and model in the step pane and rewrites the references on request', async () => {
+    docBody = READING_DOC
+    renderEditor({ lang: 'en' })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: /^1\.\s*aspects/ }))
+    await userEvent.type(within(screen.getByTestId('step-pane')).getByLabelText('Model'), 'cheap')
+
+    const name = within(screen.getByTestId('step-pane')).getByLabelText('Name')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'split{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Rename step aspects to split' })
+    expect(dialog).toHaveTextContent('1 message reads this step as steps.aspects.')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rewrite references' }))
+
+    // The pane stays open under the new name.
+    expect(screen.getByRole('heading', { name: /Step · split/ })).toBeInTheDocument()
+    const body = await savedBody()
+    expect(Object.keys(pipeline(body).steps ?? {})).toEqual(['split', 'prefilter'])
+    expect(pipeline(body).step_models).toEqual({ split: 'cheap' })
+    expect(pipeline(body).steps?.prefilter[0].content).toBe('Screen {{ steps.split }}')
+  })
+
+  it('renames only on request and then blocks the save on the broken reference', async () => {
+    docBody = READING_DOC
+    renderEditor({ lang: 'en' })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: /^1\.\s*aspects/ }))
+    const name = within(screen.getByTestId('step-pane')).getByLabelText('Name')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'split{Enter}')
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Rename only' }),
+    )
+    expect(screen.getByTestId('save-blocked-steps')).toHaveTextContent(
+      'Step prefilter reads steps.aspects, which this variant does not have.',
+    )
+    expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled()
+  })
+
+  it('flags a reference that a move turned into a read of a later step', async () => {
+    docBody = READING_DOC
+    renderEditor({ lang: 'en' })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: 'Move step up: prefilter' }))
+    expect(screen.getByTestId('save-blocked-steps')).toHaveTextContent(
+      'Step prefilter reads steps.aspects, which runs after it.',
+    )
+    expect(screen.getByRole('button', { name: /^1\.\s*prefilter/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('confirms the removal of a step with content, naming its readers', async () => {
+    docBody = READING_DOC
+    renderEditor({ lang: 'en' })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove step: aspects' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Remove step aspects?' })
+    expect(dialog).toHaveTextContent('It holds 2 messages. Read by: prefilter.')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('group', { name: 'Step: aspects' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove step: aspects' }))
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }),
+    )
+    expect(screen.queryByRole('group', { name: 'Step: aspects' })).not.toBeInTheDocument()
+  })
+
+  it('removes an empty step nobody reads without asking', async () => {
+    docBody = STEPS_DOC
+    renderEditor({ lang: 'en' })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: '+ step' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new step' }), '{Enter}')
+    expect(screen.getByRole('group', { name: 'Step: step_3' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove step: step_3' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Step: step_3' })).not.toBeInTheDocument()
+  })
+})
+
+describe('turning a single prompt into a step chain', () => {
+  it("makes the variant's messages step_1 and adds the new step after them", async () => {
+    renderEditor({ lang: 'en' })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: '+ step' }))
+    expect(screen.getByText("The variant's messages become step step_1.")).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name of the new step' }), '{Enter}')
+    expect(screen.getByRole('group', { name: 'Step: step_1' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Step: step_2' })).toBeInTheDocument()
+  })
 })

@@ -21,10 +21,13 @@ export type PromptDraftAction =
   | { type: 'addVar'; variant: string; key: string }
   | { type: 'editVar'; variant: string; key: string; decl: PromptVarDecl }
   | { type: 'removeVar'; variant: string; key: string }
-  /** Adds a step at the end; a single-prompt variant's messages become its first step. */
-  | { type: 'addStep'; variant: string }
+  /** Adds step `name` at the end with one empty message; a single-prompt
+   * variant's messages become its first step, `step_1`, before it. */
+  | { type: 'addStep'; variant: string; name: string }
   | { type: 'removeStep'; variant: string; step: string }
-  | { type: 'renameStep'; variant: string; from: string; to: string }
+  /** With `rewriteReferences`, the variant's messages that read `from` read
+   * `to` instead -- except in template files another variant shares (`stepUsage`). */
+  | { type: 'renameStep'; variant: string; from: string; to: string; rewriteReferences?: boolean }
   | { type: 'moveStep'; variant: string; step: string; to: number }
   | { type: 'setStepModel'; variant: string; step: string; model: string | null }
   /** With `step`, `index` is into that step's messages instead of the variant's own. */
@@ -86,8 +89,18 @@ export function stepNamesOf(variant: PromptVariantDoc): string[] {
   return Object.keys(variant.steps ?? {})
 }
 
-/** The first `step_<n>` name that none of `taken` uses. */
-function freeStepName(taken: string[]): string {
+/** The name a converted single prompt's messages get. */
+export const FIRST_STEP = 'step_1'
+
+/** The step names an added step must not take: the steps there are, or --
+ * on a single prompt -- the `step_1` its messages are about to become. */
+export function takenStepNames(variant: PromptVariantDoc): string[] {
+  const names = stepNamesOf(variant)
+  return names.length > 0 ? names : [FIRST_STEP]
+}
+
+/** The first `step_<n>` name that none of `taken` uses: what a new step's name field starts with. */
+export function freeStepName(taken: string[]): string {
   let n = taken.length + 1
   while (taken.includes(`step_${n}`)) n++
   return `step_${n}`
@@ -111,6 +124,112 @@ function withoutStepModel(
 /** Every message of a variant: its own, then each step's. */
 export function allMessages(variant: PromptVariantDoc): PromptMessageDoc[] {
   return [...variant.messages, ...Object.values(variant.steps ?? {}).flat()]
+}
+
+/** Jinja's expression and statement blocks: a step is only read in there. */
+const JINJA_BLOCK = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g
+
+/** `steps.<name>` or `steps["<name>"]` / `steps['<name>']`, not part of a longer name. */
+const STEP_READ = /(?<![\w.])steps\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*(['"])([^'"]*)\2\s*\])/g
+
+/**
+ * The step names a template reads, as the server's `step_references` finds
+ * them: `steps.<name>` and `steps["<name>"]` inside `{{ }}` and `{% %}`. Text
+ * around the blocks is not read, so prose that mentions `steps.x` is not a
+ * reference.
+ */
+export function stepReferences(content: string): Set<string> {
+  const names = new Set<string>()
+  for (const block of content.match(JINJA_BLOCK) ?? []) {
+    for (const match of block.matchAll(STEP_READ)) names.add(match[1] ?? match[3])
+  }
+  return names
+}
+
+/** `content` with every read of step `from` reading step `to` instead. */
+export function rewriteStepReferences(content: string, from: string, to: string): string {
+  return content.replace(JINJA_BLOCK, (block) =>
+    block.replace(
+      STEP_READ,
+      (read, attr: string | undefined, quote: string | undefined, key: string | undefined) => {
+        if ((attr ?? key) !== from) return read
+        return attr !== undefined
+          ? `${read.slice(0, read.length - attr.length)}${to}`
+          : read.replace(`${quote}${key}${quote}`, `${quote}${to}${quote}`)
+      },
+    ),
+  )
+}
+
+/** The template files a message of another variant also points at. */
+function filesSharedWithOthers(doc: PromptDocument, variantName: string): Set<string> {
+  const files = new Set<string>()
+  for (const variant of doc.variants) {
+    if (variant.name === variantName) continue
+    for (const message of allMessages(variant)) {
+      if (message.source === 'file' && message.file) files.add(message.file)
+    }
+  }
+  return files
+}
+
+/** Who reads step `step` of a variant, for the rename and remove dialogs. */
+export type StepUsage = {
+  /** The other steps whose messages read it, in run order. */
+  readers: string[]
+  /** How many of the variant's messages read it. */
+  messages: number
+  /** Template files that read it but that another variant shares: a rename
+   * leaves them alone, since that variant may have a step of the same name. */
+  sharedFiles: string[]
+}
+
+export function stepUsage(doc: PromptDocument, variantName: string, step: string): StepUsage {
+  const variant = doc.variants.find((v) => v.name === variantName)
+  const shared = filesSharedWithOthers(doc, variantName)
+  const usage: StepUsage = { readers: [], messages: 0, sharedFiles: [] }
+  for (const [name, messages] of Object.entries(variant?.steps ?? {})) {
+    for (const message of messages) {
+      if (!stepReferences(message.content).has(step)) continue
+      usage.messages += 1
+      if (name !== step && !usage.readers.includes(name)) usage.readers.push(name)
+      if (message.source === 'file' && message.file && shared.has(message.file)) {
+        if (!usage.sharedFiles.includes(message.file)) usage.sharedFiles.push(message.file)
+      }
+    }
+  }
+  return usage
+}
+
+/** Whether a message holds anything a removal would lose. */
+export function hasContent(message: PromptMessageDoc): boolean {
+  return message.content.trim() !== '' || (message.source === 'file' && !!message.file)
+}
+
+/** What makes a step chain fail on save, found before the save is tried. */
+export type StepIssue =
+  | { step: string; kind: 'empty' }
+  | { step: string; kind: 'reference'; ref: string; reason: 'self' | 'later' | 'unknown' }
+
+/**
+ * The chain's configuration errors, as `step_reference_errors` and
+ * `PromptStep` report them on save: a step without a message, and a step that
+ * reads its own output, a later step's or one the variant does not have.
+ */
+export function stepChainIssues(variant: PromptVariantDoc): StepIssue[] {
+  const names = stepNamesOf(variant)
+  const issues: StepIssue[] = []
+  names.forEach((step, position) => {
+    const messages = variant.steps?.[step] ?? []
+    if (messages.length === 0) issues.push({ step, kind: 'empty' })
+    const read = new Set(messages.flatMap((m) => [...stepReferences(m.content)]))
+    for (const ref of [...read].sort()) {
+      if (names.slice(0, position).includes(ref)) continue
+      const reason = ref === step ? 'self' : names.includes(ref) ? 'later' : 'unknown'
+      issues.push({ step, kind: 'reference', ref, reason })
+    }
+  })
+  return issues
 }
 
 /**
@@ -253,20 +372,19 @@ export function promptDraftReducer(
 
     case 'addStep':
       return mapVariant(state, action.variant, (v) => {
-        const names = stepNamesOf(v)
-        if (names.length > 0) {
-          return { ...v, steps: { ...v.steps, [freeStepName(names)]: [emptyMessage()] } }
+        // Steps are found by name, so the new one must be valid and free.
+        if (!STEP_NAME.test(action.name) || takenStepNames(v).includes(action.name)) return v
+        if (stepNamesOf(v).length > 0) {
+          return { ...v, steps: { ...v.steps, [action.name]: [emptyMessage()] } }
         }
         // A variant has either messages or steps: its messages become the first step.
-        const first = freeStepName([])
-        const second = freeStepName([first])
         return {
           ...v,
           messages: [],
           steps: stepsFrom([
             // Step messages are named by position (`stepTabOf`), so they carry no uid.
-            [first, v.messages.map(({ uid: _uid, ...message }) => message)],
-            [second, [emptyMessage()]],
+            [FIRST_STEP, v.messages.map(({ uid: _uid, ...message }) => message)],
+            [action.name, [emptyMessage()]],
           ]),
         }
       })
@@ -283,27 +401,33 @@ export function promptDraftReducer(
         }
       })
 
-    case 'renameStep':
-      return mapVariant(state, action.variant, (v) => {
-        const names = stepNamesOf(v)
-        // Steps are found by name, so the new one must be valid and free.
-        if (!names.includes(action.from) || action.from === action.to) return v
-        if (!STEP_NAME.test(action.to) || names.includes(action.to)) return v
-        const model = v.step_models?.[action.from]
-        return {
-          ...v,
-          steps: stepsFrom(
-            Object.entries(v.steps ?? {}).map(([name, messages]) => [
-              name === action.from ? action.to : name,
-              messages,
-            ]),
-          ),
-          step_models:
-            model === undefined
-              ? v.step_models
-              : { ...withoutStepModel(v.step_models, action.from), [action.to]: model },
-        }
-      })
+    case 'renameStep': {
+      const variant = state.variants.find((v) => v.name === action.variant)
+      if (!variant) return state
+      const names = stepNamesOf(variant)
+      // Steps are found by name, so the new one must be valid and free.
+      if (!names.includes(action.from) || action.from === action.to) return state
+      if (!STEP_NAME.test(action.to) || names.includes(action.to)) return state
+      const shared = action.rewriteReferences ? filesSharedWithOthers(state, action.variant) : null
+      const rewrite = (message: PromptMessageDoc): PromptMessageDoc =>
+        shared && !(message.source === 'file' && message.file && shared.has(message.file))
+          ? { ...message, content: rewriteStepReferences(message.content, action.from, action.to) }
+          : message
+      const model = variant.step_models?.[action.from]
+      return mapVariant(state, action.variant, (v) => ({
+        ...v,
+        steps: stepsFrom(
+          Object.entries(v.steps ?? {}).map(([name, messages]) => [
+            name === action.from ? action.to : name,
+            messages.map(rewrite),
+          ]),
+        ),
+        step_models:
+          model === undefined
+            ? v.step_models
+            : { ...withoutStepModel(v.step_models, action.from), [action.to]: model },
+      }))
+    }
 
     case 'moveStep':
       return mapVariant(state, action.variant, (v) => {
