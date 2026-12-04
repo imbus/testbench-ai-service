@@ -210,6 +210,14 @@ export function applyEditorTheme(): void {
   set('focusBorder', accentFg && `#${accentFg}`)
   set('editorSuggestWidget.background', surface)
   set('editorSuggestWidget.selectedBackground', accent && `${accent}33`)
+  // The selected row's text and icon come from the base theme otherwise, and
+  // `vs` makes them white for its dark-blue selection: white on our light,
+  // translucent accent. Our own text colour reads on it in both themes.
+  set('editorSuggestWidget.foreground', text)
+  set('editorSuggestWidget.selectedForeground', text)
+  set('editorSuggestWidget.selectedIconForeground', text)
+  set('editorSuggestWidget.highlightForeground', `#${accentFg}`)
+  set('editorSuggestWidget.focusHighlightForeground', `#${accentFg}`)
   set('editorHoverWidget.background', surface)
   set('editorWidget.background', surface)
   monaco.editor.defineTheme(THEME, {
