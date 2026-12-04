@@ -173,8 +173,10 @@ export const en = {
   applied: 'Applied',
   noChanges: 'No changes to apply.',
   invalidDraft: 'These changes were not written:',
+  serverLoginTitle: 'Sign in at the new TestBench server',
   serverLoginNeeded:
-    'This change points the service at another TestBench server. To apply it, sign in there as an Administrator; every console session then moves to that server.',
+    'This change points the service at another TestBench server. It is applied only if you sign in there with an account that has the Administrator role. Every console session then moves to that server.',
+  serverLoginSubmit: 'Sign in and apply',
   restartNeeded: 'Some changes need a service restart to take effect.',
   restartWhich: 'Needs a restart:',
   restartNow: 'Restart now',

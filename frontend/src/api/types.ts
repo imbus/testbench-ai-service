@@ -116,6 +116,8 @@ export interface PreviewResponse {
   /** The edits change `tb_server_url`: applying them needs an Administrator
    * login at the new server. */
   server_login_required?: boolean
+  /** The server that login is made at, when `server_login_required`. */
+  new_tb_server_url?: string | null
 }
 
 /** Credentials for the TestBench server a config change points the service at. */

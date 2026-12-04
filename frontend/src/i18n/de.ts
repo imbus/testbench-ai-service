@@ -173,8 +173,10 @@ export const de = {
   applied: 'Übernommen',
   noChanges: 'Keine Änderungen zu übernehmen.',
   invalidDraft: 'Diese Änderungen wurden nicht geschrieben:',
+  serverLoginTitle: 'Am neuen TestBench-Server anmelden',
   serverLoginNeeded:
-    'Diese Änderung verbindet den Dienst mit einem anderen TestBench-Server. Melde dich dort als Administrator an, um sie zu übernehmen; alle Konsolen-Sitzungen wechseln danach auf diesen Server.',
+    'Diese Änderung verbindet den Dienst mit einem anderen TestBench-Server. Sie wird nur übernommen, wenn du dich dort mit einem Konto mit Administrator-Rolle anmeldest. Alle Konsolen-Sitzungen wechseln danach auf diesen Server.',
+  serverLoginSubmit: 'Anmelden und übernehmen',
   restartNeeded: 'Einige Änderungen werden erst nach einem Neustart wirksam.',
   restartWhich: 'Neustart erforderlich:',
   restartNow: 'Jetzt neu starten',

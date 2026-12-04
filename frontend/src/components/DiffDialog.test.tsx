@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DRAFT_STORAGE_KEY, DraftProvider } from '../state/draft'
@@ -334,10 +334,12 @@ describe('DiffDialog', () => {
 })
 
 describe('DiffDialog — changing the TestBench server', () => {
+  const NEW_URL = 'https://new:9443/api/'
   const PREVIEW_SERVER = {
     ...PREVIEW_OK,
     restart_required: [],
     server_login_required: true,
+    new_tb_server_url: NEW_URL,
     diffs: [
       {
         path: '/tmp/config.toml',
@@ -347,60 +349,110 @@ describe('DiffDialog — changing the TestBench server', () => {
       },
     ],
   }
+  const APPLIED = {
+    written: ['/tmp/config.toml'],
+    backup: null,
+    restart_required: [],
+    reloaded: true,
+    in_flight_tasks: 0,
+    reload_detail: null,
+    session: {
+      username: 'b.admin',
+      roles: ['Administrator'],
+      is_admin: true,
+      tb_server_url: NEW_URL,
+      has_user_key: true,
+    },
+  }
 
-  it('asks for an Administrator login at the new server before it lets the change apply', async () => {
+  async function openLogin() {
+    await screen.findByText(/tb_server_url = "https:\/\/new/)
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    return screen.findByRole('dialog', { name: 'Sign in at the new TestBench server' })
+  }
+
+  it('opens a login for the new server instead of applying straight away', async () => {
     fetchMock.mockResolvedValue(jsonResponse(PREVIEW_SERVER))
-
     renderDialog()
 
-    expect(await screen.findByText(/sign in there as an Administrator/i)).toBeInTheDocument()
-    const apply = screen.getByRole('button', { name: 'Apply' })
-    expect(apply).toBeDisabled()
+    const login = await openLogin()
 
-    await userEvent.type(screen.getByLabelText('Username'), 'b.admin')
-    await userEvent.type(screen.getByLabelText('Password'), 'secret')
-
-    expect(apply).toBeEnabled()
+    expect(login).toHaveTextContent(NEW_URL)
+    // Only the preview went out: nothing is applied before the login.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('sends the login along with the edits', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse(PREVIEW_SERVER)).mockResolvedValueOnce(
-      jsonResponse({
-        written: ['/tmp/config.toml'],
-        backup: null,
-        restart_required: [],
-        reloaded: true,
-        in_flight_tasks: 0,
-        reload_detail: null,
-        session: {
-          username: 'b.admin',
-          roles: ['Administrator'],
-          is_admin: true,
-          tb_server_url: 'https://new:9443/api/',
-          has_user_key: true,
-        },
-      }),
-    )
+  it('applies with the login and closes once the new server accepted it', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(PREVIEW_SERVER))
+      .mockResolvedValueOnce(jsonResponse(APPLIED))
     const onClose = vi.fn()
     renderDialog(onClose)
 
-    await screen.findByText(/sign in there as an Administrator/i)
-    await userEvent.type(screen.getByLabelText('Username'), 'b.admin')
-    await userEvent.type(screen.getByLabelText('Password'), 'secret')
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    const login = await openLogin()
+    await userEvent.type(within(login).getByLabelText('Username'), 'b.admin')
+    await userEvent.type(within(login).getByLabelText('Password'), 'secret')
+    await userEvent.click(within(login).getByRole('button', { name: 'Sign in and apply' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     const body = JSON.parse(fetchMock.mock.calls[1][1].body)
     expect(body.server_login).toEqual({ username: 'b.admin', password: 'secret' })
   })
 
-  it('asks for no login when the server stays the same', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(PREVIEW_OK))
+  it('keeps the login open and says why when the new server refuses', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(PREVIEW_SERVER)).mockResolvedValueOnce(
+      jsonResponse(
+        {
+          detail: {
+            message: 'The TestBench server was not changed.',
+            issues: [
+              {
+                path: 'tb_server_url',
+                message: "'b.admin' is not an Administrator at https://new:9443/api/.",
+                toml_section: '',
+              },
+            ],
+          },
+        },
+        422,
+      ),
+    )
+    const onClose = vi.fn()
+    renderDialog(onClose)
 
+    const login = await openLogin()
+    await userEvent.type(within(login).getByLabelText('Username'), 'b.admin')
+    await userEvent.type(within(login).getByLabelText('Password'), 'secret')
+    await userEvent.click(within(login).getByRole('button', { name: 'Sign in and apply' }))
+
+    expect(await within(login).findByText(/is not an Administrator/)).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the diff when the login is cancelled', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(PREVIEW_SERVER))
     renderDialog()
 
+    const login = await openLogin()
+    await userEvent.click(within(login).getByRole('button', { name: 'Cancel' }))
+
+    expect(
+      screen.queryByRole('dialog', { name: 'Sign in at the new TestBench server' }),
+    ).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies an unrelated change without asking for a login', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(PREVIEW_OK))
+      .mockResolvedValueOnce(jsonResponse({ ...APPLIED, session: null }))
+    const onClose = vi.fn()
+    renderDialog(onClose)
+
     await screen.findByText(/-port = 8010/)
-    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(screen.queryByRole('dialog', { name: /Sign in/ })).not.toBeInTheDocument()
   })
 })

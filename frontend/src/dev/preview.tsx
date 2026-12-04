@@ -452,6 +452,35 @@ const JOBS = [
 FIXTURES['/admin/api/jobs'] = JOBS.map(({ report: _report, ...summary }) => summary)
 for (const job of JOBS) FIXTURES[`/admin/api/jobs/${job.job_id}`] = job
 
+// A queued change of tb_server_url, so the diff dialog and the login it opens
+// for the new server can be looked at (queue the edit on the Service screen).
+FIXTURES['/admin/api/config/preview'] = {
+  valid: true,
+  issues: [],
+  diffs: [
+    {
+      path: 'C:/TestBenchAIService/config.toml',
+      diff: [
+        '--- C:/TestBenchAIService/config.toml',
+        '+++ C:/TestBenchAIService/config.toml',
+        '@@ -1,3 +1,3 @@',
+        ' [testbench-ai-service]',
+        '-tb_server_url = "https://tb.example.com:9443/api/"',
+        '+tb_server_url = "https://tb-neu.example.com:9443/api/"',
+        ' port = 8010',
+        '',
+      ].join('\n'),
+      added: 1,
+      removed: 1,
+    },
+  ],
+  restart_required: [],
+  in_flight_tasks: 0,
+  toml: '',
+  server_login_required: true,
+  new_tb_server_url: 'https://tb-neu.example.com:9443/api/',
+}
+
 window.fetch = (async (input: RequestInfo | URL) => {
   const url = String(typeof input === 'string' ? input : ((input as Request).url ?? input))
   const path = url.split('?')[0]

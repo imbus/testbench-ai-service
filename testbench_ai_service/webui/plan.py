@@ -99,6 +99,9 @@ def plan_change(
             in_flight_tasks=0,
             toml=redact_toml_text(proposed_text),
             server_login_required=changes_server(running, candidate),
+            new_tb_server_url=(
+                candidate.tb_server_url if changes_server(running, candidate) else None
+            ),
         ),
         proposed_text,
         has_write,

@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Button } from 'primereact/button'
-import { InputText } from 'primereact/inputtext'
 import { Message } from 'primereact/message'
-import { Password } from 'primereact/password'
 import type { ApiError } from '../api/client'
 import { useApply, usePreview } from '../api/mutations'
-import type { ConfigIssue } from '../api/types'
+import type { ConfigIssue, ServerLogin } from '../api/types'
 import { useTranslation } from 'react-i18next'
 import { useDraft } from '../state/draft'
 import { useReplaceSession } from '../state/session'
 import { Modal } from './Modal'
+import { ServerLoginDialog } from './ServerLoginDialog'
 
 /** What IssueList needs — a preview's `ConfigIssue` and a validated apply-rejection entry both satisfy this. */
 interface RenderableIssue {
@@ -67,6 +66,12 @@ function toFieldIssues(issues: RenderableIssue[] | null): ConfigIssue[] {
     }))
 }
 
+/** Why the new server refused: the `tb_server_url` issue, else the summary. */
+function serverLoginError(error: ApiError): string {
+  const issue = issuesOf(error.detail)?.find((entry) => entry.path === 'tb_server_url')
+  return issue?.message ?? error.message
+}
+
 function IssueList({ issues }: { issues: RenderableIssue[] }) {
   return (
     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
@@ -101,8 +106,8 @@ export function DiffDialog({
   const preview = usePreview()
   const apply = useApply()
   const replaceSession = useReplaceSession()
-  const [serverUser, setServerUser] = useState('')
-  const [serverPassword, setServerPassword] = useState('')
+  // Open while the operator signs in at the new server (a tb_server_url change).
+  const [serverLoginOpen, setServerLoginOpen] = useState(false)
 
   useEffect(() => {
     preview.mutate(draft.edits)
@@ -113,7 +118,6 @@ export function DiffDialog({
 
   const data = preview.data
   const needsServerLogin = !!data?.valid && !!data.server_login_required
-  const serverLoginMissing = needsServerLogin && (!serverUser || !serverPassword)
   const applyIssues = apply.isError ? issuesOf((apply.error as ApiError).detail) : null
 
   useEffect(() => {
@@ -142,10 +146,18 @@ export function DiffDialog({
     if (issues) onIssues(toFieldIssues(issues))
   }, [apply.error, onIssues])
 
+  // A server change is not applied from here: Apply opens the login for the
+  // new server, and that login applies -- with its credentials -- on submit.
   const onApply = () => {
-    const serverLogin = needsServerLogin
-      ? { username: serverUser, password: serverPassword }
-      : undefined
+    if (needsServerLogin) {
+      apply.reset()
+      setServerLoginOpen(true)
+      return
+    }
+    applyWith(undefined)
+  }
+
+  const applyWith = (serverLogin: ServerLogin | undefined) => {
     apply.mutate(
       { edits: draft.edits, serverLogin },
       {
@@ -161,6 +173,7 @@ export function DiffDialog({
           // that exact case the reason cannot be written to the log, so this
           // dialog is the operator's only channel for it. Stay open to show it
           // instead of closing out from under the message.
+          setServerLoginOpen(false)
           if (!response.reload_detail) onClose()
         },
       },
@@ -239,42 +252,6 @@ export function DiffDialog({
         </div>
       )}
 
-      {needsServerLogin && !apply.isSuccess && (
-        <Message
-          severity="warn"
-          style={{ justifyContent: 'flex-start' }}
-          content={
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
-              <div>{t('serverLoginNeeded')}</div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <div className="field" style={{ flex: 1, minWidth: 180 }}>
-                  <label htmlFor="server-login-user">{t('username')}</label>
-                  <InputText
-                    id="server-login-user"
-                    autoComplete="off"
-                    style={{ width: '100%' }}
-                    value={serverUser}
-                    onChange={(event) => setServerUser(event.target.value)}
-                  />
-                </div>
-                <div className="field" style={{ flex: 1, minWidth: 180 }}>
-                  <label htmlFor="server-login-pass">{t('password')}</label>
-                  <Password
-                    inputId="server-login-pass"
-                    feedback={false}
-                    autoComplete="off"
-                    value={serverPassword}
-                    onChange={(event) => setServerPassword(event.target.value)}
-                    style={{ display: 'flex' }}
-                    inputStyle={{ width: '100%' }}
-                  />
-                </div>
-              </div>
-            </div>
-          }
-        />
-      )}
-
       {data && data.in_flight_tasks > 0 && (
         <div style={{ fontSize: 13 }}>{t('inFlight', { count: data.in_flight_tasks })}</div>
       )}
@@ -299,7 +276,7 @@ export function DiffDialog({
         </div>
       )}
 
-      {apply.isError && (
+      {apply.isError && !serverLoginOpen && (
         <Message
           severity="error"
           style={{ justifyContent: 'flex-start' }}
@@ -319,10 +296,22 @@ export function DiffDialog({
             type="button"
             label={apply.isPending ? t('applying') : t('apply')}
             onClick={onApply}
-            disabled={apply.isPending || serverLoginMissing}
+            disabled={apply.isPending}
           />
         )}
       </div>
+      {serverLoginOpen && data?.new_tb_server_url && (
+        <ServerLoginDialog
+          url={data.new_tb_server_url}
+          busy={apply.isPending}
+          error={apply.isError ? serverLoginError(apply.error as ApiError) : null}
+          onSubmit={(username, password) => applyWith({ username, password })}
+          onCancel={() => {
+            apply.reset()
+            setServerLoginOpen(false)
+          }}
+        />
+      )}
     </Modal>
   )
 }

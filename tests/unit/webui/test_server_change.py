@@ -99,6 +99,7 @@ def test_preview_says_a_server_change_needs_a_login(web):
 
     assert body["valid"] is True
     assert body["server_login_required"] is True
+    assert body["new_tb_server_url"] == NEW_URL
 
 
 def test_preview_of_an_unrelated_change_needs_no_login(web):
@@ -109,6 +110,7 @@ def test_preview_of_an_unrelated_change_needs_no_login(web):
     ).json()
 
     assert body["server_login_required"] is False
+    assert body["new_tb_server_url"] is None
 
 
 def test_a_server_change_without_a_login_is_refused_and_not_written(web, config_file):

@@ -60,14 +60,16 @@ cannot leave a file the service will not boot from.
 
 Being an administrator of one TestBench says nothing about another, so a change
 of `tb_server_url` is only applied after you prove you administer the new
-server. When the queued changes point the service at a different server, the
-diff dialog asks for a username and password for that server:
+server. When the queued changes point the service at a different server,
+**Apply** in the diff dialog does not write them yet. It opens a login for the
+new server instead, naming its URL. Enter a username and password for that
+server and choose **Sign in and apply**:
 
 - The console signs in at the **new** server with the TLS settings the change
   would use. The account must have the **Administrator** role there.
 - If the sign-in fails, the server is unreachable, or the account is not an
-  Administrator, nothing is written. The reason is shown in the dialog and
-  marked against the `tb_server_url` field.
+  Administrator, nothing is written. The login stays open and says why, so you
+  can try other credentials; **Cancel** returns to the diff.
 - Once the change is written, every console session ends, because they all
   belong to the old server. You continue straight away, signed in with the
   account you just entered. Everyone else signs in again, against the new

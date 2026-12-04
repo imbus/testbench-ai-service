@@ -246,6 +246,8 @@ class PreviewResponse(BaseModel):
     server_login_required: bool = False
     """True when the edits change ``tb_server_url``: applying them then needs an
     Administrator login at the new server (``ConfigEditsRequest.server_login``)."""
+    new_tb_server_url: str | None = None
+    """The server that login has to be made at, when ``server_login_required``."""
 
 
 class ApplyResponse(BaseModel):
