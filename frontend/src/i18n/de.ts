@@ -89,6 +89,7 @@ export const de = {
   raw: 'config.toml (roh)',
   login: 'Anmelden',
   consoleSubtitle: 'Konfigurationskonsole',
+  footerVersion: 'Version {{version}}',
   loginHint:
     'Das JWT wird gegen die TestBench-REST-API geprüft. Admin: Vollzugriff · Testmanager: nur lesend.',
   username: 'Benutzername',

@@ -1,3 +1,4 @@
+import { FOOTER_HEIGHT } from '../components/Footer'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useBlocker, useParams } from 'react-router-dom'
 import { Button } from 'primereact/button'
@@ -1309,7 +1310,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        height: 'calc(100vh - 52px)',
+        height: `calc(100vh - 52px - ${FOOTER_HEIGHT}px)`,
         minHeight: 600,
       }}
     >

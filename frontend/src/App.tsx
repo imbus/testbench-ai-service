@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Message } from 'primereact/message'
+import { Footer } from './components/Footer'
 import { NavRail } from './components/NavRail'
 import { PendingBanner } from './components/PendingBanner'
 import { RestartBanner } from './components/RestartBanner'
@@ -171,6 +172,7 @@ export function App() {
             </Routes>
           </main>
         </div>
+        <Footer version={service?.version} />
       </div>
     </DraftProvider>
   )

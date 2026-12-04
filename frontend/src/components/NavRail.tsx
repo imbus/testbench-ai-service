@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import { Badge } from 'primereact/badge'
 import { useTranslation } from 'react-i18next'
 import { type Translations } from '../i18n'
+import { FOOTER_HEIGHT } from './Footer'
 
 interface NavItem {
   key: string
@@ -110,12 +111,12 @@ export function NavRail({
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
-        // Below the 52px top bar, so a long matrix scrolls under a rail that
+        // Between the 52px top bar and the footer, so a long matrix scrolls under a rail that
         // stays where the operator left it.
         position: 'sticky',
         top: 52,
         alignSelf: 'flex-start',
-        height: 'calc(100vh - 52px)',
+        height: `calc(100vh - 52px - ${FOOTER_HEIGHT}px)`,
       }}
     >
       {NAV_ITEMS.map((item) => {

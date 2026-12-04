@@ -88,6 +88,7 @@ export const en = {
   raw: 'Raw config.toml',
   login: 'Sign in',
   consoleSubtitle: 'Configuration console',
+  footerVersion: 'Version {{version}}',
   loginHint:
     'The JWT is validated against the TestBench REST API. Admin: full access · Test manager: read-only.',
   username: 'Username',
