@@ -134,7 +134,7 @@ export function AgentArgsSection({
 
   return (
     <section
-      className="blueprint"
+      className="blueprint card-surface"
       data-testid={`agent-args-${agentKey}`}
       style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column' }}
     >

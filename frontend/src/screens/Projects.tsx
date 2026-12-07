@@ -225,7 +225,6 @@ function ProjectCard({
   const navigate = useNavigate()
 
   const block = valueAt(running, projectPath(name))
-  const declared = block !== undefined
   const globalLanguage = valueAt(running, 'language')
 
   // What the header chip counts: every key this project's block carries. The
@@ -383,6 +382,7 @@ function ProjectCard({
                   }
                   label={`${agentKey} · ${name}`}
                   readOnly={!isAdmin}
+                  clearable={false}
                 >
                   <span
                     style={{
@@ -432,15 +432,6 @@ function ProjectCard({
             label={t('projectAgentVars')}
             onClick={() => navigate(`/admin/projects/${encodeURIComponent(name)}/agents`)}
           />
-          {isAdmin && declared && (
-            <Button
-              type="button"
-              text
-              size="small"
-              label={t('removeAllOverrides')}
-              onClick={() => draft.unsetSubtree(projectPath(name))}
-            />
-          )}
         </div>
       </Card>
     </section>

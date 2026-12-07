@@ -130,7 +130,7 @@ export function ProjectAgents({
         return (
           <section
             key={agentKey}
-            className="blueprint"
+            className="blueprint card-surface"
             data-testid={`project-agent-${agentKey}`}
             style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}
           >

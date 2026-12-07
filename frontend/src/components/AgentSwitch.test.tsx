@@ -21,11 +21,13 @@ function Harness({
   inherited = true,
   savedConfig = {},
   readOnly = false,
+  clearable,
 }: {
   saved: unknown
   inherited?: boolean
   savedConfig?: Record<string, unknown>
   readOnly?: boolean
+  clearable?: boolean
 }) {
   return (
     <DraftProvider saved={savedConfig}>
@@ -35,6 +37,7 @@ function Harness({
         inherited={inherited}
         label="reviewer for Release 2.0"
         readOnly={readOnly}
+        clearable={clearable}
       />
       <Edits />
     </DraftProvider>
@@ -82,6 +85,18 @@ describe('reading the current state', () => {
     expect(toggle()).toHaveAttribute('aria-checked', 'false')
     expect(toggle()).toHaveAttribute('data-state', 'off')
     expect(clear()).toBeInTheDocument()
+  })
+
+  it('offers no "Clear override" when not clearable', () => {
+    render(
+      <Harness
+        saved={false}
+        clearable={false}
+        savedConfig={{ projects: { 'Release 2.0': { agents: { reviewer: { enabled: false } } } } }}
+      />,
+    )
+    expect(toggle()).toHaveAttribute('data-state', 'off')
+    expect(clear()).not.toBeInTheDocument()
   })
 })
 

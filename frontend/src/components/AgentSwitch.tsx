@@ -19,7 +19,9 @@ const SWITCH_ROOT = { role: undefined, 'aria-checked': undefined }
  * explicit override. A project override in `config.toml` is sparse -- a project
  * that says nothing inherits -- so two states alone would make "no opinion"
  * unreachable once an override is set. While one exists a "Clear override"
- * button sits beside the switch and queues its removal.
+ * button sits beside the switch and queues its removal, unless the caller
+ * turns it off with `clearable={false}` (the Projects screen does; the agent
+ * matrix keeps it, so inheriting stays reachable).
  */
 export function AgentSwitch({
   path,
@@ -27,6 +29,7 @@ export function AgentSwitch({
   inherited,
   label,
   readOnly = false,
+  clearable = true,
   children,
 }: {
   /** Edit path this switch writes to — already tokenizer-quoted by the caller. */
@@ -38,6 +41,8 @@ export function AgentSwitch({
   /** Names the switch for assistive tech. */
   label: string
   readOnly?: boolean
+  /** Offer the "Clear override" button while an override exists. */
+  clearable?: boolean
   /** Row content between the switch and its state caption (the agent's name). */
   children?: ReactNode
 }) {
@@ -91,7 +96,7 @@ export function AgentSwitch({
       >
         {caption}
       </span>
-      {overridden && !readOnly && (
+      {overridden && clearable && !readOnly && (
         <Button
           type="button"
           text

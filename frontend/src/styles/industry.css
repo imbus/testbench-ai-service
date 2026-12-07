@@ -110,6 +110,11 @@ h4 {
    (overflow:hidden); a blueprint wrapper draws its registration marks
    outside the box, so when both classes share a wrapper the frame must
    win. */
+/* A blueprint frame that is a card: raise it off the page background, which
+   in the light theme is the same white as a bare frame. */
+.blueprint.card-surface {
+  background: var(--color-surface);
+}
 .blueprint.halftone,
 .blueprint.plate,
 .blueprint.duotone {
@@ -630,7 +635,7 @@ textarea.input {
   padding: var(--space-3) calc(var(--space-3) * 1.4);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
-  background: var(--color-bg);
+  background: var(--color-surface);
 }
 .var-card-head {
   display: flex;

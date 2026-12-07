@@ -9,11 +9,8 @@ projects TestBench reports and the projects `config.toml` mentions. A project
 that is in your configuration but not in TestBench is flagged: usually it has
 been renamed or deleted there, and its overrides are no longer doing anything.
 
-Each card carries the project's `language` override, a three-state toggle per
-agent, **Agent variables**, and **Remove all overrides**, which deletes the
-whole project block in a single change — including anything else the block
-holds, such as an `llm_config`. The navigation shows how many projects have
-overrides.
+Each card carries the project's `language` override, a switch per agent, and
+**Agent variables**. The navigation shows how many projects have overrides.
 
 ![The Projects screen](images/projects.png)
 
@@ -27,7 +24,10 @@ The three states of an agent toggle are deliberate and different:
 | Off         | The project explicitly disables this agent                   |
 | On          | The project explicitly enables this agent                    |
 
-Clicking cycles through all three, so an override can always be taken back off.
+Clicking the switch sets an explicit **On** or **Off** for the project. The
+Projects screen does not take an override back off: to let an agent inherit
+again, use **Clear override** in the agent's project column of the
+[Matrix view](agents.md#matrix-view).
 
 <video
   src={require('./images/project-overrides.webm').default}
@@ -46,9 +46,7 @@ returns it to inheriting. Changes are queued and applied as described in
 Per-project `llm_config` is not shown here: pick a project's model per agent
 in the agent's expanded row on the [Agents](agents.md) screen, and edit the rest
 of the project's `llm_config` on the [LLM provider](llm-provider.md#per-project)
-screen. Note that **Remove all overrides** deletes the whole project block, so
-an `llm_config` the project carries goes with it — the preview diff shows
-exactly what would be removed.
+screen.
 
 ## A project's agent variables
 

@@ -218,16 +218,6 @@ describe('a project card', () => {
     expect(edits()).toEqual({ 'projects.Fresh.agents.explainer.enabled': true })
   })
 
-  it('removes every override for the project as a single edit', async () => {
-    renderProjects()
-    await ready()
-    const card = screen.getByTestId('project-Alpha')
-    await userEvent.click(within(card).getByRole('button', { name: /remove all overrides/i }))
-    // One null on the project table: the server reads it as "delete the key",
-    // which is exactly "this project has no overrides at all".
-    expect(edits()).toEqual({ 'projects.Alpha': null })
-  })
-
   it('offers no removal for a project that has no config block', async () => {
     renderProjects()
     await ready()
@@ -385,17 +375,11 @@ describe('a config payload with nothing in it', () => {
 // --- one draft, one meaning ---------------------------------------------
 
 describe('removing every override for a project', () => {
-  it('drops the edits queued inside that project', async () => {
+  it('is not offered on the project card', async () => {
     renderProjects()
     await ready()
     const alpha = within(screen.getByTestId('project-Alpha'))
-
-    await userEvent.click(alpha.getByRole('switch', { name: /reviewer · Alpha/ }))
-    await userEvent.click(alpha.getByRole('button', { name: 'Remove all overrides' }))
-
-    // Not both: the server refuses an overlay carrying a path and a prefix of
-    // it, so preview and apply would 400 with no way back but Discard all.
-    expect(edits()).toEqual({ 'projects.Alpha': null })
+    expect(alpha.queryByRole('button', { name: 'Remove all overrides' })).not.toBeInTheDocument()
   })
 })
 

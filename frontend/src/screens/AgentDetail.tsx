@@ -193,7 +193,7 @@ export function AgentDetail({
         />
       )}
 
-      <div className="blueprint" data-testid="agent-settings" style={{ padding: '4px 14px' }}>
+      <div className="blueprint card-surface" data-testid="agent-settings" style={{ padding: '4px 14px' }}>
         <i className="corner tl" />
         <i className="corner tr" />
         <i className="corner bl" />
