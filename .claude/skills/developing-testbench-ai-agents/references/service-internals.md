@@ -28,18 +28,23 @@ missing or malformed `scope` returns `401`. Everything after the route uses
 |---|---|---|---|
 | language | `language` | `[testbench-ai-service.projects."<name>"] language` | `language` |
 | LLM | `llm_config` | `projects."<name>".llm_config` | `llm_config` |
-| prompt file/variant/vars | `prompt_config` | `projects."<name>".agents.<key>.prompt` | `agents.<key>.prompt` |
+| agent definition file | `prompt_config.file` | `projects."<name>".agents.<key>.agent_file` (fork) | `agents.<key>.agent_file` |
+| variant | `prompt_config.variant` | `projects."<name>".agents.<key>.variant` | definition's `default_variant` |
+| vars | `prompt_config.vars` (per key) | — (a fork's `default_value`) | `default_value` in the definition |
+| args | — | `projects."<name>".agents.<key>.args` (merged per key) | `agents.<key>.args` |
 | agent enabled | — | `projects."<name>".agents.<key>.enabled` | `agents.<key>.enabled` |
+| endpoint/class | — | the fork's `endpoint_path`/`class_path` | the definition's |
 
 - Project overrides are keyed by the project **name** (resolved via `GET 2/projects/{key}`),
   not by its key.
-- Merges are field-wise (`model_dump(exclude_unset=True)`): a request `prompt_config` with only
-  `variant` keeps the configured `file` and `vars`. `vars` is one field, so it is replaced as a
-  **whole dict**: a request with any `vars` drops every configured preset, even for keys it
-  didn't send.
-- A request `prompt_config.file` replaces the configured prompt and is not schema-checked.
-- The prompt file is resolved as `prompts_dir/<language>/<file>`, falling back to
-  `prompts_dir/<file>`. Give each language its own file under the same relative path.
+- `utils/config.get_prompt_config` assembles the run's `PromptConfig` (not a `config.toml`
+  model): request fields override field-wise (`model_dump(exclude_unset=True)`); `vars` come
+  only from the request.
+- A request `prompt_config.file` replaces the configured agent definition and is not
+  schema-checked.
+- The agent definition is resolved as `prompts_dir/<language>/<file>`, falling back to
+  `prompts_dir/<file>`. Give each language its own file under the same relative path; a fork's
+  config value carries its language (`en/<key>__<slug>/agent.yaml`).
 
 ## LLM layer (`llm/`)
 
@@ -78,7 +83,7 @@ missing or malformed `scope` returns `401`. Everything after the route uses
   when output looks wrong.
 - An undefined value (`{{ agent.missing }}`, an unset `vars.x`) renders as empty, without an
   error.
-- `vars` semantics (strings only, `default_value` not applied, `required` bug): see
+- `vars` semantics (request values strings only, `default_value` fills unsent vars, `required` bug): see
   `prompts-and-plugin.md`.
 - Trigger-time validation (`agents/routes.validate_template_and_agent_vars`): every
   `agent.<key>` used in any variant must be a key of `AGENT_DATA_CLASS` → else `422`. Nested

@@ -5,8 +5,8 @@ title: Agents
 # Agents
 
 The **Agents** screen lists every agent the service knows about, with a switch
-for each one, its endpoint path, and how many projects override it. Expanding a
-row names those projects.
+for each one, its endpoint path, its agent definition (`agent_file`), and how
+many projects override it. Expanding a row names those projects.
 
 ![The Agents screen](images/agents.png)
 
@@ -19,7 +19,7 @@ every other agent alone. Changes are queued and applied as described in
 
 The **Model** column shows the model each agent runs on. An inherited model is
 underlined with a dashed line and names where it comes from: the global entry,
-the project's or the global LLM default, or the prompt. A model set for this
+the project's or the global LLM default, or the prompt variant. A model set for this
 agent is bold and marked as an own value. Clicking the model opens a searchable
 list per provider; a provider without an API key is marked, since runs with its
 models fail. **Inherit** at the top removes the agent's own entry again.
@@ -57,45 +57,38 @@ are looking at — nothing is written until you change a field and apply.
 
 ![Picking a project scope with +](images/agent-scope-picker.png)
 
-In each scope you can set:
+In the **Global** scope you can set:
 
 - whether the agent is **enabled**;
-- the **prompt file**, relative to `prompts_dir/<language>/`;
-- the prompt **variant**, as a list of the variants that prompt actually
-  declares;
-- the model the agent runs on in this scope;
-- the prompt **variables**, each rendered as the control its declaration calls
-  for — a number box, a checkbox, a list of allowed values, or a text area;
+- its **agent file**, the agent definition (`agent.yaml`), relative to
+  `prompts_dir/<language>/`;
+- the model the agent runs on;
 - the **agent variables**, the agent's `args` table (for example
   `max_requirements` or `rm_service_url`), each rendered as the control its
   type calls for.
 
-### Prompt file and variant
+A project scope adds the **variant** of the agent definition the project uses;
+see [Project scope](#project-scope).
 
-The variant list and the variable types come from the prompt YAML itself, not
-from `config.toml`. If the prompt file cannot be read the console says so and
-leaves the variant as a free-text field, so you can still correct the path that
-caused it. The same happens for a prompt file configured as an absolute path
+There is no global variant: the agent definition's own `default_variant`
+applies until a project chooses another one. Prompt variables are not set on
+this screen either. Their defaults are declared in the agent definition and
+edited in the [prompt editor](prompts.md); the TestBench plugin sends the
+values for each run.
+
+### Agent file and variant
+
+The variant list comes from the agent definition itself, not from
+`config.toml`. If the agent file cannot be read the console says so and leaves
+the variant as a free-text field, so you can still correct the path that
+caused it. The same happens for an agent file configured as an absolute path
 outside `prompts_dir`: the service runs it, but the console will not read
 outside that directory, so it shows the variant as free text.
-
-### Prompt variables
-
-Prompt **variables** in a project scope are all-or-nothing. As soon as a project
-sets one variable, its `vars` table replaces the global one entirely rather than
-merging with it, so any variable the project does not name falls back to the
-prompt's own default and not to the global value. The screen says so when it
-applies.
-
-A variable that is set in `config.toml` but not declared by the selected variant
-is still shown, flagged, so a value the prompt will ignore cannot hide in the
-file.
 
 ### Agent variables
 
 Which **agent variables** exist, with their types, defaults and descriptions,
-comes from the agent class (its `ARGS_CLASS`). Unlike prompt variables they
-merge key by key: a project that sets one agent variable keeps the global value
+comes from the agent class (its `ARGS_CLASS`). They merge key by key: a project that sets one agent variable keeps the global value
 of every other, and a key that neither the project nor the global table sets
 falls back to the agent's own default. Each field says which value applies.
 
@@ -106,31 +99,40 @@ A change takes effect with **Apply**, without a restart.
 
 ### Project scope
 
-In a project scope every field shows what it inherits and from where, and
-**Clear override** returns it to inheriting. The screen resolves the prompt in
-the project's language, so a project with `language = "de"` shows the German
-agent name and prompt variables:
+In a project scope you set whether the agent is **enabled** for the project,
+the **variant** of the agent definition it uses, and the project's own **agent
+file** — the path of its fork, if it has one. The variant is a list of the
+variants the project's agent definition declares: the fork's when the project
+has one, otherwise the global agent file's. Left empty, the definition's
+`default_variant` applies, and the field says so.
+
+Every field shows what it inherits and from where, and **Clear override**
+returns it to inheriting. The screen resolves the agent definition in the
+project's language, so a project with `language = "de"` shows the German agent
+name and variants:
 
 ![An agent in a project scope](images/agent-project-scope.png)
 
 In a project scope an administrator also gets **Give this project its own
-prompt**, which copies the prompt this project loads and points the project at
-the copy. See [Giving a project its own copy of a
+prompt**, which copies the agent definition this project loads and points the
+project at the copy. See [Giving a project its own copy of a
 prompt](prompts.md#giving-a-project-its-own-copy-of-a-prompt). It is on the
 agent screen rather than on the Projects screen because a fork is per agent,
 and the agent screen is the only place a project's effective prompt language is
 already resolved.
 
-### Not editable here
+### Endpoint and class
 
-`endpoint_path` and `class_path` are shown but not editable. Defining an agent
+An agent's `endpoint_path` and `class_path` are part of its agent definition,
+not of `config.toml`, so the agent screen does not show them. The
+[prompt editor](prompts.md#the-editor) shows both read-only: defining an agent
 means shipping a Python class, which is a deployment rather than a
-configuration change, and a typo in either one stops the service from starting.
-Edit them in `config.toml` directly; both need a restart to take effect.
+configuration change, and changing either one needs a restart. The Agents list
+shows the endpoint each agent is running on.
 
 :::note
 An agent cannot be removed by leaving it out of `config.toml` — every built-in
 agent is always present. Set `enabled = false` instead. A disabled agent
-registers no endpoint, so the effect is the same, and its prompt file and class
-path are no longer checked at startup.
+registers no endpoint, so the effect is the same, and its agent definition and
+class are no longer checked at startup.
 :::

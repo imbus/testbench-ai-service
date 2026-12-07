@@ -46,6 +46,8 @@ class TestPromptDefinition:
     def test_valid_definition(self):
         defn = PromptDefinition(
             name="my-prompt",
+            endpoint_path="/x",
+            class_path="a.B",
             default_model="gpt-4o",
             default_variant="v1",
             variants=[self._make_variant()],
@@ -54,13 +56,22 @@ class TestPromptDefinition:
 
     def test_empty_variants_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            PromptDefinition(name="p", default_model="gpt-4o", default_variant="v1", variants=[])
+            PromptDefinition(
+                name="p",
+                endpoint_path="/x",
+                class_path="a.B",
+                default_model="gpt-4o",
+                default_variant="v1",
+                variants=[],
+            )
 
     def test_duplicate_variant_names_are_rejected(self):
         # At runtime the first variant of a name wins, the other is dead.
         with pytest.raises(ValidationError, match="Duplicate variant names: v1"):
             PromptDefinition(
                 name="p",
+                endpoint_path="/x",
+                class_path="a.B",
                 default_model="gpt-4o",
                 default_variant="v1",
                 variants=[self._make_variant("v1"), self._make_variant("v1")],
@@ -70,6 +81,8 @@ class TestPromptDefinition:
         with pytest.raises(ValidationError, match="Variant names must not be empty"):
             PromptDefinition(
                 name="p",
+                endpoint_path="/x",
+                class_path="a.B",
                 default_model="gpt-4o",
                 default_variant="v1",
                 variants=[self._make_variant("v1"), self._make_variant(" ")],
@@ -77,7 +90,12 @@ class TestPromptDefinition:
 
     def test_description_defaults_to_none(self):
         defn = PromptDefinition(
-            name="p", default_model="gpt-4o", default_variant="v1", variants=[self._make_variant()]
+            name="p",
+            endpoint_path="/x",
+            class_path="a.B",
+            default_model="gpt-4o",
+            default_variant="v1",
+            variants=[self._make_variant()],
         )
         assert defn.description is None
 

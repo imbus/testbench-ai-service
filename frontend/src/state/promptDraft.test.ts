@@ -22,7 +22,7 @@ import { defaultTemplateName } from '../api/prompts'
 const base: PromptDocument = {
   lang: 'de',
   agent: 'explainer',
-  file: 'de/explainer/prompt.yaml',
+  file: 'de/explainer/agent.yaml',
   name: 'E',
   summary: null,
   description: null,
@@ -47,7 +47,7 @@ function documentWith(messages: PromptMessageDoc[]): PromptDocument {
   return {
     lang: 'de',
     agent: 'test',
-    file: 'de/test/prompt.yaml',
+    file: 'de/test/agent.yaml',
     name: 'Test',
     summary: null,
     description: null,
@@ -277,7 +277,7 @@ describe('isDirty and changedFiles', () => {
   })
   it('names the yaml when the header changed', () => {
     const next = reduce(base, { type: 'setHeader', field: 'name', value: 'N' })
-    expect(changedFiles(base, next)).toEqual(['de/explainer/prompt.yaml'])
+    expect(changedFiles(base, next)).toEqual(['de/explainer/agent.yaml'])
   })
   it('names a template when only its body changed', () => {
     const next = reduce(base, { type: 'setMessageContent', variant: 'A', index: 0, content: 'S2' })
@@ -286,7 +286,7 @@ describe('isDirty and changedFiles', () => {
   it('names both when the yaml and a template changed', () => {
     let next = reduce(base, { type: 'setMessageContent', variant: 'A', index: 0, content: 'S2' })
     next = reduce(next, { type: 'setHeader', field: 'name', value: 'N' })
-    expect(changedFiles(base, next).sort()).toEqual(['de/explainer/prompt.yaml', 'sys.jinja'])
+    expect(changedFiles(base, next).sort()).toEqual(['de/explainer/agent.yaml', 'sys.jinja'])
   })
   it('names nothing when nothing changed', () => expect(changedFiles(base, base)).toEqual([]))
 })
@@ -610,7 +610,7 @@ describe('step messages', () => {
       index: 1,
       content: 'B2',
     })
-    expect(changedFiles(steps, inline)).toEqual(['de/explainer/prompt.yaml'])
+    expect(changedFiles(steps, inline)).toEqual(['de/explainer/agent.yaml'])
     const role = reduce(steps, {
       type: 'setMessageRole',
       variant: 'A',
@@ -726,14 +726,14 @@ describe('step chain', () => {
 
   it('counts a step model or the step order as a change of the yaml', () => {
     const moved = reduce(twoSteps, { type: 'moveStep', variant: 'A', step: 'step_2', to: 0 })
-    expect(changedFiles(twoSteps, moved)).toContain('de/explainer/prompt.yaml')
+    expect(changedFiles(twoSteps, moved)).toContain('de/explainer/agent.yaml')
     const modelled = reduce(twoSteps, {
       type: 'setStepModel',
       variant: 'A',
       step: 'step_1',
       model: 'cheap',
     })
-    expect(changedFiles(twoSteps, modelled)).toContain('de/explainer/prompt.yaml')
+    expect(changedFiles(twoSteps, modelled)).toContain('de/explainer/agent.yaml')
   })
 })
 

@@ -1,6 +1,7 @@
 /**
- * A project's agent variables: per agent its prompt variables and its `args`,
- * inheriting from the global agent until the project overrides them.
+ * A project's agent variables: per agent its `args`, inheriting from the
+ * global agent until the project overrides them. Prompt variables are not
+ * edited here (ADR 0004).
  */
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -19,12 +20,10 @@ const DISK = {
   agents: {
     finder: {
       enabled: true,
-      endpoint_path: '/f',
-      class_path: 'a.F',
-      prompt: { file: 'f.yaml' },
+      agent_file: 'f.yaml',
       args: { max_candidates: 10, rm_password: '***REDACTED***' },
     },
-    reviewer: { enabled: true, endpoint_path: '/r', class_path: 'a.R', prompt: { file: 'r.yaml' } },
+    reviewer: { enabled: true, agent_file: 'r.yaml' },
   },
   projects: {
     'Release 2.0': { agents: { finder: { args: { max_aspects: 5 } } } },

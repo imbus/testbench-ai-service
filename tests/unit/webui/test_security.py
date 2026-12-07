@@ -14,15 +14,14 @@ from testbench_ai_service.webui.security import is_loopback, require_loopback, r
 @pytest.fixture
 def base(tmp_path: Path) -> Path:
     (tmp_path / "de" / "reviewer").mkdir(parents=True)
-    (tmp_path / "de" / "reviewer" / "prompt.yaml").write_text("name: x", encoding="utf-8")
+    (tmp_path / "de" / "reviewer" / "agent.yaml").write_text("name: x", encoding="utf-8")
     (tmp_path / "outside.txt").write_text("secret", encoding="utf-8")
     return tmp_path / "de"
 
 
 def test_allows_nested_relative_path(base: Path):
     assert (
-        resolve_within(base, "reviewer/prompt.yaml")
-        == (base / "reviewer" / "prompt.yaml").resolve()
+        resolve_within(base, "reviewer/agent.yaml") == (base / "reviewer" / "agent.yaml").resolve()
     )
 
 
@@ -47,7 +46,7 @@ def test_rejects_absolute_path_outside_base(base: Path, tmp_path: Path):
 
 
 def test_accepts_absolute_path_inside_base(base: Path):
-    inside = base / "reviewer" / "prompt.yaml"
+    inside = base / "reviewer" / "agent.yaml"
     assert resolve_within(base, inside) == inside.resolve()
 
 

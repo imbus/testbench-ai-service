@@ -352,7 +352,7 @@ function ProjectCard({
           {keys.map((agentKey) => {
             const path = projectAgentPath(name, agentKey, 'enabled')
             const scoped = effectiveAgent(running, agentKey, name)
-            const variant = scoped.prompt?.variant
+            const variant = scoped.variant
             const hasOverride = valueAt(disk, path) !== undefined
             return (
               <div

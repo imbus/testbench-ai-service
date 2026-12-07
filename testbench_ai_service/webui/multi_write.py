@@ -1,7 +1,7 @@
 """Multi-file replacement and deletion for the prompt editor's saves.
 
 ``atomic.write_atomic`` is single-file by construction, but saving one prompt
-touches ``prompt.yaml`` plus every template file whose body changed.
+touches ``agent.yaml`` plus every template file whose body changed.
 
 This is **not** a journal and does not claim set-atomicity: ``os.replace`` is
 atomic per file, and N files cannot be replaced as one operation. Instead, a

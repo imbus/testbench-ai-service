@@ -218,7 +218,7 @@ _POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits"
 
 @_POSIX_ONLY
 def test_a_replaced_file_and_its_backup_keep_the_original_mode(tmp_path):
-    target = tmp_path / "prompt.yaml"
+    target = tmp_path / "agent.yaml"
     target.write_text("old\n", encoding="utf-8")
     target.chmod(0o640)
 

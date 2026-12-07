@@ -11,7 +11,7 @@ nothing. What it loaded
 is handed to ``run`` on the instance: ``load_agent`` builds one per request.
 
 ``run`` sends all requirements of the theme to the prompt variant once. The
-variant is a step chain as ``prompt.yaml`` defines it -- by default a step that
+variant is a step chain as ``agent.yaml`` defines it -- by default a step that
 works out which requirements belong together, then one that derives the ideas
 from that -- and only the last step's answer is used. It is written to TestBench.
 """

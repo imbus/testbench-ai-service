@@ -5,7 +5,7 @@ title: Custom Agent
 
 # Custom Agent
 
-The TestBench AI Service is built to be extended. By implementing the `Agent` base class and registering your class in `config.toml`, you can add any AI-driven workflow without modifying the service source code. Custom agents follow the same lifecycle as the built-in ones. They get their own endpoint, participate in the precheck/run pipeline, and can use all configured LLM providers.
+The TestBench AI Service is built to be extended. By implementing the `Agent` base class, naming your class in an agent definition and switching the agent on in `config.toml`, you can add any AI-driven workflow without modifying the service source code. Custom agents follow the same lifecycle as the built-in ones. They get their own endpoint, participate in the precheck/run pipeline, and can use all configured LLM providers.
 
 ---
 
@@ -190,21 +190,28 @@ await gather_items(
 
 `AgentData` is a `TypedDict` that declares the variables your agent puts into the `{{ agent.* }}` namespace in prompt templates. Declare a key for each variable your prompt references.
 
-## 2. Create a prompt file
+## 2. Create the agent definition
 
-Place the prompt YAML file under `prompts_dir/<language>/` (relative path matches what you set in `prompt.file`):
+The agent definition (`agent.yaml`) names the agent, the endpoint TestBench calls it on, the class that implements it, and its prompt variants. Place one per language under `prompts_dir/<language>/` (the relative path is what you set as `agent_file` in step 3):
 
 ```
 prompts/
-└── en/
+├── agent.schema.json
+├── en/
+│   └── risk_assessor/
+│       └── agent.yaml
+└── de/
     └── risk_assessor/
-        └── prompt.yaml
+        └── agent.yaml
 ```
 
 ```yaml
+# yaml-language-server: $schema=../../agent.schema.json
 name: "RiskAssessor"
 summary: "Assess test case set risk level"
 description: "Estimates the risk level for each test case set and logs the result."
+endpoint_path: "/risk-assessments"
+class_path: "my_agents.risk_assessor.agent.RiskAssessor"
 default_model: "gpt-5.5"
 default_variant: "default"
 variants:
@@ -223,7 +230,14 @@ variants:
           {% endif %}
 ```
 
-See [Prompts](../prompts.md) for the full YAML schema, variable declarations, and multi-variant configuration.
+| Field | Description |
+|---|---|
+| `endpoint_path` | The URL path for the dedicated trigger endpoint. Must start with `/`. |
+| `class_path` | Fully-qualified import path to the `Agent` subclass (`package.module.ClassName`). The module must be importable from the service's Python environment. |
+
+Every language file of the agent must name the same `endpoint_path` and `class_path`; the service refuses to start otherwise. No two agents may use the same `endpoint_path`. A change to either takes effect after a restart. The `name`, `summary`, and `description` are shown in the OpenAPI UI and surfaced to TestBench as the agent name, summary, and description.
+
+See [Prompts](../prompts.md) for the full YAML schema, variable declarations (with their `default_value`), and multi-variant configuration.
 
 ## Asking the model several times: steps
 
@@ -258,31 +272,22 @@ for topic, answer in zip(topics, answers, strict=True):
 
 ## 3. Register in config.toml
 
-Add an agent block to `config.toml` with a unique agent key and the fully-qualified `class_path` pointing to your `Agent` subclass:
+Add an agent block to `config.toml` with a unique agent key that points at the agent definition:
 
 ```toml
 # config.toml
 [testbench-ai-service.agents.risk_assessor]
 enabled = true
-endpoint_path = "/risk-assessments"
-class_path = "my_agents.risk_assessor.agent.RiskAssessor"
-
-[testbench-ai-service.agents.risk_assessor.prompt]
-file = "risk_assessor/prompt.yaml"
+agent_file = "risk_assessor/agent.yaml"
 ```
 
 | Field | Description |
 |---|---|
 | `enabled` | Set to `false` to disable the agent without removing the config block. |
-| `endpoint_path` | The URL path for the dedicated trigger endpoint. Must start with `/`. |
-| `class_path` | Fully-qualified import path to the `Agent` subclass (`package.module.ClassName`). The module must be importable from the service's Python environment. |
-| `prompt.file` | Path to the prompt YAML file, relative to `prompts_dir/<language>/`. |
-| `prompt.variant` | Prompt variant to use (falls back to `default_variant` in the YAML). |
-| `prompt.vars` | Key-value pairs for user-provided variables. |
+| `agent_file` | Path to the agent definition, relative to `prompts_dir/<language>/`. |
+| `args` | Optional table of agent-specific arguments (see [Agent settings](../configuration.md#agent-settings)). |
 
-:::note
-The `name`, `summary`, and `description` defined in the prompt YAML file are shown in the OpenAPI UI and surfaced to TestBench as the agent name, summary, and description.
-:::
+The default variant is the agent definition's `default_variant`, and prompt variable defaults are the `default_value` of the variable declarations; neither is set in `config.toml`.
 
 Once registered, the agent is available on both the dedicated endpoint (`POST /risk-assessments`) and the generic endpoint (`POST /agents/risk_assessor/trigger`).
 
@@ -290,7 +295,7 @@ Once registered, the agent is available on both the dedicated endpoint (`POST /r
 
 ## Making your module importable
 
-The `class_path` is resolved with a standard Python import at service startup. Make sure the module is importable from the environment in which the service runs:
+The `class_path` of the agent definition is resolved with a standard Python import at service startup. Make sure the module is importable from the environment in which the service runs:
 
 - **Install into the same virtualenv:**
 
@@ -345,7 +350,7 @@ These functions make blocking HTTP requests to TestBench: call them with `asynci
 
 | Function | Description |
 |---|---|
-| `get_prompt_definition(prompt_path)` | Loads and validates a prompt YAML file, returning a `PromptDefinition` object. |
+| `get_prompt_definition(prompt_path)` | Loads and validates an agent definition (`agent.yaml`), returning a `PromptDefinition` object. |
 
 To render a prompt and ask the LLM in one step, call `self.get_ai_response(llm_client, context.llm_config, context.prompt_config, agent_data)` from your agent: it renders the variant, resolves the model and returns an `AgentResult` whose `result` is the answer text.
 
@@ -419,11 +424,13 @@ Like built-in agents, custom agents support per-project overrides:
 ```toml
 # config.toml
 [testbench-ai-service.projects."My Project".agents.risk_assessor]
-enabled = false
-
-[testbench-ai-service.projects."My Project".agents.risk_assessor.prompt]
 variant = "concise"
+
+[testbench-ai-service.projects."Other Project".agents.risk_assessor]
+enabled = false
 ```
+
+A project can also run its own fork of the agent definition (`agent_file`), with its own `class_path` or its own `endpoint_path`; see [Project forks](../configuration.md#project-forks-of-an-agent-definition).
 
 See [Configuration precedence](../configuration.md#configuration-precedence) for the full override order.
 
@@ -556,12 +563,17 @@ class RiskAssessor(Agent):
         # conn.session.patch(f"{conn.server_url}...", json={"reviewComment": result})
 ```
 
-### `prompts/en/risk_assessor/prompt.yaml`
+### `prompts/en/risk_assessor/agent.yaml`
+
+The German file `prompts/de/risk_assessor/agent.yaml` has the same `endpoint_path` and `class_path` and German texts.
 
 ```yaml
+# yaml-language-server: $schema=../../agent.schema.json
 name: "RiskAssessor"
 summary: "Assess test case set risk level"
 description: "Estimates the risk level for each test case set and logs the result."
+endpoint_path: "/risk-assessments"
+class_path: "my_agents.risk_assessor.agent.RiskAssessor"
 default_model: "gpt-5.5"
 default_variant: "default"
 variants:
@@ -593,9 +605,5 @@ variants:
 # config.toml
 [testbench-ai-service.agents.risk_assessor]
 enabled = true
-endpoint_path = "/risk-assessments"
-class_path = "my_agents.risk_assessor.agent.RiskAssessor"
-
-[testbench-ai-service.agents.risk_assessor.prompt]
-file = "risk_assessor/prompt.yaml"
+agent_file = "risk_assessor/agent.yaml"
 ```

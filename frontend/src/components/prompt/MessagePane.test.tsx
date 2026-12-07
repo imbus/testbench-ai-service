@@ -84,7 +84,7 @@ type Overrides = Partial<{
 function setup(overrides: Overrides = {}) {
   const editorRef = createRef<CodeEditorHandle>()
   const props = {
-    path: 'prompt.yaml › A › messages[0]',
+    path: 'agent.yaml › A › messages[0]',
     message: inline('U'),
     index: 0,
     count: 1,

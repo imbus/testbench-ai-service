@@ -67,41 +67,6 @@ const FIXTURES: Record<string, unknown> = {
       ],
     },
   },
-  '/admin/api/config': {
-    running: {
-      host: '127.0.0.1',
-      port: 8010,
-      language: 'de',
-      agents: {
-        test_case_set_reviewer: {
-          enabled: true,
-          prompt: {
-            variant: 'Gründlich',
-            vars: { tone: 'sachlich und sehr ausführlich formuliert' },
-          },
-        },
-      },
-    },
-    disk: {
-      host: '127.0.0.1',
-      port: 8010,
-      llm_config: {
-        extra_models: {
-          'gpt-5.5': { provider: 'openai', routing: 'reasoning' },
-          'claude-local-proxy': { provider: 'custom', routing: 'fallback' },
-        },
-      },
-      agents: {
-        test_case_set_reviewer: {
-          prompt: {
-            variant: 'Gründlich',
-            vars: { tone: 'sachlich und sehr ausführlich formuliert' },
-          },
-        },
-      },
-    },
-    config_path: 'C:/ProgramData/TestBench/config.toml',
-  },
   '/admin/api/projects': {
     projects: [
       { name: 'Alpha', key: 'ALPHA' },
@@ -149,7 +114,7 @@ const FIXTURES: Record<string, unknown> = {
         prompts: [
           {
             agent: 'test_case_set_reviewer',
-            file: 'de/test_case_set_reviewer/prompt.yaml',
+            file: 'de/test_case_set_reviewer/agent.yaml',
             name: 'Testfallmengen-Prüfer',
             variants: ['Gründlich', 'Kompakt'],
             ok: true,
@@ -163,7 +128,7 @@ const FIXTURES: Record<string, unknown> = {
         prompts: [
           {
             agent: 'test_case_set_reviewer',
-            file: 'en/test_case_set_reviewer/prompt.yaml',
+            file: 'en/test_case_set_reviewer/agent.yaml',
             name: 'Test Case Set Reviewer',
             variants: ['Thorough'],
             ok: true,
@@ -209,7 +174,7 @@ const FIXTURES: Record<string, unknown> = {
   '/admin/api/prompts/de/test_case_set_reviewer': {
     lang: 'de',
     agent: 'test_case_set_reviewer',
-    file: 'de/test_case_set_reviewer/prompt.yaml',
+    file: 'de/test_case_set_reviewer/agent.yaml',
     name: 'Testfallmengen-Prüfer',
     summary: 'Prüft eine Testfallmenge auf Vollständigkeit und Konsistenz.',
     description:
@@ -486,10 +451,12 @@ FIXTURES['/admin/api/config/preview'] = {
 FIXTURES['/admin/api/prompts/en/generate_test_ideas'] = {
   lang: 'en',
   agent: 'generate_test_ideas',
-  file: 'en/generate_test_ideas/prompt.yaml',
+  file: 'en/generate_test_ideas/agent.yaml',
   name: 'Requirement Test Ideas',
   summary: 'Generate test ideas for a requirement',
   description: null,
+  endpoint_path: '/requirement-test-ideas',
+  class_path: 'testbench_ai_service.agents.generate_test_ideas.agent.GenerateTestIdeas',
   default_model: 'gpt-5.5',
   default_variant: 'Test Ideas',
   variants: [
@@ -549,42 +516,79 @@ FIXTURES['/admin/api/prompts/en/generate_test_ideas'] = {
   agent_context_sample: {},
 }
 FIXTURES['/admin/api/prompts/lint'] = { ok: true, errors: [] }
-FIXTURES['/admin/api/prompts'] = {
-  languages: [
-    {
-      lang: 'en',
-      prompts: [
-        {
-          agent: 'defect_explainer',
-          file: 'en/defect_explainer/prompt.yaml',
-          name: 'Defect Explainer',
-          variants: ['Detailed Explanation'],
-          ok: true,
-          error: null,
-          used_by: [{ agent: 'defect_explainer', project: null }],
-        },
-        {
-          agent: 'generate_test_ideas',
-          file: 'en/generate_test_ideas/prompt.yaml',
-          name: 'Requirement Test Ideas',
-          variants: ['Test Ideas'],
-          ok: true,
-          error: null,
-          used_by: [{ agent: 'generate_test_ideas', project: null }],
-        },
-      ],
-    },
+// The agent definitions of both languages, for the Prompts list screenshot.
+const TREE_AGENTS: [
+  string,
+  string,
+  string,
+  string[],
+  string[],
+  { agent: string; project: string | null }[],
+][] = [
+  [
+    'defect_explainer',
+    'Defect Explainer',
+    'Fehler-Erklärer',
+    ['Detailed Explanation'],
+    ['Detaillierte Erklärung', 'Kurze Erklärung'],
+    [
+      { agent: 'defect_explainer', project: null },
+      { agent: 'defect_explainer', project: 'Car Konfigurator' },
+    ],
   ],
+  [
+    'generate_test_ideas',
+    'Requirement Test Ideas',
+    'Anforderungs-Testideen',
+    ['Test Ideas'],
+    ['Testideen'],
+    [{ agent: 'requirement', project: null }],
+  ],
+  [
+    'test_case_set_describer',
+    'Test Case Set Describer',
+    'Testfallmengen-Beschreiber',
+    ['Full Description', 'Short Description'],
+    ['Vollständige Beschreibung', 'Kurzbeschreibung'],
+    [{ agent: 'test_case_set_describer', project: null }],
+  ],
+  [
+    'test_case_set_reviewer',
+    'Test Case Set Reviewer',
+    'Testfallmengen-Prüfer',
+    ['Full Review', 'Quick Review'],
+    ['Umfassende Prüfung', 'Kompakte Prüfung'],
+    [
+      { agent: 'test_case_set_reviewer', project: null },
+      { agent: 'test_case_set_reviewer', project: 'Dream Car' },
+    ],
+  ],
+]
+FIXTURES['/admin/api/prompts'] = {
+  languages: (['de', 'en'] as const).map((lang) => ({
+    lang,
+    prompts: TREE_AGENTS.map(([agent, en, de, enVariants, deVariants, usedBy]) => ({
+      agent,
+      file: `${lang}/${agent}/agent.yaml`,
+      name: lang === 'en' ? en : de,
+      variants: lang === 'en' ? enVariants : deVariants,
+      ok: true,
+      error: null,
+      used_by: usedBy,
+    })),
+  })),
 }
 
 // The plain-message prompt of defect_explainer, for the prompt editor screenshot.
 FIXTURES['/admin/api/prompts/en/defect_explainer'] = {
   lang: 'en',
   agent: 'defect_explainer',
-  file: 'en/defect_explainer/prompt.yaml',
+  file: 'en/defect_explainer/agent.yaml',
   name: 'Defect Explainer',
   summary: 'Generate defect explanations',
   description: null,
+  endpoint_path: '/defect-explanations',
+  class_path: 'testbench_ai_service.agents.defect_explainer.agent.DefectExplainer',
   default_model: 'gpt-5.5',
   default_variant: 'Detailed Explanation',
   variants: [
@@ -648,6 +652,192 @@ FIXTURES['/admin/api/prompts/render'] = {
       error: null,
     },
   ],
+}
+
+// The agents of a typical installation, in the config.toml shape of ADR 0004:
+// `enabled`, `agent_file` and `args` per agent, a project may choose a
+// `variant`. `running` carries the endpoint_path and class_path the service
+// reads from each agent definition. For the Agents, agent detail and project
+// agent variables screenshots.
+const AGENT_DISK = {
+  test_case_set_reviewer: { enabled: true, agent_file: 'test_case_set_reviewer/agent.yaml' },
+  test_case_set_describer: { enabled: true, agent_file: 'test_case_set_describer/agent.yaml' },
+  defect_explainer: { enabled: true, agent_file: 'defect_explainer/agent.yaml' },
+  requirement: {
+    enabled: true,
+    agent_file: 'generate_test_ideas/agent.yaml',
+    args: {
+      rm_service_url: 'https://rm.example.com/api/',
+      rm_username: 'rm-user',
+      rm_password: '***REDACTED***',
+      rm_projects: ['Dream Car'],
+    },
+  },
+}
+const AGENT_CODE: Record<string, { endpoint_path: string; class_path: string }> = {
+  test_case_set_reviewer: {
+    endpoint_path: '/test-case-set-reviews',
+    class_path: 'testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer',
+  },
+  test_case_set_describer: {
+    endpoint_path: '/test-case-set-descriptions',
+    class_path: 'testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber',
+  },
+  defect_explainer: {
+    endpoint_path: '/defect-explanations',
+    class_path: 'testbench_ai_service.agents.defect_explainer.agent.DefectExplainer',
+  },
+  requirement: {
+    endpoint_path: '/requirement-test-ideas',
+    class_path: 'testbench_ai_service.agents.generate_test_ideas.agent.GenerateTestIdeas',
+  },
+}
+const PROJECT_DISK = {
+  'Car Konfigurator': {
+    language: 'de',
+    agents: { defect_explainer: { enabled: false, variant: 'Detaillierte Erklärung' } },
+  },
+  'Dream Car': { agents: { test_case_set_reviewer: { variant: 'Quick Review' } } },
+}
+const CONFIG_BASE = {
+  host: '127.0.0.1',
+  port: 8010,
+  language: 'en',
+  llm_config: {
+    extra_models: {
+      'gpt-5.5': { provider: 'openai', routing: 'reasoning' },
+      'claude-local-proxy': { provider: 'custom', routing: 'fallback' },
+    },
+  },
+}
+FIXTURES['/admin/api/config'] = {
+  running: {
+    ...CONFIG_BASE,
+    llm_config: { ...CONFIG_BASE.llm_config, model: 'gpt-4.1' },
+    agents: Object.fromEntries(
+      Object.entries(AGENT_DISK).map(([key, agent]) => [
+        key,
+        { args: {}, ...agent, ...AGENT_CODE[key] },
+      ]),
+    ),
+    projects: PROJECT_DISK,
+  },
+  disk: { ...CONFIG_BASE, agents: AGENT_DISK, projects: PROJECT_DISK },
+  config_path: 'C:/ProgramData/TestBench/config.toml',
+}
+FIXTURES['/admin/api/projects'] = {
+  projects: [
+    { name: 'Car Konfigurator', key: 'CAR' },
+    { name: 'Dream Car', key: 'DREAM' },
+    { name: 'Alpha', key: 'ALPHA' },
+  ],
+  fetched_at: null,
+  source: 'testbench',
+  error: null,
+}
+
+function argField(name: string, description: string | null, secret = false) {
+  return {
+    name,
+    type: 'string',
+    title: null,
+    description,
+    default: null,
+    has_default: true,
+    required: false,
+    nullable: true,
+    choices: null,
+    secret,
+  }
+}
+FIXTURES['/admin/api/agents/args'] = {
+  agents: {
+    test_case_set_reviewer: { available: true, reason: null, fields: [] },
+    test_case_set_describer: { available: true, reason: null, fields: [] },
+    defect_explainer: { available: true, reason: null, fields: [] },
+    requirement: {
+      available: true,
+      reason: null,
+      fields: [
+        argField(
+          'rm_service_url',
+          'RM service to fetch requirement details from. Unset means TOV data only.',
+        ),
+        argField('rm_username', null),
+        argField('rm_password', null, true),
+        {
+          ...argField(
+            'rm_projects',
+            'RM projects searched, in this order, when TestBench cannot name the TOV’s baselines (e.g. with a JWT).',
+          ),
+          type: 'list',
+        },
+      ],
+    },
+  },
+}
+
+/** The metadata of one agent definition, as GET /prompts/{lang}/{agent}/meta answers. */
+function agentMeta(
+  key: string,
+  name: string,
+  variants: string[],
+  vars: Record<string, unknown> = {},
+) {
+  return {
+    name,
+    summary: null,
+    description: null,
+    ...AGENT_CODE[key],
+    default_model: 'gpt-5.5',
+    default_variant: variants[0],
+    variants: variants.map((variant) => ({ name: variant, description: null, model: null, vars })),
+  }
+}
+const VALIDATE_OUTPUT_DE = {
+  validate_output: {
+    name: 'Output Validierung',
+    description: 'Wenn aktiviert, prüft das Modell die Ausgabe vor der Rückgabe.',
+    value_type: 'boolean',
+    choices: null,
+    default_value: null,
+    required: false,
+  },
+}
+for (const [lang, metas] of Object.entries({
+  en: {
+    test_case_set_reviewer: agentMeta('test_case_set_reviewer', 'Test Case Set Reviewer', [
+      'Full Review',
+      'Quick Review',
+    ]),
+    test_case_set_describer: agentMeta('test_case_set_describer', 'Test Case Set Describer', [
+      'Full Description',
+      'Short Description',
+    ]),
+    defect_explainer: agentMeta('defect_explainer', 'Defect Explainer', ['Detailed Explanation']),
+    requirement: agentMeta('requirement', 'Requirement Test Ideas', ['Test Ideas']),
+  },
+  de: {
+    test_case_set_reviewer: agentMeta('test_case_set_reviewer', 'Testfallmengen-Prüfer', [
+      'Umfassende Prüfung',
+      'Kompakte Prüfung',
+    ]),
+    test_case_set_describer: agentMeta('test_case_set_describer', 'Testfallmengen-Beschreiber', [
+      'Vollständige Beschreibung',
+      'Kurzbeschreibung',
+    ]),
+    defect_explainer: agentMeta(
+      'defect_explainer',
+      'Fehler-Erklärer',
+      ['Detaillierte Erklärung', 'Kurze Erklärung'],
+      VALIDATE_OUTPUT_DE,
+    ),
+    requirement: agentMeta('requirement', 'Anforderungs-Testideen', ['Testideen']),
+  },
+})) {
+  for (const [key, meta] of Object.entries(metas)) {
+    FIXTURES[`/admin/api/prompts/${lang}/${key}/meta`] = meta
+  }
 }
 
 window.fetch = (async (input: RequestInfo | URL) => {

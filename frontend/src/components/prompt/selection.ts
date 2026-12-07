@@ -20,7 +20,7 @@ export function messageLabel(message: PromptMessageDoc, empty: string): string {
 /**
  * Where a message's text lives on disk, for the message toolbar.
  *
- * `docFile` is the document's own `file` (`de/explainer/prompt.yaml`, relative
+ * `docFile` is the document's own `file` (`de/explainer/agent.yaml`, relative
  * to `prompts_dir`); a template sits next to it.
  */
 export function messagePath(
@@ -35,8 +35,8 @@ export function messagePath(
     return `prompts/${dir ? `${dir}/` : ''}${message.file}`
   }
   return step === undefined
-    ? `prompt.yaml › ${variant} › messages[${index}]`
-    : `prompt.yaml › ${variant} › steps › ${step}[${index}]`
+    ? `agent.yaml › ${variant} › messages[${index}]`
+    : `agent.yaml › ${variant} › steps › ${step}[${index}]`
 }
 
 export function uniqueVariantName(base: string, existing: string[]): string {

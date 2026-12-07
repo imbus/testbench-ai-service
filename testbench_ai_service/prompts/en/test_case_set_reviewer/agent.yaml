@@ -1,10 +1,12 @@
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 
 name: "Test Case Set Reviewer"
 summary: "Review test case sets"
 description: >
   This agent reviews the specified test case sets.
   The review results are added to the review comments field of the corresponding test case set specifications.
+endpoint_path: "/test-case-set-reviews"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "gpt-5.5"
 default_variant: "Full Review"
 variants:

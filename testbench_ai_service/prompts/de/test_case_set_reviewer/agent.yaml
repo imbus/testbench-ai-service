@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 
 name: "Testfallsatz-Reviewer"
 summary: "Testfallsätze reviewen"
@@ -6,6 +6,8 @@ description: >
   Dieser Agent führt Reviews für die angegebenen Testfallsätze durch.
   Die Review-Ergebnisse werden als Review-Anmerkungen in das entsprechende Feld
   der jeweiligen Testfallsatz-Spezifikationen eingetragen.
+endpoint_path: "/test-case-set-reviews"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "gpt-5.5"
 default_variant: "Umfassende Prüfung"
 variants:

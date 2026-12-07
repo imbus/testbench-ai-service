@@ -57,7 +57,7 @@ def raise_field_validation_error(
 
     Args:
         model_instance: Pydantic model instance (self in validators)
-        field: Field name (str) or full loc tuple (e.g. ("agents", "foo", "prompt", "file"))
+        field: Field name (str) or full loc tuple (e.g. ("agents", "foo", "agent_file"))
         error: ValueError instance
         error_type: Optional error type string (default: "value_error")
     """
@@ -167,7 +167,7 @@ def validate_file(path: str | Path) -> Path:
 @functools.lru_cache(maxsize=1)
 def _load_prompt_schema() -> dict[str, Any]:
     """Load and cache the prompt JSON schema from disk."""
-    schema_path = Path(__file__).parent / "prompts" / "prompt.schema.json"
+    schema_path = Path(__file__).parent / "prompts" / "agent.schema.json"
     with schema_path.open("r", encoding="utf-8") as f:
         return dict(json.load(f))
 

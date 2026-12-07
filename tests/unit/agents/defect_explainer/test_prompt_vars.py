@@ -18,7 +18,7 @@ SELF_CHECK = {"en": "# Self-Check Before Output", "de": "# Selbstprüfung vor Au
 def test_validate_output_follows_the_switch(language, value, expected):
     # A trigger sends strings ("false" must not count as on); a config.toml
     # preset and the console's preview send real booleans.
-    prompt_file = PROMPTS / language / "defect_explainer" / "prompt.yaml"
+    prompt_file = PROMPTS / language / "defect_explainer" / "agent.yaml"
     variant = get_prompt_definition(prompt_file).variants[0]
 
     messages = build_messages(variant.messages, {}, {"validate_output": value}, prompt_file.parent)

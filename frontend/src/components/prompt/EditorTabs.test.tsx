@@ -7,7 +7,7 @@ import { EditorTabs, type EditorTab } from './EditorTabs'
 beforeEach(() => i18n.changeLanguage('en'))
 
 const TABS: EditorTab[] = [
-  { id: 'meta', label: 'prompt.yaml', dirty: false, flagged: false, preview: false },
+  { id: 'meta', label: 'agent.yaml', dirty: false, flagged: false, preview: false },
   {
     id: 'msg:a',
     label: 'sys.jinja',
@@ -30,7 +30,7 @@ describe('EditorTabs', () => {
     setup()
     expect(screen.getAllByRole('tab')).toHaveLength(3)
     expect(screen.getByRole('tab', { name: /sys\.jinja/ })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tab', { name: /prompt\.yaml/ })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: /agent.yaml/ })).toHaveAttribute(
       'aria-selected',
       'false',
     )
@@ -46,7 +46,7 @@ describe('EditorTabs', () => {
 
   it('names the close button after the tab and says when it is unsaved', () => {
     setup()
-    expect(screen.getByRole('button', { name: 'Close prompt.yaml' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close agent.yaml' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Close sys.jinja (unsaved changes)' }),
     ).toHaveAttribute('data-dirty', 'true')
@@ -54,11 +54,11 @@ describe('EditorTabs', () => {
 
   it('activates on click, pins on double click, closes with × and middle click', async () => {
     const props = setup()
-    await userEvent.click(screen.getByRole('tab', { name: /prompt\.yaml/ }))
+    await userEvent.click(screen.getByRole('tab', { name: /agent.yaml/ }))
     expect(props.onActivate).toHaveBeenCalledWith('meta')
     await userEvent.dblClick(screen.getByRole('tab', { name: /Explain/ }))
     expect(props.onPin).toHaveBeenCalledWith('msg:b')
-    await userEvent.click(screen.getByRole('button', { name: 'Close prompt.yaml' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Close agent.yaml' }))
     expect(props.onClose).toHaveBeenCalledWith('meta')
     fireEvent(
       screen.getByRole('tab', { name: /Explain/ }),
@@ -90,7 +90,7 @@ describe('EditorTabs', () => {
   it('keeps only the active tab in the tab order', () => {
     setup('msg:a')
     expect(screen.getByRole('tab', { name: /sys\.jinja/ })).toHaveAttribute('tabindex', '0')
-    expect(screen.getByRole('tab', { name: /prompt\.yaml/ })).toHaveAttribute('tabindex', '-1')
+    expect(screen.getByRole('tab', { name: /agent.yaml/ })).toHaveAttribute('tabindex', '-1')
   })
 
   it('renders a trailing slot after the tabs, outside the tablist', async () => {

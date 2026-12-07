@@ -83,6 +83,7 @@ from testbench_ai_service.webui.prompt_refs import variant_references
 from testbench_ai_service.webui.prompt_render import lint_template, render_messages
 from testbench_ai_service.webui.prompt_test import SingleFlight, run_query, scrub_all, to_messages
 from testbench_ai_service.webui.prompts import (
+    AGENT_FILENAME,
     build_tree,
     build_write_set,
     declared_prompt_file,
@@ -737,7 +738,7 @@ def read_prompt_doc(
 ) -> PromptDocumentResponse:
     """The full editable document for one agent's prompt."""
     prompts_dir = _require_prompts_dir(config)
-    path = resolve_prompt_file(prompts_dir, lang, Path(agent) / "prompt.yaml")
+    path = resolve_prompt_file(prompts_dir, lang, Path(agent) / AGENT_FILENAME)
     return read_prompt_document(
         path,
         prompts_dir,
@@ -939,7 +940,7 @@ def plan_prompt_save(
     confirm (design D8).
     """
     prompts_dir = _require_prompts_dir(config)
-    path = resolve_prompt_file(prompts_dir, lang, Path(agent) / "prompt.yaml")
+    path = resolve_prompt_file(prompts_dir, lang, Path(agent) / AGENT_FILENAME)
     _refuse_orphaned_variants(agent, body, Path(request.app.state.config_path))
 
     plan = build_write_set(body, path, prompts_dir)
@@ -965,7 +966,7 @@ def save_prompt(
 ) -> PromptSaveResponse:
     """Validate and write the prompt document and its templates."""
     prompts_dir = _require_prompts_dir(config)
-    path = resolve_prompt_file(prompts_dir, lang, Path(agent) / "prompt.yaml")
+    path = resolve_prompt_file(prompts_dir, lang, Path(agent) / AGENT_FILENAME)
 
     _refuse_orphaned_variants(agent, body, Path(request.app.state.config_path))
 
@@ -996,7 +997,7 @@ async def fork_prompt(
 
     The copied files land BEFORE the proposed config is validated, and that
     ordering is forced rather than chosen: ``validate_config_dict`` builds an
-    ``AppConfig``, and ``validate_prompt_paths`` refuses a ``prompt.file`` that
+    ``AppConfig``, and ``validate_agent_definitions`` refuses an ``agent_file`` that
     is not on disk -- so validating first would reject every fork, including
     the correct ones.
 
@@ -1017,7 +1018,7 @@ async def fork_prompt(
     prompts_dir = _require_prompts_dir(config)
 
     try:
-        config_key = join_path(["projects", body.project, "agents", agent, "prompt", "file"])
+        config_key = join_path(["projects", body.project, "agents", agent, "agent_file"])
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid project name: {e}"
@@ -1033,7 +1034,7 @@ async def fork_prompt(
             ),
         )
 
-    source = resolve_prompt_file(prompts_dir, lang, Path(agent) / "prompt.yaml")
+    source = resolve_prompt_file(prompts_dir, lang, Path(agent) / AGENT_FILENAME)
     config_path = Path(request.app.state.config_path)
 
     plan = build_fork(prompts_dir, source, lang, agent, body.directory, body.project)
@@ -1073,7 +1074,7 @@ async def fork_prompt(
     return PromptForkResponse(
         lang=lang,
         agent=plan.agent_dir,
-        file=f"{lang}/{plan.agent_dir}/prompt.yaml",
+        file=f"{lang}/{plan.agent_dir}/{AGENT_FILENAME}",
         created=[str(p) for p in result.written],
         config_backup=str(backup) if backup is not None else None,
         reloaded=reloaded,

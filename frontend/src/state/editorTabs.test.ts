@@ -129,7 +129,7 @@ describe('useEditorTabs', () => {
     expect(result.current.tabsFor(Empty)).toEqual(tabs(['variant'], 'variant', 'variant'))
   })
 
-  it('shows prompt.yaml when there is no variant at all', () => {
+  it('shows agent.yaml when there is no variant at all', () => {
     const { result } = renderHook(() => useEditorTabs())
     expect(result.current.tabsFor(undefined)).toEqual(tabs(['meta'], 'meta', 'meta'))
   })

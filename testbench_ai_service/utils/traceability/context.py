@@ -201,11 +201,7 @@ async def load_requirement_context(
     )
     wanted = set(linked_set_keys(catalog, requirement.key))
     linked_sets = sorted(
-        (
-            linked_set(tcs, requirement.key)
-            for tcs in catalog.values()
-            if tcs.details.key in wanted
-        ),
+        (linked_set(tcs, requirement.key) for tcs in catalog.values() if tcs.details.key in wanted),
         key=lambda linked_set: linked_set.path,
     )
     return RequirementContext(

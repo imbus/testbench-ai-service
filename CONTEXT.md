@@ -5,6 +5,14 @@ their answers back into TestBench.
 
 ## Language
 
+### Agents
+
+**Agent definition**:
+The `agent.yaml` of an agent in one language: its name, summary and description, the endpoint
+TestBench calls it on, the class that implements it, and its prompt variants. Every language
+has its own, with the same endpoint and class; a project fork has its own and may change both.
+_Avoid_: Prompt file, prompt.yaml, agent config
+
 ### Prompts
 
 **Prompt variant**:
@@ -39,8 +47,8 @@ the agent expects; an item whose chain did not reach it gets no answer at all.
 _Avoid_: Final output, overall result
 
 **Prompt author**:
-The person who writes or changes a `prompt.yaml` and its templates, without touching agent
-code.
+The person who writes or changes an agent definition's prompt variants and their templates,
+without touching agent code.
 _Avoid_: Admin, configurator
 
 ### Jobs

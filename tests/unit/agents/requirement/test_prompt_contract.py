@@ -34,7 +34,7 @@ GROUPING = {"en": "grouping", "de": "gruppierung"}
 
 
 def _prompt(language: str) -> Path:
-    return PROMPTS / language / "generate_test_ideas" / "prompt.yaml"
+    return PROMPTS / language / "generate_test_ideas" / "agent.yaml"
 
 
 def _chain(language: str) -> list[str | None]:

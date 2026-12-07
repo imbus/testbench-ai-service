@@ -11,11 +11,11 @@ from testbench_ai_service.models.config import (
     JobsConfig,
     LLMConfig,
     ProjectConfig,
-    PromptConfig,
     merge_agent_args,
 )
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.logging import LoggingConfig
+from testbench_ai_service.models.prompt import PromptDefinition
 from testbench_ai_service.models.webui import AdminUiConfig
 from testbench_ai_service.transport import (
     DEFAULT_CONNECT_TIMEOUT,
@@ -24,6 +24,7 @@ from testbench_ai_service.transport import (
 )
 from testbench_ai_service.utils.prompt_utils import (
     chain_reference_errors,
+    get_prompt_definition,
     template_variables,
     validate_agent_variable,
 )
@@ -42,29 +43,12 @@ TEMPLATES_DIR = (Path(__file__).parent / "templates").resolve()
 
 DEFAULT_AGENTS: dict[str, AgentConfig] = {
     "test_case_set_reviewer": AgentConfig(
-        enabled=True,
-        endpoint_path="/test-case-set-reviews",
-        class_path="testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer",
-        prompt=PromptConfig(
-            file=Path("test_case_set_reviewer/prompt.yaml"),
-        ),
+        enabled=True, agent_file=Path("test_case_set_reviewer/agent.yaml")
     ),
     "test_case_set_describer": AgentConfig(
-        enabled=True,
-        endpoint_path="/test-case-set-descriptions",
-        class_path="testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber",
-        prompt=PromptConfig(
-            file=Path("test_case_set_describer/prompt.yaml"),
-        ),
+        enabled=True, agent_file=Path("test_case_set_describer/agent.yaml")
     ),
-    "defect_explainer": AgentConfig(
-        enabled=True,
-        endpoint_path="/defect-explanations",
-        class_path="testbench_ai_service.agents.defect_explainer.agent.DefectExplainer",
-        prompt=PromptConfig(
-            file=Path("defect_explainer/prompt.yaml"),
-        ),
-    ),
+    "defect_explainer": AgentConfig(enabled=True, agent_file=Path("defect_explainer/agent.yaml")),
 }
 
 
@@ -86,8 +70,8 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     """Merge *override* into *base*, recursing into nested tables.
 
     Neither argument is mutated. A non-table value replaces whatever is at that
-    key; two tables are merged key by key, so ``{"prompt": {"variant": "x"}}``
-    sets the variant without discarding the prompt's ``file``.
+    key; two tables are merged key by key, so ``{"args": {"x": 1}}``
+    sets one arg without discarding the others.
     """
     merged = dict(base)
     for key, value in override.items():
@@ -194,14 +178,14 @@ class AppConfig(BaseModel):
         not mention. There was no way to express "turn this agent off".
 
         A key that names a built-in is merged onto that built-in, recursively,
-        so ``[agents.x.prompt] variant = "..."`` keeps the prompt's ``file``. A
+        so ``[agents.x] enabled = false`` keeps the built-in's ``agent_file``. A
         key that names no built-in is passed through untouched and must still
         be declared in full -- there is nothing to inherit from.
 
         Merging happens *before* validation on plain dicts, rather than through
         ``model_copy(update=...)`` on the built model: ``model_copy`` neither
-        validates nor recurses, so a nested partial would leave ``prompt`` as a
-        raw dict and every ``agent.prompt.file`` lookup would raise.
+        validates nor recurses, so a nested partial ``args`` table would replace
+        the built-in's instead of being merged into it.
         """
         if not isinstance(agents, dict):
             return agents
@@ -277,87 +261,188 @@ class AppConfig(BaseModel):
         which keys the operator wrote: a block that spells the default out
         again means the same thing as no block at all.
         """
-        return agent == DEFAULT_AGENTS.get(agent_key)
+        default = DEFAULT_AGENTS.get(agent_key)
+        return default is not None and agent.model_dump() == default.model_dump()
 
     @model_validator(mode="after")
-    def validate_prompt_paths(self):
-        """Validate and resolve all prompt file paths.
+    def validate_agent_definitions(self):
+        """Validate every agent definition and read its ``endpoint_path`` and ``class_path``.
 
-        Two agents are exempt, because for them a prompt file is not something
-        the operator asked for:
+        Two agents are exempt, because for them an agent definition is not
+        something the operator asked for:
 
-        * a **disabled** agent -- it gets no endpoint, so requiring its prompt
-          file to exist would make ``enabled = false`` an incomplete off
-          switch, and that is the documented way to withdraw an agent;
-        * an **untouched built-in whose prompt file is absent** -- since the
+        * a **disabled** agent -- it gets no endpoint, so requiring its agent
+          definition to exist would make ``enabled = false`` an incomplete off
+          switch, and that is the documented way to withdraw an agent. Its
+          definition is still read when it can be, so the console can show it;
+        * an **untouched built-in whose agent definition is absent** -- since the
           ``agents`` table merges onto the built-ins, every config carries all
           three, including one whose ``prompts_dir`` holds only the operator's
-          own prompts. Failing there would refuse to start a service that
-          started before the merge, naming an agent the operator never wrote
-          down. It is dropped with a warning instead: it cannot run, and that
-          is exactly the state such a config was in before.
+          own agents. Failing there would refuse to start a service, naming an
+          agent the operator never wrote down. It is dropped with a warning
+          instead: it cannot run.
+
+        Every language that has the agent definition must name the same
+        endpoint and class as the configured language (ADR 0004). A project's
+        fork (``agent_file``) is read in the project's language and may name
+        its own; its values land in the project override's excluded fields.
         """
         for agent_key, agent in list(self.agents.items()):
             if not agent.enabled:
+                self._read_definition_quietly(agent)
                 continue
             try:
-                validate_prompt_file(
-                    agent.prompt.file,
-                    prompts_dir=self.prompts_dir,
-                    language=self.language.value,
-                )
+                definition = self._read_definition(agent.agent_file, self.language.value)
             except ValueError as e:
                 if self._is_untouched_builtin(agent_key, agent) and _prompt_file_is_absent(
-                    agent.prompt.file, self.prompts_dir, self.language.value
+                    agent.agent_file, self.prompts_dir, self.language.value
                 ):
                     logger.warning(
-                        "Built-in agent '%s' is not configured and its prompt file '%s' was not "
-                        "found under '%s'. The agent is unavailable. Configure it explicitly if "
-                        "you meant to run it; otherwise this message can be ignored.",
+                        "Built-in agent '%s' is not configured and its agent definition '%s' was "
+                        "not found under '%s'. The agent is unavailable. Configure it explicitly "
+                        "if you meant to run it; otherwise this message can be ignored.",
                         agent_key,
-                        agent.prompt.file,
+                        agent.agent_file,
                         self.prompts_dir,
                     )
                     del self.agents[agent_key]
                     continue
-                raise_field_validation_error(self, ("agents", agent_key, "prompt", "file"), e)
+                raise_field_validation_error(self, ("agents", agent_key, "agent_file"), e)
+            agent.endpoint_path = definition.endpoint_path
+            agent.class_path = definition.class_path
+            try:
+                self._check_languages_agree(agent)
+            except ValueError as e:
+                raise_field_validation_error(self, ("agents", agent_key, "agent_file"), e)
+
+        self._read_project_forks()
+        try:
+            self._check_endpoints_unique()
+        except ValueError as e:
+            raise_field_validation_error(self, ("agents",), e)
+        return self
+
+    def _read_project_forks(self) -> None:
+        """Read the endpoint and class of every project's fork into its override."""
         for proj_key, project in self.projects.items():
             project_language = (
                 project.language.value if project.language is not None else self.language.value
             )
             for agent_key, agent_override in (project.agents or {}).items():
-                if agent_override.prompt is None or agent_override.prompt.file is None:
+                if agent_override.agent_file is None:
                     continue
                 try:
-                    validate_prompt_file(
-                        agent_override.prompt.file,
-                        prompts_dir=self.prompts_dir,
-                        language=project_language,
-                    )
+                    definition = self._read_definition(agent_override.agent_file, project_language)
                 except ValueError as e:
                     raise_field_validation_error(
-                        self,
-                        ("projects", proj_key, "agents", agent_key, "prompt", "file"),
-                        e,
+                        self, ("projects", proj_key, "agents", agent_key, "agent_file"), e
                     )
-        return self
+                agent_override.endpoint_path = definition.endpoint_path
+                agent_override.class_path = definition.class_path
+
+    def _read_definition(self, file: Path, language: str) -> PromptDefinition:
+        """Validate the agent definition *file* in *language* and parse it.
+
+        Raises:
+            ValueError: It is missing, malformed, or does not fit the model.
+        """
+        path = validate_prompt_file(file, prompts_dir=self.prompts_dir, language=language)
+        try:
+            return get_prompt_definition(path)
+        except ValidationError as e:
+            raise ValueError(f"Invalid agent definition '{path}': {e}") from e
+
+    def _read_definition_quietly(self, agent: AgentConfig) -> None:
+        """Fill in *agent*'s endpoint and class if its definition can be read; else leave them."""
+        try:
+            definition = self._read_definition(agent.agent_file, self.language.value)
+        except ValueError:
+            return
+        agent.endpoint_path = definition.endpoint_path
+        agent.class_path = definition.class_path
+
+    def _check_languages_agree(self, agent: AgentConfig) -> None:
+        """Every language that has *agent*'s definition names the same endpoint and class.
+
+        Raises:
+            ValueError: A language names a different ``endpoint_path`` or ``class_path``.
+        """
+        if self.prompts_dir is None or agent.agent_file.is_absolute():
+            return
+        for language in LanguageOption:
+            if language == self.language:
+                continue
+            path = self.prompts_dir / language.value / agent.agent_file
+            if not path.is_file():
+                continue
+            definition = self._read_definition(path, language.value)
+            for field in ("endpoint_path", "class_path"):
+                ours, theirs = getattr(agent, field), getattr(definition, field)
+                if ours != theirs:
+                    raise ValueError(
+                        f"'{field}' differs between the languages of '{agent.agent_file}': "
+                        f"'{ours}' ({self.language.value}) and '{theirs}' ({language.value}). "
+                        "Every language of an agent must name the same one."
+                    )
+
+    def _check_endpoints_unique(self) -> None:
+        """No two agents, or forks with an endpoint of their own, share an endpoint path.
+
+        A fork that keeps its agent's endpoint gets no route of its own, so it
+        does not count.
+
+        Raises:
+            ValueError: Two of them name the same path.
+        """
+        owners: dict[str, str] = {}
+
+        def claim(path: str, owner: str) -> None:
+            if path in owners:
+                raise ValueError(
+                    f"Endpoint path '{path}' is used by both {owners[path]} and {owner}. "
+                    "Every agent and every fork with an endpoint of its own needs its own path."
+                )
+            owners[path] = owner
+
+        for agent_key, agent in self.agents.items():
+            if agent.enabled and agent.endpoint_path:
+                claim(agent.endpoint_path, f"agent '{agent_key}'")
+        for proj_key in self.projects:
+            for agent_key, path in project_endpoints(self, proj_key).items():
+                claim(path, f"the fork of agent '{agent_key}' in project '{proj_key}'")
 
     @model_validator(mode="after")
     def validate_config(self):
         for agent in self.agents.values():
             if not agent.enabled:
                 continue
-
-            if not agent.class_path:
-                raise ValueError("'class_path' must be set.")
-
-            self._validate_imported_agent(agent)
+            self._validate_imported_agent(agent.class_path, agent.agent_file, self.language.value)
+        for proj_key, project in self.projects.items():
+            project_language = (
+                project.language.value if project.language is not None else self.language.value
+            )
+            for agent_key, override in (project.agents or {}).items():
+                agent = self.agents.get(agent_key)
+                if agent is None or override.agent_file is None:
+                    continue
+                if not (override.enabled if override.enabled is not None else agent.enabled):
+                    continue
+                try:
+                    self._validate_imported_agent(
+                        override.class_path or agent.class_path,
+                        override.agent_file,
+                        project_language,
+                    )
+                except ValueError as e:
+                    raise_field_validation_error(
+                        self, ("projects", proj_key, "agents", agent_key, "agent_file"), e
+                    )
         return self
 
-    def _validate_imported_agent(self, agent: AgentConfig) -> None:
-        """Import a built-in or ``class_path`` agent and check its prompt against it."""
+    def _validate_imported_agent(self, class_path: str, agent_file: Path, language: str) -> None:
+        """Import the agent class *class_path* and check the agent definition against it."""
         try:
-            module_path, class_name = agent.class_path.rsplit(".", 1)
+            module_path, class_name = class_path.rsplit(".", 1)
         except ValueError as e:
             raise ValueError(
                 "'class_path' must be a valid import path, e.g. 'package.module.ClassName'."
@@ -369,7 +454,9 @@ class AppConfig(BaseModel):
         except (ImportError, AttributeError) as e:
             raise ValueError(f"cannot import '{class_name}' from '{module_path}': {e}") from e
 
-        prompt_path = Path(self.prompts_dir, self.language.value, agent.prompt.file)  # type: ignore[arg-type]
+        prompt_path = resolve_prompt_file_path(
+            agent_file, prompts_dir=self.prompts_dir, language=language
+        )
         user_variables = template_variables(prompt_file=prompt_path)
         agent_data: Any = {}
         for _, obj in inspect.getmembers(module):
@@ -395,28 +482,71 @@ class AppConfig(BaseModel):
         """Validate each agent's ``args`` against its ``ARGS_CLASS``.
 
         The global table must be complete on its own; each project override is
-        validated merged over it, so a project can only override keys.
+        validated merged over it, so a project can only override keys. A
+        project's fork with a class of its own is validated against that
+        class's ``ARGS_CLASS``.
         """
         for agent_key, agent in self.agents.items():
-            module_path, class_name = agent.class_path.rsplit(".", 1)
-            agent_class = getattr(importlib.import_module(module_path), class_name)
-            args_class = getattr(agent_class, "ARGS_CLASS", None)
-            if args_class is None:
-                continue
-
-            try:
-                args_class.model_validate(agent.args)
-            except ValidationError as e:
-                raise_nested_validation_error(self, ("agents", agent_key, "args"), e)
+            args_class = _args_class(agent.class_path)
+            if args_class is not None:
+                try:
+                    args_class.model_validate(agent.args)
+                except ValidationError as e:
+                    raise_nested_validation_error(self, ("agents", agent_key, "args"), e)
 
             for proj_key, project in self.projects.items():
                 agent_override = (project.agents or {}).get(agent_key)
-                if agent_override is None or agent_override.args is None:
+                if agent_override is None:
+                    continue
+                own_class = agent_override.class_path not in (None, agent.class_path)
+                if agent_override.args is None and not own_class:
+                    continue
+                project_args_class = _args_class(agent_override.class_path or agent.class_path)
+                if project_args_class is None:
                     continue
                 try:
-                    args_class.model_validate(merge_agent_args(agent.args, agent_override.args))
+                    project_args_class.model_validate(
+                        merge_agent_args(agent.args, agent_override.args)
+                    )
                 except ValidationError as e:
                     raise_nested_validation_error(
                         self, ("projects", proj_key, "agents", agent_key, "args"), e
                     )
         return self
+
+
+def _args_class(class_path: str) -> Any:
+    """The ``ARGS_CLASS`` of the agent class *class_path*, or ``None``.
+
+    ``None`` too when *class_path* is empty or cannot be imported: an agent
+    whose definition was not read, or a disabled one whose class is gone,
+    has nothing to validate its args against.
+    """
+    if not class_path:
+        return None
+    try:
+        module_path, class_name = class_path.rsplit(".", 1)
+        agent_class = getattr(importlib.import_module(module_path), class_name)
+    except (ValueError, ImportError, AttributeError):
+        return None
+    return getattr(agent_class, "ARGS_CLASS", None)
+
+
+def project_endpoints(config: AppConfig, project_name: str) -> dict[str, str]:
+    """The endpoint paths of *project_name*'s forks that differ from their agent's, by agent key.
+
+    Only enabled forks of known agents count: they are the ones that get a
+    route of their own, serving only that project (ADR 0004).
+    """
+    project = config.projects.get(project_name)
+    result: dict[str, str] = {}
+    for agent_key, override in ((project.agents if project else None) or {}).items():
+        agent = config.agents.get(agent_key)
+        if agent is None or not override.endpoint_path:
+            continue
+        if override.endpoint_path == agent.endpoint_path:
+            continue
+        if not (override.enabled if override.enabled is not None else agent.enabled):
+            continue
+        result[agent_key] = override.endpoint_path
+    return result

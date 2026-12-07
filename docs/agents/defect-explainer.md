@@ -147,16 +147,16 @@ Unlike the other Agents, defect explanations require a `cycle_key` in the reques
 
 ### Default configuration
 
+The agent is on by default and needs no block in `config.toml`. Spelled out, the default is:
+
 ```toml
 # config.toml
 [testbench-ai-service.agents.defect_explainer]
 enabled = true
-endpoint_path = "/defect-explanations"
-class_path = "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"
-
-[testbench-ai-service.agents.defect_explainer.prompt]
-file = "defect_explainer/prompt.yaml"
+agent_file = "defect_explainer/agent.yaml"
 ```
+
+Its agent definition (`defect_explainer/agent.yaml`) sets `endpoint_path: "/defect-explanations"` and `class_path: "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"`.
 
 ### Agent data
 
@@ -175,6 +175,8 @@ The built-in prompt variants declare the following user-provided variable, acces
 | ------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vars.validate_output` | Boolean | When enabled, the model first outputs a management summary and then validates that the output contains only the summary. Defaults to disabled. |
 
+To change the default for every run (the TestBench plugin also prefills the field with it), set `default_value` in the variable's declaration in the agent definition.
+
 ### Project-specific override
 
 ```toml
@@ -183,14 +185,15 @@ The built-in prompt variants declare the following user-provided variable, acces
 [testbench-ai-service.projects."My Project".agents.defect_explainer]
 enabled = false
 
-# ... or let another project's explanations run the self-check
-[testbench-ai-service.projects."Other Project".agents.defect_explainer.prompt.vars]
-validate_output = true
+# ... or give another project a fork of the agent definition,
+# in which validate_output has default_value: true
+[testbench-ai-service.projects."Other Project".agents.defect_explainer]
+agent_file = "en/defect_explainer__other-project/agent.yaml"
 ```
 
 ## Prompt variants
 
-The built-in prompt file (`defect_explainer/prompt.yaml`) ships with the following variant:
+The built-in agent definition (`defect_explainer/agent.yaml`) ships with the following variant:
 
 | Variant                            | Model       | Description                                                                                                                                                                                       |
 | ---------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

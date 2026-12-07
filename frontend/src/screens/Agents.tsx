@@ -165,16 +165,17 @@ function AgentList({
       const overridden = typeof own === 'boolean'
       return { project, overridden, active: overridden ? own : enabled }
     })
-    const promptFile = agent.prompt?.file
+    const agentFile = agent.agent_file
     return {
       agentKey,
       enabledPath,
       enabled,
-      promptFile: typeof promptFile === 'string' ? promptFile : undefined,
-      endpoint: typeof agent.endpoint_path === 'string' ? agent.endpoint_path : undefined,
-      promptLabel: [agent.prompt?.file, agent.prompt?.variant]
-        .filter((part): part is string => typeof part === 'string' && part !== '')
-        .join(' · '),
+      promptFile: typeof agentFile === 'string' && agentFile !== '' ? agentFile : undefined,
+      // Read from `running`: the server injects it from the agent definition.
+      endpoint:
+        typeof agent.endpoint_path === 'string' && agent.endpoint_path !== ''
+          ? agent.endpoint_path
+          : undefined,
       active: perProject.filter((entry) => entry.active),
       overriders: overridingProjects(running, agentKey),
     }
@@ -287,11 +288,11 @@ function AgentList({
         )}
       />
       <Column
-        header="prompt.file · variant"
+        header="agent_file"
         style={{ maxWidth: 280 }}
         body={(row: Row) => (
-          <div className="text-muted" style={MONO_CELL} title={row.promptLabel || undefined}>
-            {row.promptLabel || '—'}
+          <div className="text-muted" style={MONO_CELL} title={row.promptFile}>
+            {row.promptFile ?? '—'}
           </div>
         )}
       />

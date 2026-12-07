@@ -9,7 +9,7 @@ type Cached = { model: monaco.editor.ITextModel; view: monaco.editor.ICodeEditor
 
 /**
  * Models by `modelKey`, module-level so a tab's undo history and view state
- * outlive the editor itself (the pane unmounts while prompt.yaml or the
+ * outlive the editor itself (the pane unmounts while agent.yaml or the
  * variant settings are open). Disposed through `keepModels`.
  */
 const cache = new Map<string, Cached>()

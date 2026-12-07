@@ -146,11 +146,13 @@ class PromptVariant(BaseModel):
 
 
 class PromptDefinition(BaseModel):
-    """A prompt definition with multiple variants."""
+    """An agent definition (``agent.yaml``): the agent's identity, endpoint, class and variants."""
 
     name: str
     summary: str | None = None
     description: str | None = None
+    endpoint_path: str
+    class_path: str
     default_model: str
     default_variant: str
     variants: list[PromptVariant]
@@ -167,6 +169,13 @@ class PromptDefinition(BaseModel):
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
             raise ValueError(f"Duplicate variant names: {', '.join(duplicates)}")
+        return v
+
+    @field_validator("endpoint_path")
+    @classmethod
+    def validate_endpoint_path(cls, v: str) -> str:
+        if not v.startswith("/"):
+            raise ValueError("'endpoint_path' must start with '/'.")
         return v
 
 

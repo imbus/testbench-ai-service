@@ -4,9 +4,11 @@ from pathlib import Path
 import pytest
 
 from testbench_ai_service.webui.prompts import build_tree
+from tests.unit.webui.agent_yaml import agent_yaml
 
-VALID = textwrap.dedent(
-    """
+VALID = agent_yaml(
+    textwrap.dedent(
+        """
     name: "Erklärer"
     default_model: "gpt-5.5"
     default_variant: "A"
@@ -16,7 +18,9 @@ VALID = textwrap.dedent(
           - role: "system"
             text: "hallo"
     """
-).strip()
+    ).strip(),
+    "explainer",
+)
 
 #: The minimal shape build_write_set/AppConfig accepts -- one variant, one
 #: inline message. Used where a test's prompt content is otherwise irrelevant.
@@ -28,7 +32,7 @@ def prompts_dir(tmp_path):
     for lang in ("de", "en"):
         agent = tmp_path / lang / "explainer"
         agent.mkdir(parents=True)
-        (agent / "prompt.yaml").write_text(VALID, encoding="utf-8")
+        (agent / "agent.yaml").write_text(VALID, encoding="utf-8")
     return tmp_path
 
 
@@ -47,11 +51,11 @@ def test_lists_the_agent_with_its_variants(prompts_dir):
 
 def test_the_file_is_relative_to_prompts_dir(prompts_dir):
     entry = build_tree(prompts_dir).languages[0].prompts[0]
-    assert entry.file == "de/explainer/prompt.yaml"
+    assert entry.file == "de/explainer/agent.yaml"
 
 
 def test_a_broken_prompt_is_listed_as_not_ok(prompts_dir):
-    (prompts_dir / "de" / "explainer" / "prompt.yaml").write_text(": not yaml", encoding="utf-8")
+    (prompts_dir / "de" / "explainer" / "agent.yaml").write_text(": not yaml", encoding="utf-8")
     entry = build_tree(prompts_dir).languages[0].prompts[0]
     assert entry.ok is False
     assert entry.error
@@ -61,19 +65,29 @@ def test_a_broken_prompt_is_listed_as_not_ok(prompts_dir):
 def test_a_broken_prompt_does_not_hide_the_others(prompts_dir):
     broken = prompts_dir / "de" / "broken"
     broken.mkdir()
-    (broken / "prompt.yaml").write_text("name: [unclosed", encoding="utf-8")
+    (broken / "agent.yaml").write_text("name: [unclosed", encoding="utf-8")
     agents = {e.agent for e in build_tree(prompts_dir).languages[0].prompts}
     assert agents == {"explainer", "broken"}
 
 
-def test_a_directory_without_a_prompt_yaml_is_skipped(prompts_dir):
+def test_a_directory_without_an_agent_yaml_is_skipped(prompts_dir):
     (prompts_dir / "de" / "not_an_agent").mkdir()
     agents = {e.agent for e in build_tree(prompts_dir).languages[0].prompts}
     assert agents == {"explainer"}
 
 
+def test_a_directory_holding_only_a_legacy_prompt_yaml_is_skipped(prompts_dir):
+    """The agent definition is ``agent.yaml`` now (ADR 0004); the startup migration
+    renames ``prompt.yaml``, so a leftover one is not an agent."""
+    legacy = prompts_dir / "de" / "legacy"
+    legacy.mkdir()
+    (legacy / "prompt.yaml").write_text(VALID, encoding="utf-8")
+    agents = {e.agent for e in build_tree(prompts_dir).languages[0].prompts}
+    assert agents == {"explainer"}
+
+
 def test_loose_files_at_the_top_level_are_not_languages(prompts_dir):
-    (prompts_dir / "prompt.schema.json").write_text("{}", encoding="utf-8")
+    (prompts_dir / "agent.schema.json").write_text("{}", encoding="utf-8")
     assert [lang.lang for lang in build_tree(prompts_dir).languages] == ["de", "en"]
 
 
@@ -84,15 +98,15 @@ def test_a_missing_prompts_dir_is_an_empty_tree(tmp_path):
 def test_a_tree_entry_names_the_config_keys_that_use_it(tmp_path):
     agent = tmp_path / "de" / "explainer"
     agent.mkdir(parents=True)
-    (agent / "prompt.yaml").write_text(MINIMAL_PROMPT, encoding="utf-8")
+    (agent / "agent.yaml").write_text(MINIMAL_PROMPT, encoding="utf-8")
 
     tree = build_tree(
         tmp_path,
         {
-            "agents": {"explainer": {"prompt": {"file": "explainer/prompt.yaml"}}},
+            "agents": {"explainer": {"agent_file": "explainer/agent.yaml"}},
             "projects": {
                 "Car Configurator": {
-                    "agents": {"explainer": {"prompt": {"file": "de/explainer/prompt.yaml"}}}
+                    "agents": {"explainer": {"agent_file": "de/explainer/agent.yaml"}}
                 }
             },
         },
@@ -107,7 +121,7 @@ def test_a_tree_entry_names_the_config_keys_that_use_it(tmp_path):
 def test_a_tree_without_a_config_still_lists_its_prompts(tmp_path):
     agent = tmp_path / "de" / "explainer"
     agent.mkdir(parents=True)
-    (agent / "prompt.yaml").write_text(MINIMAL_PROMPT, encoding="utf-8")
+    (agent / "agent.yaml").write_text(MINIMAL_PROMPT, encoding="utf-8")
 
     tree = build_tree(tmp_path, None)
     assert tree.languages[0].prompts[0].used_by == []
@@ -124,13 +138,11 @@ def test_used_by_survives_a_relative_prompts_dir(tmp_path, monkeypatch):
     prompts_root = tmp_path / "prompts"
     agent = prompts_root / "de" / "explainer"
     agent.mkdir(parents=True)
-    (agent / "prompt.yaml").write_text(MINIMAL_PROMPT, encoding="utf-8")
+    (agent / "agent.yaml").write_text(MINIMAL_PROMPT, encoding="utf-8")
 
     monkeypatch.chdir(tmp_path)
     relative = Path("prompts")
-    tree = build_tree(
-        relative, {"agents": {"explainer": {"prompt": {"file": "explainer/prompt.yaml"}}}}
-    )
+    tree = build_tree(relative, {"agents": {"explainer": {"agent_file": "explainer/agent.yaml"}}})
     entry = tree.languages[0].prompts[0]
     assert [(u.agent, u.project) for u in entry.used_by] == [("explainer", None)]
 
@@ -139,12 +151,12 @@ def test_used_by_does_not_bleed_into_the_other_language(prompts_dir):
     """A matcher indistinguishable from `return True` would pass every other
     used_by test here, since each of them has exactly one candidate prompt.
     The two-language fixture is what actually exercises the matcher's
-    specificity: the config below resolves to `de/explainer/prompt.yaml`
+    specificity: the config below resolves to `de/explainer/agent.yaml`
     only, so `en/explainer` -- a distinct file, same agent key -- must come
     back with an empty `used_by`.
     """
     tree = build_tree(
-        prompts_dir, {"agents": {"explainer": {"prompt": {"file": "explainer/prompt.yaml"}}}}
+        prompts_dir, {"agents": {"explainer": {"agent_file": "explainer/agent.yaml"}}}
     )
     by_lang = {language.lang: language.prompts[0] for language in tree.languages}
     assert [(u.agent, u.project) for u in by_lang["de"].used_by] == [("explainer", None)]

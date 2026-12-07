@@ -38,7 +38,7 @@ import yaml
 
 _WIDTH = 4096
 
-SCHEMA_FILENAME = "prompt.schema.json"
+SCHEMA_FILENAME = "agent.schema.json"
 
 
 class _PromptDumper(yaml.SafeDumper):
@@ -76,7 +76,7 @@ def schema_header(prompt_path: Path, prompts_dir: Path) -> str | None:
 
 
 def document_to_yaml(doc: dict[str, Any], header: str | None = None) -> str:
-    """Render *doc* as the text to write to a ``prompt.yaml``."""
+    """Render *doc* as the text to write to an ``agent.yaml``."""
     body = yaml.dump(
         prune_none(doc),
         Dumper=_PromptDumper,

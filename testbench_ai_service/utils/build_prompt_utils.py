@@ -100,11 +100,18 @@ def build_prompt(
     prompt_definition = get_prompt_definition(prompt_config.file)
     prompt_variant = get_prompt_variant(prompt_definition, prompt_config.variant)
     base_path = Path(prompt_config.file).parent
+    # The agent definition holds the variables' defaults (ADR 0004); a value the
+    # request sends wins, even an empty one the user cleared in the plugin's form.
+    prompt_vars = {
+        name: declaration.default_value
+        for name, declaration in prompt_variant.vars.items()
+        if declaration.default_value is not None
+    } | (prompt_config.vars or {})
 
     messages = build_messages(
         templates=prompt_variant.templates_for(step),
         agent_data=agent_data or {},
-        prompt_vars=prompt_config.vars or {},
+        prompt_vars=prompt_vars,
         base_path=base_path,
         step_outputs=step_outputs,
     )

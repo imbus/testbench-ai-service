@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 
 name: "Fehler-Erklärer"
 summary: "Fehlererklärungen generieren"
@@ -6,6 +6,8 @@ description: >
   Dieser Agent generiert Fehlererklärungen für die angegebenen Testfallsätze.
   Die generierten Erklärungen werden in das Bemerkungsfeld der jeweiligen
   Testfallsatz-Durchführungsübersicht eingetragen.
+endpoint_path: "/defect-explanations"
+class_path: "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"
 default_model: "gpt-5.5"
 default_variant: "Detaillierte Erklärung"
 variants:

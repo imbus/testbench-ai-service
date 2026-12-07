@@ -3,68 +3,144 @@
   "type": "object",
   "required": [
     "name",
+    "endpoint_path",
+    "class_path",
     "default_model",
     "default_variant",
     "variants"
   ],
   "properties": {
-    "name": { "type": "string" },
-    "summary": { "type": "string" },
-    "description": { "type": "string" },
-    "default_model": { "type": "string" },
-    "default_variant": { "type": "string" },
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "endpoint_path": {
+      "type": "string",
+      "pattern": "^/",
+      "description": "The path of the agent's own POST endpoint, e.g. '/test-case-set-reviews'. Every language of an agent names the same path; a project fork may name its own, which then serves only that project."
+    },
+    "class_path": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][\\w.]*\\.[A-Za-z_]\\w*$",
+      "description": "The fully-qualified class that implements the agent, e.g. 'package.module.ClassName'. Every language of an agent names the same class; a project fork may name its own."
+    },
+    "default_model": {
+      "type": "string"
+    },
+    "default_variant": {
+      "type": "string"
+    },
     "variants": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name"],
-        "anyOf": [{ "required": ["messages"] }, { "required": ["steps"] }],
+        "required": [
+          "name"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "messages"
+            ]
+          },
+          {
+            "required": [
+              "steps"
+            ]
+          }
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "description": { "type": "string" },
-          "model": { "type": "string" },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
           "vars": {
             "type": "object",
             "additionalProperties": {
               "type": "object",
-              "required": ["name", "value_type"],
+              "required": [
+                "name",
+                "value_type"
+              ],
               "properties": {
-                "name": { "type": "string" },
-                "description": { "type": "string" },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
                 "value_type": {
                   "type": "string",
-                  "enum": ["string", "text", "boolean", "number", "enum"]
+                  "enum": [
+                    "string",
+                    "text",
+                    "boolean",
+                    "number",
+                    "enum"
+                  ]
                 },
                 "choices": {
                   "type": "array",
-                  "items": { "type": "string" },
+                  "items": {
+                    "type": "string"
+                  },
                   "minItems": 1,
                   "description": "Required when value_type is 'enum'. Lists the allowed values."
                 },
                 "default_value": {},
-                "required": { "type": "boolean", "default": false }
+                "required": {
+                  "type": "boolean",
+                  "default": false
+                }
               },
               "if": {
-                "properties": { "value_type": { "const": "enum" } },
-                "required": ["value_type"]
+                "properties": {
+                  "value_type": {
+                    "const": "enum"
+                  }
+                },
+                "required": [
+                  "value_type"
+                ]
               },
-              "then": { "required": ["choices"] },
+              "then": {
+                "required": [
+                  "choices"
+                ]
+              },
               "else": {
-                "properties": { "choices": false }
+                "properties": {
+                  "choices": false
+                }
               },
               "additionalProperties": false
             }
           },
           "messages": {
             "type": "array",
-            "items": { "$ref": "#/definitions/message" }
+            "items": {
+              "$ref": "#/definitions/message"
+            }
           },
           "steps": {
             "type": "array",
             "description": "A step chain: the steps run one after the other, once per item. A later step reads an earlier step's output (text) as {{ steps.<name> }}; the last step gives the agent's answer. A variant uses either 'messages' or 'steps'.",
             "items": {
               "type": "object",
-              "required": ["name", "messages"],
+              "required": [
+                "name",
+                "messages"
+              ],
               "properties": {
                 "name": {
                   "type": "string",
@@ -78,7 +154,9 @@
                 "messages": {
                   "type": "array",
                   "minItems": 1,
-                  "items": { "$ref": "#/definitions/message" }
+                  "items": {
+                    "$ref": "#/definitions/message"
+                  }
                 }
               },
               "additionalProperties": false
@@ -86,10 +164,17 @@
           }
         },
         "not": {
-          "required": ["messages", "steps"],
+          "required": [
+            "messages",
+            "steps"
+          ],
           "properties": {
-            "messages": { "minItems": 1 },
-            "steps": { "minItems": 1 }
+            "messages": {
+              "minItems": 1
+            },
+            "steps": {
+              "minItems": 1
+            }
           }
         },
         "additionalProperties": false
@@ -101,23 +186,37 @@
       "type": "object",
       "oneOf": [
         {
-          "required": ["text"],
+          "required": [
+            "text"
+          ],
           "properties": {
             "role": {
               "type": "string",
-              "enum": ["system", "user", "assistant"],
+              "enum": [
+                "system",
+                "user",
+                "assistant"
+              ],
               "default": "user"
             },
-            "text": { "type": "string" }
+            "text": {
+              "type": "string"
+            }
           },
           "additionalProperties": false
         },
         {
-          "required": ["file"],
+          "required": [
+            "file"
+          ],
           "properties": {
             "role": {
               "type": "string",
-              "enum": ["system", "user", "assistant"],
+              "enum": [
+                "system",
+                "user",
+                "assistant"
+              ],
               "default": "user"
             },
             "file": {

@@ -106,7 +106,7 @@ def agent_data_sample(agent_data_class: type) -> dict[str, Any]:
 
 
 def _prompt_dir(agent: AgentConfig) -> str | None:
-    parts = PurePath(str(agent.prompt.file).replace("\\", "/")).parts
+    parts = PurePath(str(agent.agent_file).replace("\\", "/")).parts
     return parts[0] if len(parts) > 1 else None
 
 

@@ -71,29 +71,17 @@ enabled = true
 # agent: Test Case Set Reviewer
 [testbench-ai-service.agents.test_case_set_reviewer]
 enabled = true
-endpoint_path = "/test-case-set-reviews"
-class_path = "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
-
-[testbench-ai-service.agents.test_case_set_reviewer.prompt]
-file = "test_case_set_reviewer/prompt.yaml"
+agent_file = "test_case_set_reviewer/agent.yaml"
 
 # agent: Test Case Set Describer
 [testbench-ai-service.agents.test_case_set_describer]
 enabled = true
-endpoint_path = "/test-case-set-descriptions"
-class_path = "testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber"
-
-[testbench-ai-service.agents.test_case_set_describer.prompt]
-file = "test_case_set_describer/prompt.yaml"
+agent_file = "test_case_set_describer/agent.yaml"
 
 # agent: Defect Explainer
 [testbench-ai-service.agents.defect_explainer]
 enabled = true
-endpoint_path = "/defect-explanations"
-class_path = "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"
-
-[testbench-ai-service.agents.defect_explainer.prompt]
-file = "defect_explainer/prompt.yaml"
+agent_file = "defect_explainer/agent.yaml"
 
 # Project-specific overrides
 [testbench-ai-service.projects."My Project"]
@@ -102,6 +90,8 @@ language = "en"
 [testbench-ai-service.projects."My Project".agents.test_case_set_reviewer]
 enabled = false
 ```
+
+The three built-in agent blocks above only spell out the defaults; you can leave them out. The endpoint, implementing class, prompt variants and prompt variable defaults of an agent live in its [agent definition](prompts.md) (`agent.yaml`), not in `config.toml`.
 
 ---
 
@@ -121,7 +111,7 @@ enabled = false
 | `port`             | Integer | Port number to listen on.                                                                                     | `8010`                          |
 | `debug`            | Boolean | Enable debug mode (verbose logging, auto-reload).                                                             | `false`                         |
 | `language`         | String  | Default language for prompt resolution and localization (`"en"` or `"de"`).                               | `"de"`                          |
-| `prompts_dir`      | String  | Directory containing prompt YAML files. Relative paths in prompt configs are resolved against this directory. | Built-in prompts directory        |
+| `prompts_dir`      | String  | Directory containing the agent definitions (`<language>/<agent>/agent.yaml`) and their templates. A relative `agent_file` is resolved against this directory. | Built-in prompts directory        |
 | `usage_file`       | String  | SQLite file holding the token usage per model, shown on the web console's Status screen. A relative path is resolved against the directory of `config.toml`. Delete the file to reset the counts. Changing it takes effect after a restart. | `usage.sqlite` next to `config.toml` |
 
 **Example:**
@@ -452,33 +442,21 @@ A block for a **built-in** agent overrides only the settings it names; everythin
 enabled = false
 ```
 
-Nested blocks merge the same way — setting `prompt.variant` keeps the built-in `prompt.file`. A **new** agent key has nothing to inherit from, so it must declare `enabled`, `endpoint_path`, `class_path` and `prompt.file` in full.
+Nested tables merge the same way: a project or global `args` table sets single keys and keeps the others. A built-in agent needs no block at all; it uses `<agent_dir>/agent.yaml`. A **new** agent key has nothing to inherit from, so it must declare `enabled` and `agent_file`.
 
 Because the table merges, the built-in agents are always present: an empty `[testbench-ai-service.agents]` block, or none at all, leaves all three enabled. An agent cannot be removed by omission — set `enabled = false`.
 
-A disabled agent registers no HTTP endpoint at all, and is exempt from the startup checks on its prompt file and `class_path`. If you point `prompts_dir` at a directory that holds only your own prompts, a built-in you never configured is skipped with a warning rather than stopping the service: it has no prompt file to run.
+A disabled agent registers no HTTP endpoint at all, and is exempt from the startup checks on its agent definition and class. If you point `prompts_dir` at a directory that holds only your own agent definitions, a built-in you never configured is skipped with a warning rather than stopping the service: it has no agent definition to run.
 
-| Option            | Type    | Description                                                 | Required |
-| ----------------- | ------- | ----------------------------------------------------------- | -------- |
-| `enabled`       | Boolean | Whether this agent is active. A disabled agent registers no endpoint. | For a new agent |
-| `endpoint_path` | String  | The HTTP endpoint path (e.g.,`"/test-case-set-reviews"`). | For a new agent |
-| `class_path`    | String  | Full Python class path to the agent service implementation. | For a new agent |
+| Option       | Type    | Description                                                 | Required |
+| ------------ | ------- | ----------------------------------------------------------- | -------- |
+| `enabled`    | Boolean | Whether this agent is active. A disabled agent registers no endpoint. | For a new agent |
+| `agent_file` | String  | Path to the agent's [agent definition](prompts.md) (`agent.yaml`), relative to `prompts_dir/<language>/`. | For a new agent |
+| `args`       | Table   | Agent-specific arguments, see below.                        | No       |
 
-:::note
-The `name`, `summary`, and `description` shown in the OpenAPI UI and in TestBench as the agent name, summary, and description are read from the prompt YAML file (`name`, `summary`, `description` fields at the root of the YAML).
-:::
+The rest of an agent is defined in its agent definition, one `agent.yaml` per language: the `name`, `summary` and `description` shown in TestBench and the OpenAPI UI, the `endpoint_path` TestBench calls the agent on, the `class_path` of the Python class that implements it, its prompt variants with `default_variant`, and the defaults of its prompt variables (`default_value` in a variable's declaration). Every language file of one agent must name the same `endpoint_path` and `class_path`; the service refuses to start otherwise. A change to either takes effect after a restart. See the [Prompts](prompts.md) page.
 
-**`[testbench-ai-service.agents.<agent_key>.prompt]`**
-
-| Option      | Type   | Description                                                                                          | Required |
-| ----------- | ------ | ---------------------------------------------------------------------------------------------------- | -------- |
-| `file`    | String | Path to the prompt YAML file (relative to `prompts_dir/<language>/`).                              | For a new agent |
-| `variant` | String | Prompt variant to use (falls back to `default_variant` in the YAML file).                          | No       |
-| `vars`    | Table  | Key-value pairs for user-provided variables, accessible as `{{ vars.<key> }}` in prompt templates. Values may be strings, numbers or booleans, matching the `value_type` the variant declares. | No       |
-
-A boolean renders as Python spells it — `{{ vars.strict }}` with `strict = true` produces `True`. Use it in a condition (`{% if vars.strict %}`) rather than interpolating it directly.
-
-For details on how prompts work, see the [Prompts](prompts.md) page.
+Per-run prompt variable values come from the TestBench plugin request (`prompt_config`); there is no place for them in `config.toml`.
 
 **`[testbench-ai-service.agents.<agent_key>.args]`**
 
@@ -488,14 +466,12 @@ Optional agent-specific arguments. Which keys are accepted depends on the agent.
 
 ```toml
 # config.toml
-[testbench-ai-service.agents.test_case_set_reviewer]
+[testbench-ai-service.agents.requirement]
 enabled = true
-endpoint_path = "/test-case-set-reviews"
-class_path = "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
+agent_file = "generate_test_ideas/agent.yaml"
 
-[testbench-ai-service.agents.test_case_set_reviewer.prompt]
-file = "test_case_set_reviewer/prompt.yaml"
-...
+[testbench-ai-service.agents.requirement.args]
+max_requirements = 20
 ```
 
 ---
@@ -506,38 +482,47 @@ file = "test_case_set_reviewer/prompt.yaml"
 
 Any global setting can be overridden per TestBench project. The project name must match exactly as it appears in TestBench (including spaces and special characters — use quotes in TOML).
 
-| Option                          | Type    | Description                                     |
-| ------------------------------- | ------- | ----------------------------------------------- |
-| `language`                    | String  | Override the default language for this project. |
-| `llm_config`                  | Table   | Override the LLM provider configuration.        |
-| `agents.<key>.enabled`        | Boolean | Enable or disable a specific agent.             |
-| `agents.<key>.prompt.file`    | String  | Override the prompt file.                       |
-| `agents.<key>.prompt.variant` | String  | Override the prompt variant.                    |
-| `agents.<key>.prompt.vars`    | Table   | Override prompt variables — see the note below. |
+| Option                    | Type    | Description                                     |
+| ------------------------- | ------- | ----------------------------------------------- |
+| `language`                | String  | Override the default language for this project. |
+| `llm_config`              | Table   | Override the LLM provider configuration.        |
+| `agents.<key>.enabled`    | Boolean | Enable or disable a specific agent.             |
+| `agents.<key>.variant`    | String  | Prompt variant to use for this project instead of the agent definition's `default_variant`. |
+| `agents.<key>.agent_file` | String  | The project's fork of the agent definition, e.g. `"en/test_case_set_reviewer__car-configurator/agent.yaml"`. |
+| `agents.<key>.args`       | Table   | Agent arguments, merged over the global `args` key by key. |
 
-Unlike the other rows, `vars` is replaced rather than merged: a project that sets one variable overrides the whole table, and every variable it does not name falls back to the prompt's own `default_value` rather than to the global setting.
+A project cannot set prompt variables in `config.toml`. To give a project its own variable defaults, change `default_value` in its fork.
 
 **Example:**
 
 ```toml
 # config.toml
 
-# Global: German, reviews enabled
+# Global: German
 [testbench-ai-service]
 language = "de"
 
-# Project "Car Configurator": English, reviews disabled
+# Project "Car Configurator": English, its own reviewer variant, no defect explainer
 [testbench-ai-service.projects."Car Configurator"]
 language = "en"
 
 [testbench-ai-service.projects."Car Configurator".agents.test_case_set_reviewer]
-enabled = false
+variant = "Quick Review"
 
-# Use a different prompt variant for this project
-[testbench-ai-service.projects."Car Configurator".agents.test_case_set_reviewer.prompt]
-file = "CarConfigurator_reviews_prompt/prompt.yaml"
-variant = "Full Review"
+[testbench-ai-service.projects."Car Configurator".agents.defect_explainer]
+enabled = false
 ```
+
+### Project forks of an agent definition
+
+A **fork** is a copy of an agent definition that only one project uses. The web console's **Give this project its own prompt** creates it as `prompts_dir/<language>/<agent>__<project-slug>/agent.yaml` and sets the project's `agent_file` to `"<language>/<agent>__<project-slug>/agent.yaml"`; you can also write one by hand.
+
+A fork copies `endpoint_path` and `class_path` and may change both:
+
+- **A different `class_path`** runs that class for the project. A fork's class is loaded per request, so changing it needs no restart; it is still checked at startup.
+- **A different `endpoint_path`** registers an extra route that serves only this project; any other project gets `404` on it. The agent's global endpoint keeps serving the project too, with the fork's class and definition.
+
+Two agents or forks on the same path stop the service from starting. A changed `endpoint_path` takes effect after a restart.
 
 ### Per-project LLM configuration
 
@@ -564,6 +549,21 @@ Two things behave differently from the rest of the table:
   [Project-specific API keys](#project-specific-api-keys)); when it is not set,
   runs for that project fall back to the global credential even though the
   project's own LLM settings still apply.
+
+---
+
+## Migrating from prompt.yaml
+
+Before agent definitions, an agent was configured with `endpoint_path`, `class_path` and a `[testbench-ai-service.agents.<key>.prompt]` table (`file`, `variant`, `vars`) in `config.toml`, and its prompt lived in `prompt.yaml`. The first start of the new version migrates such an installation automatically and logs every change as a warning:
+
+1. `config.toml` is backed up as `config.toml.bak-<timestamp>` next to it. The backup is the way back.
+2. Every `prompt.yaml` under `prompts_dir` becomes `agent.yaml`, including files no agent is configured for, and gets the agent's `endpoint_path` and `class_path` inserted. These are inserted as text, so comments in the file survive.
+3. A global `prompt.variant` becomes the `default_variant` of every language file that has that variant.
+4. Global `prompt.vars` become the `default_value` of the variables in the agent definition. A project's `vars` go into the project's fork, which is created if the project has none. Writing variable defaults re-renders the file, which **drops the comments in that file**.
+5. `config.toml` is rewritten with its comments preserved: `endpoint_path`, `class_path` and the `[...prompt]` tables are removed, `prompt.file` becomes `agent_file`, and a project's `prompt.variant` becomes `variant`. A comment directly above a removed `[...prompt]` table is removed with it.
+6. `prompts_dir/prompt.schema.json` is replaced by `agent.schema.json`.
+
+The migration never changes the agent definitions shipped inside the package. If `prompts_dir` is not set (the package default) and `config.toml` sets an endpoint, class, variant or variables that disagree with the shipped definitions, the service stops with an error. Copy the prompts to a directory of your own with `testbench-ai-service init --prompts-dir <path>`, set `prompts_dir`, and start again.
 
 ---
 

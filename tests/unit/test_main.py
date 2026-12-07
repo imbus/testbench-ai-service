@@ -23,7 +23,9 @@ from testbench_ai_service.models.language import LanguageOption
 def _make_app_config():
     with (
         patch("testbench_ai_service.config.validate_tb_server_url"),
-        patch("testbench_ai_service.config.AppConfig.validate_prompt_paths", return_value=None),
+        patch(
+            "testbench_ai_service.config.AppConfig.validate_agent_definitions", return_value=None
+        ),
         patch(
             "testbench_ai_service.config.AppConfig.validate_prompts_dir_exists", return_value=None
         ),

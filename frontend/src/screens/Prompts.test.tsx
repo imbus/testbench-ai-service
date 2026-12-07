@@ -17,7 +17,7 @@ const TREE: PromptTreeResponse = {
       prompts: [
         {
           agent: 'reviewer',
-          file: 'reviewer/prompt.yaml',
+          file: 'reviewer/agent.yaml',
           name: 'Reviewer',
           variants: ['Thorough'],
           ok: true,
@@ -26,7 +26,7 @@ const TREE: PromptTreeResponse = {
         },
         {
           agent: 'explainer',
-          file: 'explainer/prompt.yaml',
+          file: 'explainer/agent.yaml',
           name: null,
           variants: [],
           ok: false,
@@ -40,7 +40,7 @@ const TREE: PromptTreeResponse = {
       prompts: [
         {
           agent: 'reviewer',
-          file: 'reviewer/prompt.yaml',
+          file: 'reviewer/agent.yaml',
           name: 'Reviewer',
           variants: ['Thorough'],
           ok: true,

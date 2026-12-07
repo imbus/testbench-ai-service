@@ -83,7 +83,7 @@ same dialog via right-click on the element, **Export**, and the AI plugin.
 - **Beschreibung** folds open to what the agent and the variant do.
 - **Prompt-Variablen** shows the variables the variant declares, such as the
   *Glossar* of the Reviewer. The arrow next to a field resets it to its
-  default. The form is built from the agent's [prompt file](../prompts.md), so
+  default. The form is built from the agent's [agent definition](../prompts.md), so
   a variable a variant declares shows up here without a TestBench update.
 
 ### 4. Start
@@ -156,7 +156,7 @@ Opt-in (not part of the default agents, enable it in the `config.toml`):
 
 ## Custom Agents
 
-In addition to the built-in agents, the service supports custom agents. A custom agent is a Python class that extends the `Agent` base class and is registered in `config.toml` via its `class_path`. It follows the same lifecycle and is exposed on the same generic endpoints as built-in agents.
+In addition to the built-in agents, the service supports custom agents. A custom agent is a Python class that extends the `Agent` base class. Its agent definition (`agent.yaml`) names the class (`class_path`) and the endpoint (`endpoint_path`), and an agent block in `config.toml` switches it on. It follows the same lifecycle and is exposed on the same generic endpoints as built-in agents.
 
 See the [Custom Agent](custom-agent.md) guide for step-by-step instructions.
 
@@ -207,7 +207,7 @@ All agent trigger endpoints accept the same request body:
   "tree_type": "TESTTHEMES",
   "language": "en",
   "prompt_config": {
-    "file": "custom_prompt/prompt.yaml",
+    "file": "custom_prompt/agent.yaml",
     "variant": "variant-name",
     "vars": {
       "glossary": "Domain: automotive\nABS = Anti-lock Braking System"

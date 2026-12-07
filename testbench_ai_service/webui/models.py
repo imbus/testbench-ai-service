@@ -78,7 +78,7 @@ class PromptVariantMeta(BaseModel):
 class PromptMetaResponse(BaseModel):
     """What the agent-detail form needs from a prompt file, and nothing more.
 
-    The variant list turns ``prompt.variant`` from typo-prone free text into a
+    The variant list turns a project's ``variant`` from typo-prone free text into a
     select, and each variable's ``value_type``/``choices`` decide which widget
     renders its value. Message bodies and template files are deliberately
     absent -- they belong to phase 4's editor.
@@ -87,6 +87,9 @@ class PromptMetaResponse(BaseModel):
     name: str
     summary: str | None = None
     description: str | None = None
+    #: Read-only in the console: changing them needs code and a restart (ADR 0004).
+    endpoint_path: str | None = None
+    class_path: str | None = None
     default_model: str
     default_variant: str
     variants: list[PromptVariantMeta]
@@ -355,6 +358,9 @@ class PromptDocumentResponse(BaseModel):
     name: str
     summary: str | None = None
     description: str | None = None
+    #: Read-only in the console: a save keeps the file's values (ADR 0004).
+    endpoint_path: str | None = None
+    class_path: str | None = None
     default_model: str
     default_variant: str
     variants: list[PromptVariantDoc] = []

@@ -1,10 +1,12 @@
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 
 name: "Test Case Set Describer"
 summary: "Generate test case set descriptions"
 description: >
   This agent generates descriptions for the specified test case sets.
   The generated descriptions are added to the description field of the respective test case set specifications.
+endpoint_path: "/test-case-set-descriptions"
+class_path: "testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber"
 default_model: "gpt-5.5"
 default_variant: "Full Description"
 variants:

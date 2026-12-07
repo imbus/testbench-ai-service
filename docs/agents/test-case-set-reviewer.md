@@ -157,16 +157,16 @@ When authenticating with a **JWT token**, the token must also grant all of the f
 
 ### Default configuration
 
+The agent is on by default and needs no block in `config.toml`. Spelled out, the default is:
+
 ```toml
 # config.toml
 [testbench-ai-service.agents.test_case_set_reviewer]
 enabled = true
-endpoint_path = "/test-case-set-reviews"
-class_path = "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
-
-[testbench-ai-service.agents.test_case_set_reviewer.prompt]
-file = "test_case_set_reviewer/prompt.yaml"
+agent_file = "test_case_set_reviewer/agent.yaml"
 ```
+
+Its agent definition (`test_case_set_reviewer/agent.yaml`) sets `endpoint_path: "/test-case-set-reviews"` and `class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"`.
 
 ### Agent data
 
@@ -186,12 +186,15 @@ The built-in prompt variants declare the following user-provided variable, acces
 |----------|------|-------------|
 | `vars.glossary` | String | Optional glossary of project-specific terms. When provided, test steps are checked against it. |
 
-You can supply this variable in your config or per-request:
+The value is entered per run in the TestBench plugin. To give it a default for every run (the plugin also prefills the field with it), set `default_value` in the variable's declaration in the agent definition (or in a project's fork of it):
 
-```toml
-# config.toml
-[testbench-ai-service.agents.test_case_set_reviewer.prompt.vars]
-glossary = "ABS = Anti-lock Braking System\nESC = Electronic Stability Control"
+```yaml
+vars:
+  glossary:
+    name: "Glossary"
+    value_type: "text"
+    required: false
+    default_value: "ABS = Anti-lock Braking System\nESC = Electronic Stability Control"
 ```
 
 ### Project-specific override
@@ -199,15 +202,15 @@ glossary = "ABS = Anti-lock Braking System\nESC = Electronic Stability Control"
 ```toml
 # config.toml
 [testbench-ai-service.projects."My Project".agents.test_case_set_reviewer]
-enabled = false
-
-[testbench-ai-service.projects."My Project".agents.test_case_set_reviewer.prompt]
 variant = "Quick Review"
+
+[testbench-ai-service.projects."Other Project".agents.test_case_set_reviewer]
+enabled = false
 ```
 
 ## Prompt variants
 
-The built-in prompt file (`test_case_set_reviewer/prompt.yaml`) ships with the following variants:
+The built-in agent definition (`test_case_set_reviewer/agent.yaml`) ships with the following variants:
 
 | Variant | Model | Description |
 |---------|-------|-------------|

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 
 name: "Testfallsatz-Beschreiber"
 summary: "Testfallsatz-Beschreibungen generieren"
@@ -6,6 +6,8 @@ description: >
   Dieser Agent generiert Beschreibungen für die angegebenen Testfallsätze.
   Die generierten Beschreibungen werden in das Beschreibungsfeld der jeweiligen
   Testfallsatz-Spezifikationen eingefügt.
+endpoint_path: "/test-case-set-descriptions"
+class_path: "testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber"
 default_model: "gpt-5.5"
 default_variant: "Vollständige Beschreibung"
 variants:

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 
 name: "Defect Explainer"
 summary: "Generate defect explanations"
@@ -6,6 +6,8 @@ description: >
   This agent generates defect explanations for the specified test case sets.
   The generated explanations are added to the comment section of the corresponding
   test case set execution overview.
+endpoint_path: "/defect-explanations"
+class_path: "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"
 default_model: "gpt-5.5"
 default_variant: "Detailed Explanation"
 variants:

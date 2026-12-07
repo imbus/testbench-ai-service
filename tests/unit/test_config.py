@@ -23,7 +23,6 @@ from testbench_ai_service.models.config import (
     LLMConfig,
     ProjectAgentConfig,
     ProjectConfig,
-    ProjectPromptConfig,
     PromptConfig,
 )
 from testbench_ai_service.models.language import LanguageOption
@@ -33,7 +32,9 @@ from testbench_ai_service.models.logging import LoggingConfig
 def _make_app_config(**kwargs):
     with (
         patch("testbench_ai_service.config.validate_tb_server_url"),
-        patch("testbench_ai_service.config.AppConfig.validate_prompt_paths", return_value=None),
+        patch(
+            "testbench_ai_service.config.AppConfig.validate_agent_definitions", return_value=None
+        ),
         patch(
             "testbench_ai_service.config.AppConfig.validate_prompts_dir_exists",
             return_value=PROMPTS_DIR,
@@ -135,35 +136,36 @@ class TestPromptConfig:
         assert cfg.glossary == "/path/glossary.txt"
 
 
-class TestProjectPromptConfig:
-    def test_all_fields_optional(self):
-        cfg = ProjectPromptConfig()
-        assert cfg.file is None
-        assert cfg.variant is None
-        assert cfg.vars is None
-
-
 class TestAgentConfig:
     def test_required_fields(self):
         with pytest.raises(ValidationError):
             AgentConfig()
 
     def test_valid_use_case_config(self):
+        cfg = AgentConfig(enabled=True, agent_file="reviewer/agent.yaml")
+        assert cfg.enabled
+        assert cfg.agent_file == Path("reviewer/agent.yaml")
+
+    def test_endpoint_and_class_are_not_written_to_the_config(self):
         cfg = AgentConfig(
             enabled=True,
-            endpoint_path="/test",
-            class_path="testbench_ai_service.agents.base.Agent",
-            prompt=PromptConfig(file="prompts/test.yaml"),
+            agent_file="reviewer/agent.yaml",
+            endpoint_path="/x",
+            class_path="a.B",
         )
-        assert cfg.enabled
-        assert cfg.endpoint_path == "/test"
+        assert cfg.model_dump() == {
+            "enabled": True,
+            "agent_file": Path("reviewer/agent.yaml"),
+            "args": {},
+        }
 
 
 class TestProjectAgentConfig:
     def test_all_fields_optional(self):
         cfg = ProjectAgentConfig()
         assert cfg.enabled is None
-        assert cfg.prompt is None
+        assert cfg.variant is None
+        assert cfg.agent_file is None
 
     def test_can_override_enabled(self):
         cfg = ProjectAgentConfig(enabled=False)
@@ -249,7 +251,10 @@ class TestAppConfigSSLValidator:
     def test_nonexistent_ssl_cert_raises(self):
         with (
             patch("testbench_ai_service.config.validate_tb_server_url"),
-            patch("testbench_ai_service.config.AppConfig.validate_prompt_paths", return_value=None),
+            patch(
+                "testbench_ai_service.config.AppConfig.validate_agent_definitions",
+                return_value=None,
+            ),
             patch(
                 "testbench_ai_service.config.AppConfig.validate_prompts_dir_exists",
                 return_value=PROMPTS_DIR,
@@ -261,7 +266,10 @@ class TestAppConfigSSLValidator:
     def test_nonexistent_tb_ssl_ca_bundle_raises(self):
         with (
             patch("testbench_ai_service.config.validate_tb_server_url"),
-            patch("testbench_ai_service.config.AppConfig.validate_prompt_paths", return_value=None),
+            patch(
+                "testbench_ai_service.config.AppConfig.validate_agent_definitions",
+                return_value=None,
+            ),
             patch(
                 "testbench_ai_service.config.AppConfig.validate_prompts_dir_exists",
                 return_value=PROMPTS_DIR,
@@ -279,7 +287,10 @@ class TestAppConfigTbServerUrlValidator:
     def test_valid_url_calls_validator(self):
         with (
             patch("testbench_ai_service.config.validate_tb_server_url") as mock_validate,
-            patch("testbench_ai_service.config.AppConfig.validate_prompt_paths", return_value=None),
+            patch(
+                "testbench_ai_service.config.AppConfig.validate_agent_definitions",
+                return_value=None,
+            ),
             patch(
                 "testbench_ai_service.config.AppConfig.validate_prompts_dir_exists",
                 return_value=PROMPTS_DIR,
@@ -292,8 +303,7 @@ class TestAppConfigTbServerUrlValidator:
 class TestPromptVarsAreTyped:
     """Spec 11.1: prompt variables carry typed values, not only strings.
 
-    PromptVariableDefinition already declares 'number' and 'boolean' value
-    types, so a config that supplies one was a hard boot failure before this.
+    The values arrive per run with the request, not from config.toml.
     """
 
     @pytest.mark.parametrize(
@@ -302,17 +312,6 @@ class TestPromptVarsAreTyped:
     )
     def test_a_prompt_var_keeps_the_type_it_was_written_with(self, value, expected_type):
         cfg = PromptConfig(file="prompts/test.yaml", vars={"max_findings": value})
-
-        assert cfg.vars is not None
-        assert type(cfg.vars["max_findings"]) is expected_type
-        assert cfg.vars["max_findings"] == value
-
-    @pytest.mark.parametrize(
-        ("value", "expected_type"),
-        [(10, int), (1.5, float), (True, bool), ("ten", str)],
-    )
-    def test_a_project_prompt_var_keeps_the_type_it_was_written_with(self, value, expected_type):
-        cfg = ProjectPromptConfig(vars={"max_findings": value})
 
         assert cfg.vars is not None
         assert type(cfg.vars["max_findings"]) is expected_type
@@ -351,20 +350,17 @@ class TestAgentsMergeOntoDefaults:
         cfg = _make_app_config(agents={"test_case_set_reviewer": {"enabled": False}})
 
         agent = cfg.agents["test_case_set_reviewer"]
+        assert agent.agent_file == Path("test_case_set_reviewer/agent.yaml")
+        # Read from the agent definition, even for a disabled agent.
         assert agent.endpoint_path == "/test-case-set-reviews"
         assert agent.class_path.endswith("TestCaseSetReviewer")
 
-    def test_a_nested_partial_merges_rather_than_replacing_the_prompt(self):
-        """The console writes 'agents.<key>.prompt.variant' on its own."""
-        cfg = _make_app_config(
-            agents={"test_case_set_reviewer": {"prompt": {"variant": "Quick Review"}}}
-        )
+    def test_endpoint_and_class_come_from_the_agent_definition(self):
+        cfg = _make_app_config()
 
-        prompt = cfg.agents["test_case_set_reviewer"].prompt
-        assert isinstance(prompt, PromptConfig)
-        assert prompt.variant == "Quick Review"
-        # The file was not mentioned, so the built-in value must survive.
-        assert prompt.file == Path("test_case_set_reviewer/prompt.yaml")
+        agent = cfg.agents["defect_explainer"]
+        assert agent.endpoint_path == "/defect-explanations"
+        assert agent.class_path.endswith("DefectExplainer")
 
     def test_a_complete_block_for_a_builtin_also_keeps_the_others(self):
         """The one behaviour change: declaring one agent no longer deletes the rest."""
@@ -372,45 +368,20 @@ class TestAgentsMergeOntoDefaults:
             agents={
                 "test_case_set_reviewer": {
                     "enabled": False,
-                    "endpoint_path": "/custom",
-                    "class_path": (
-                        "testbench_ai_service.agents.test_case_set_reviewer.agent"
-                        ".TestCaseSetReviewer"
-                    ),
-                    "prompt": {"file": "test_case_set_reviewer/prompt.yaml"},
+                    "agent_file": "test_case_set_reviewer/agent.yaml",
                 }
             }
         )
 
         assert len(cfg.agents) == 3
-        assert cfg.agents["test_case_set_reviewer"].endpoint_path == "/custom"
+        assert cfg.agents["test_case_set_reviewer"].enabled is False
 
     def test_an_unknown_agent_key_still_requires_every_field(self):
         with pytest.raises(ValidationError) as exc:
             _make_app_config(agents={"my_agent": {"enabled": True}})
 
         missing = {tuple(error["loc"]) for error in exc.value.errors()}
-        assert ("agents", "my_agent", "endpoint_path") in missing
-        assert ("agents", "my_agent", "class_path") in missing
-        assert ("agents", "my_agent", "prompt") in missing
-
-    def test_a_complete_unknown_agent_is_added_beside_the_builtins(self):
-        cfg = _make_app_config(
-            agents={
-                "second_reviewer": {
-                    "enabled": True,
-                    "endpoint_path": "/second-reviews",
-                    "class_path": (
-                        "testbench_ai_service.agents.test_case_set_reviewer.agent"
-                        ".TestCaseSetReviewer"
-                    ),
-                    "prompt": {"file": "test_case_set_reviewer/prompt.yaml"},
-                }
-            }
-        )
-
-        assert len(cfg.agents) == 4
-        assert cfg.agents["second_reviewer"].endpoint_path == "/second-reviews"
+        assert ("agents", "my_agent", "agent_file") in missing
 
     def test_a_bad_value_in_a_partial_block_is_field_addressed(self):
         with pytest.raises(ValidationError) as exc:
@@ -436,18 +407,12 @@ class TestAgentsMergeOntoDefaults:
         cfg = _make_app_config(
             agents={
                 "test_case_set_reviewer": AgentConfig(
-                    enabled=False,
-                    endpoint_path="/x",
-                    class_path=(
-                        "testbench_ai_service.agents.test_case_set_reviewer.agent"
-                        ".TestCaseSetReviewer"
-                    ),
-                    prompt=PromptConfig(file="test_case_set_reviewer/prompt.yaml"),
+                    enabled=False, agent_file="test_case_set_reviewer/agent.yaml"
                 )
             }
         )
 
-        assert cfg.agents["test_case_set_reviewer"].endpoint_path == "/x"
+        assert cfg.agents["test_case_set_reviewer"].enabled is False
 
 
 class TestBuiltinsWithNoPromptFile:
@@ -460,15 +425,13 @@ class TestBuiltinsWithNoPromptFile:
     that refuses to start, naming an agent the operator never wrote down.
     """
 
-    REVIEWER = "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
-
     @pytest.fixture
     def prompts_dir(self, tmp_path):
         """A prompts_dir holding one prompt file, and none of the built-ins'."""
         for language in ("de", "en"):
             (tmp_path / language).mkdir()
             shutil.copy(
-                PROMPTS_DIR / language / "test_case_set_reviewer" / "prompt.yaml",
+                PROMPTS_DIR / language / "test_case_set_reviewer" / "agent.yaml",
                 tmp_path / language / "mine.yaml",
             )
         return tmp_path
@@ -485,9 +448,7 @@ class TestBuiltinsWithNoPromptFile:
             agents={
                 "my_agent": {
                     "enabled": True,
-                    "endpoint_path": "/mine",
-                    "class_path": self.REVIEWER,
-                    "prompt": {"file": "mine.yaml"},
+                    "agent_file": "mine.yaml",
                 }
             },
         )
@@ -504,9 +465,7 @@ class TestBuiltinsWithNoPromptFile:
                 "defect_explainer": {"enabled": False},
                 "my_agent": {
                     "enabled": True,
-                    "endpoint_path": "/mine",
-                    "class_path": self.REVIEWER,
-                    "prompt": {"file": "mine.yaml"},
+                    "agent_file": "mine.yaml",
                 },
             },
         )
@@ -519,14 +478,13 @@ class TestBuiltinsWithNoPromptFile:
         with pytest.raises(ValidationError) as excinfo:
             self._config(
                 prompts_dir,
-                agents={"test_case_set_reviewer": {"prompt": {"file": "nope.yaml"}}},
+                agents={"test_case_set_reviewer": {"agent_file": "nope.yaml"}},
             )
 
         assert excinfo.value.errors()[0]["loc"] == (
             "agents",
             "test_case_set_reviewer",
-            "prompt",
-            "file",
+            "agent_file",
         )
 
     def test_the_builtins_survive_when_their_prompt_files_are_there(self):
@@ -542,9 +500,7 @@ class TestBuiltinsWithNoPromptFile:
                 agents={
                     "my_agent": {
                         "enabled": True,
-                        "endpoint_path": "/mine",
-                        "class_path": self.REVIEWER,
-                        "prompt": {"file": "mine.yaml"},
+                        "agent_file": "mine.yaml",
                     }
                 },
             )

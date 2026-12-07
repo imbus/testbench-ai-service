@@ -16,7 +16,7 @@ testbench-ai-service [COMMAND] [OPTIONS]
 
 | Command               | Description                                             |
 | --------------------- | ------------------------------------------------------- |
-| [`init`](#init)        | Generate a default configuration file and prompt files. |
+| [`init`](#init)        | Generate a default configuration file and agent definitions. |
 | [`start`](#start)      | Start the TestBench AI Service.                         |
 | `--version`, `-v` | Print the installed version.                            |
 | `--help`            | Show top-level help.                                    |
@@ -25,7 +25,7 @@ testbench-ai-service [COMMAND] [OPTIONS]
 
 ## `init`
 
-Generate a default configuration file and copy built-in prompt files.
+Generate a default configuration file and copy the built-in agent definitions.
 
 ```bash
 testbench-ai-service init [OPTIONS]
@@ -33,7 +33,7 @@ testbench-ai-service init [OPTIONS]
 
 **What it does**
 
-1. Copies built-in prompt YAML files to the specified prompts directory (default: `./prompts`).
+1. Copies the built-in agent definitions (`agent.yaml`) and their prompt templates to the specified prompts directory (default: `./prompts`).
 2. Generates a `config.toml` with default settings, including the `prompts_dir` path.
 
 ### Options
@@ -42,7 +42,7 @@ testbench-ai-service init [OPTIONS]
 | ---------------------- | -------------------------------------------------------------------------------------------------------------- | --------------- |
 | `--path PATH`        | Path to the configuration file to generate.                                                                    | `config.toml` |
 | `--force`, `-f`    | Overwrite the configuration file and prompts directory if they exist.                                          | —              |
-| `--prompts-dir PATH` | Copy default prompt files to PATH and set `prompts_dir` in the config. Pass an empty string to skip. | `prompts`     |
+| `--prompts-dir PATH` | Copy the default agent definitions to PATH and set `prompts_dir` in the config. Pass an empty string to skip. | `prompts`     |
 
 ### Examples
 

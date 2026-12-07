@@ -276,7 +276,7 @@ export function RenderPreview({
             <label htmlFor="render-step" style={{ fontSize: 12 }}>
               {t('variantStep')}
             </label>
-            {/* A step name is a wire token from prompt.yaml, so untranslated. */}
+            {/* A step name is a wire token from agent.yaml, so untranslated. */}
             <Dropdown
               inputId="render-step"
               value={step}

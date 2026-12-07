@@ -8,7 +8,7 @@ from testbench_cli_reporter.testbench import Connection as TBConnection
 
 from testbench_ai_service.agents.base import Agent
 from testbench_ai_service.auth import AuthInfo, AuthType, validate_auth_token
-from testbench_ai_service.config import AppConfig
+from testbench_ai_service.config import AppConfig, project_endpoints
 from testbench_ai_service.dependencies import (
     get_app_config,
     get_llm_factory,
@@ -118,6 +118,7 @@ async def trigger_agent_execution(
     registry: TaskRegistry,
     usage_store: UsageStore,
     job_store: JobStore,
+    only_project: str | None = None,
 ) -> TriggerAgentResponse:
     """Execute the trigger flow shared by all agent endpoints.
 
@@ -136,6 +137,7 @@ async def trigger_agent_execution(
         registry:         The console's in-flight task registry.
         usage_store:      Where the run's token usage is counted.
         job_store:        Where the run is recorded as a job.
+        only_project:     For a fork's own endpoint, the one project it serves.
 
     Returns:
         ``TriggerAgentResponse`` with ``status="accepted"``, any precheck warnings and
@@ -152,6 +154,16 @@ async def trigger_agent_execution(
     )
 
     context = build_execution_context(agent_key, trigger_request, conn, app_config, auth_info)
+
+    if only_project is not None and context.project_name != only_project:
+        logger.debug(
+            "Endpoint of the fork of agent '%s' in project '%s' called for project '%s', "
+            "returning 404 Not Found",
+            agent_key,
+            only_project,
+            context.project_name,
+        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
     if not agent_enabled(agent_key, app_config, context.project_name):
         logger.debug(
@@ -348,7 +360,13 @@ def create_agent_router(
     agent_key: str,
     config: AgentConfig,
     prompt_definition: PromptDefinition | None = None,
+    only_project: str | None = None,
 ) -> APIRouter:
+    """Create the router of *config*'s endpoint.
+
+    With *only_project*, the endpoint is a fork's own and serves only that
+    project; any other answers 404 (ADR 0004).
+    """
     router = APIRouter(
         tags=["Agents"],
         dependencies=[Depends(validate_auth_token)],
@@ -382,6 +400,7 @@ def create_agent_router(
             registry=registry,
             usage_store=usage_store,
             job_store=job_store,
+            only_project=only_project,
         )
 
     return router
@@ -402,4 +421,28 @@ def get_agent_routers(app_config: AppConfig) -> list[APIRouter]:
             prompt_def = None
         router = create_agent_router(agent_key, agent_config, prompt_def)
         routers.append(router)
+    routers.extend(_fork_routers(app_config))
+    return routers
+
+
+def _fork_routers(app_config: AppConfig) -> list[APIRouter]:
+    """Create a router for every project fork with an endpoint of its own."""
+    routers = []
+    for project_name in app_config.projects:
+        for agent_key in project_endpoints(app_config, project_name):
+            fork_config = get_agent_config(agent_key, app_config, project_name)
+            logger.debug(
+                "Creating router '%s' for the fork of agent '%s' in project '%s'",
+                fork_config.endpoint_path,
+                agent_key,
+                project_name,
+            )
+            try:
+                prompt_config = get_prompt_config(agent_key, app_config, project_name)
+                prompt_def = get_prompt_definition(prompt_config.file)
+            except Exception:
+                prompt_def = None
+            routers.append(
+                create_agent_router(agent_key, fork_config, prompt_def, only_project=project_name)
+            )
     return routers

@@ -49,7 +49,7 @@ export function AgentModelPicker({
   const draft = useDraft()
   const project = scope.kind === 'project' ? scope.project : null
   const agent = effectiveAgent(running, agentKey, project)
-  const promptFile = typeof agent.prompt?.file === 'string' ? agent.prompt.file : undefined
+  const promptFile = typeof agent.agent_file === 'string' ? agent.agent_file : undefined
   const meta = usePromptMeta(language, agentKey, promptFile)
   const models = useModels(project ?? undefined, { enabled: !readOnly })
 
@@ -58,7 +58,9 @@ export function AgentModelPicker({
   const root = useRef<HTMLSpanElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
 
-  const variantName = agent.prompt?.variant ?? meta.data?.default_variant
+  const variantName =
+    (typeof agent.variant === 'string' && agent.variant ? agent.variant : undefined) ??
+    meta.data?.default_variant
   const variant = meta.data?.variants.find((entry) => entry.name === variantName)
   const promptModel = variant?.model ?? meta.data?.default_model
 

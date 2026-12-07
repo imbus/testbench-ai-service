@@ -186,7 +186,7 @@ Microsoft releases new API versions regularly. Check the [Azure OpenAI REST API 
 
 ## 5. Map deployment names to canonical models
 
-In prompt YAML files you reference your Azure **deployment name**. The service needs to know the underlying canonical model name in order to route requests correctly (for example, reasoning models like `gpt-5.6-sol` require different API parameters than chat models like `gpt-4o`).
+In agent definitions (`agent.yaml`) you reference your Azure **deployment name**. The service needs to know the underlying canonical model name in order to route requests correctly (for example, reasoning models like `gpt-5.6-sol` require different API parameters than chat models like `gpt-4o`).
 
 If your deployment name is identical to a known canonical model name no mapping is required. Otherwise, add a `deployment_mapping` table:
 
@@ -249,7 +249,7 @@ The key is the deployment name you use in prompt variants; the value is the cano
 
 ## 6. Reference the deployment in a prompt variant
 
-In your prompt YAML file, set `model` to the Azure **deployment name**:
+In your agent definition (`agent.yaml`), set `model` to the Azure **deployment name**:
 
 ```yaml
 variants:
@@ -291,7 +291,7 @@ api_version = "2025-04-01-preview"
 "gpt-4o-tb" = "gpt-4o"
 ```
 
-**`prompts/en/test_case_set_describer/prompt.yaml`** (excerpt)
+**`prompts/en/test_case_set_describer/agent.yaml`** (excerpt)
 
 ```yaml
 variants:
@@ -377,7 +377,7 @@ project's first request.
 | `API key for provider 'azure_openai' not found` | `AZURE_OPENAI_API_KEY` is not set | Set the variable in your `.env` file or system environment |
 | `'azure_endpoint' must be set for provider 'azure_openai'` | Missing endpoint in `config.toml` | Add `azure_endpoint` to `[testbench-ai-service.llm_config]` |
 | `'api_version' must be set for provider 'azure_openai'` | Missing API version in `config.toml` | Add `api_version` to `[testbench-ai-service.llm_config]` |
-| `DeploymentNotFound` from Azure API | Wrong deployment name in prompt variant | Verify the deployment name in Azure OpenAI Studio and update the prompt YAML |
+| `DeploymentNotFound` from Azure API | Wrong deployment name in prompt variant | Verify the deployment name in Azure OpenAI Studio and update the agent definition |
 | Empty or unexpected response | Deployment mapped to wrong canonical model | Check and correct the `deployment_mapping` in `config.toml` |
 | `Entra ID authentication ... is incompletely configured` | One or two of the three service principal variables are missing | Set all of `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` (or all three project-prefixed variants) |
 | `'auth_method = entra_id' is only supported for provider 'azure_openai'` | `auth_method` set on a non-Azure provider | Remove `auth_method`, or set `provider = "azure_openai"` |

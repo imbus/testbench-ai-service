@@ -438,6 +438,8 @@ class TestValidateStepChain:
         path = tmp_path / "prompt.yaml"
         path.write_text(
             f"""name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "m"
 default_variant: "A"
 variants:

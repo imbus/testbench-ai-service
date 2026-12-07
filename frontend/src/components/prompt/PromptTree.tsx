@@ -85,7 +85,7 @@ function AddStep({ variant, onAdd }: { variant: PromptVariantDoc; onAdd: (name: 
 }
 
 /**
- * The Split layout's left column: prompt.yaml, then variants with the selected one expanded.
+ * The Split layout's left column: agent.yaml, then variants with the selected one expanded.
  *
  * The rows stay plain buttons rather than a PrimeReact `Tree`: a variant row
  * carries its own settings button beside the expander, the open row is
@@ -186,7 +186,7 @@ export function PromptTree({
           background: activeTab === 'meta' ? 'var(--color-surface)' : 'transparent',
         }}
       >
-        <span style={{ fontFamily: codeFont, fontSize: 12 }}>prompt.yaml</span>
+        <span style={{ fontFamily: codeFont, fontSize: 12 }}>agent.yaml</span>
         <span className="text-muted" style={{ fontSize: 11 }}>
           {t('promptMetaHint')}
         </span>

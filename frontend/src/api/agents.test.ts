@@ -13,7 +13,6 @@ import {
   agentPath,
   effectiveAgentModel,
   effectiveAgent,
-  inheritedVars,
   llmOverridingProjects,
   overridingProjects,
   projectAgentPath,
@@ -28,13 +27,13 @@ const CONFIG = {
       enabled: true,
       endpoint_path: '/test-case-set-reviews',
       class_path: 'a.b.Reviewer',
-      prompt: { file: 'test_case_set_reviewer/prompt.yaml', variant: 'Thorough' },
+      agent_file: 'test_case_set_reviewer/agent.yaml',
     },
     defect_explainer: {
       enabled: false,
       endpoint_path: '/defect-explanations',
       class_path: 'a.b.Explainer',
-      prompt: { file: 'defect_explainer/prompt.yaml' },
+      agent_file: 'defect_explainer/agent.yaml',
     },
   },
   projects: {
@@ -46,7 +45,7 @@ const CONFIG = {
     },
     'Release 2.0': {
       agents: {
-        test_case_set_reviewer: { prompt: { variant: 'Quick' } },
+        test_case_set_reviewer: { variant: 'Quick' },
       },
     },
     Empty: {},
@@ -63,8 +62,8 @@ describe('path building', () => {
   })
 
   it('addresses a nested global agent setting', () => {
-    expect(agentPath('defect_explainer', 'prompt.variant')).toBe(
-      'agents.defect_explainer.prompt.variant',
+    expect(agentPath('defect_explainer', 'args.max_findings')).toBe(
+      'agents.defect_explainer.args.max_findings',
     )
   })
 
@@ -105,7 +104,8 @@ describe('effectiveAgent', () => {
   it('returns the global settings in global scope', () => {
     const agent = effectiveAgent(CONFIG, 'test_case_set_reviewer', null)
     expect(agent.enabled).toBe(true)
-    expect(agent.prompt?.variant).toBe('Thorough')
+    expect(agent.agent_file).toBe('test_case_set_reviewer/agent.yaml')
+    expect(agent.variant).toBeUndefined()
   })
 
   it('applies a project override on top of the global value', () => {
@@ -115,16 +115,16 @@ describe('effectiveAgent', () => {
 
   it('keeps global settings the project does not mention', () => {
     // The override is sparse -- Alpha says only `enabled = false`, so the
-    // endpoint, class and prompt all still come from the global table.
+    // endpoint, class and agent file all still come from the global table.
     const agent = effectiveAgent(CONFIG, 'test_case_set_reviewer', 'Alpha')
     expect(agent.endpoint_path).toBe('/test-case-set-reviews')
-    expect(agent.prompt?.file).toBe('test_case_set_reviewer/prompt.yaml')
+    expect(agent.agent_file).toBe('test_case_set_reviewer/agent.yaml')
   })
 
-  it('merges a nested prompt override without dropping its siblings', () => {
+  it("adds a project's variant and keeps the global agent file", () => {
     const agent = effectiveAgent(CONFIG, 'test_case_set_reviewer', 'Release 2.0')
-    expect(agent.prompt?.variant).toBe('Quick')
-    expect(agent.prompt?.file).toBe('test_case_set_reviewer/prompt.yaml')
+    expect(agent.variant).toBe('Quick')
+    expect(agent.agent_file).toBe('test_case_set_reviewer/agent.yaml')
   })
 
   it('falls back to the global value for a project with no agents table', () => {
@@ -195,51 +195,53 @@ describe('the shape the server actually sends', () => {
     agents: {
       reviewer: {
         enabled: true,
+        agent_file: 'reviewer/agent.yaml',
+        args: {},
+        // Injected by the server from the agent definition (ADR 0004).
         endpoint_path: '/reviews',
         class_path: 'x.Y',
-        prompt: { file: 'reviewer/prompt.yaml', variant: 'Thorough', vars: { a: 1, b: 2 } },
       },
     },
     projects: {
       Alpha: {
         language: null,
         llm_config: null,
-        agents: { reviewer: { enabled: false, prompt: null } },
+        agents: { reviewer: { enabled: false, variant: null, agent_file: null, args: null } },
       },
       Beta: {
         language: 'en',
         llm_config: null,
         agents: {
-          reviewer: { enabled: null, prompt: { file: null, variant: null, vars: { b: 99 } } },
+          reviewer: {
+            enabled: null,
+            variant: 'Quick',
+            agent_file: 'reviewer__beta/agent.yaml',
+            args: null,
+            // A fork carries its own endpoint and class.
+            endpoint_path: '/beta-reviews',
+            class_path: 'x.BetaY',
+          },
         },
       },
     },
   }
 
-  it('does not let a null override erase the inherited prompt', () => {
+  it('does not let a null override erase the inherited agent file', () => {
     const agent = effectiveAgent(RUNNING, 'reviewer', 'Alpha')
 
     expect(agent.enabled).toBe(false)
-    expect(agent.prompt?.variant).toBe('Thorough')
-    expect(agent.prompt?.file).toBe('reviewer/prompt.yaml')
+    expect(agent.agent_file).toBe('reviewer/agent.yaml')
+    expect(agent.endpoint_path).toBe('/reviews')
   })
 
-  it('replaces vars wholesale, the way merge_prompt_configs does', () => {
+  it("takes a fork's agent file, variant, endpoint and class", () => {
     const agent = effectiveAgent(RUNNING, 'reviewer', 'Beta')
 
-    expect(agent.prompt?.vars).toEqual({ b: 99 })
-  })
-
-  it('keeps the global vars for a project that declares none', () => {
-    const agent = effectiveAgent(RUNNING, 'reviewer', 'Alpha')
-
-    expect(agent.prompt?.vars).toEqual({ a: 1, b: 2 })
-  })
-
-  it('reports nothing inherited once the project declares its own vars', () => {
-    expect(inheritedVars(RUNNING, 'reviewer', 'Beta')).toEqual({})
-    expect(inheritedVars(RUNNING, 'reviewer', 'Alpha')).toEqual({ a: 1, b: 2 })
-    expect(inheritedVars(RUNNING, 'reviewer', null)).toEqual({})
+    expect(agent.enabled).toBe(true)
+    expect(agent.variant).toBe('Quick')
+    expect(agent.agent_file).toBe('reviewer__beta/agent.yaml')
+    expect(agent.endpoint_path).toBe('/beta-reviews')
+    expect(agent.class_path).toBe('x.BetaY')
   })
 })
 

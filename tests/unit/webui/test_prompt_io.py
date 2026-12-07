@@ -42,22 +42,22 @@ def test_the_result_parses_back_to_the_same_document():
 
 
 def test_the_schema_header_is_emitted_first():
-    text = document_to_yaml(DOC, header="# yaml-language-server: $schema=../../prompt.schema.json")
-    assert text.splitlines()[0] == "# yaml-language-server: $schema=../../prompt.schema.json"
+    text = document_to_yaml(DOC, header="# yaml-language-server: $schema=../../agent.schema.json")
+    assert text.splitlines()[0] == "# yaml-language-server: $schema=../../agent.schema.json"
     assert yaml.safe_load(text)["name"] == "Fehler-Erklärer"
 
 
 def test_schema_header_is_relative_to_the_prompt(tmp_path):
-    (tmp_path / "prompt.schema.json").write_text("{}", encoding="utf-8")
-    prompt = tmp_path / "de" / "agent" / "prompt.yaml"
+    (tmp_path / "agent.schema.json").write_text("{}", encoding="utf-8")
+    prompt = tmp_path / "de" / "agent" / "agent.yaml"
     prompt.parent.mkdir(parents=True)
     assert schema_header(prompt, tmp_path) == (
-        "# yaml-language-server: $schema=../../prompt.schema.json"
+        "# yaml-language-server: $schema=../../agent.schema.json"
     )
 
 
 def test_no_schema_header_when_the_schema_is_absent(tmp_path):
-    prompt = tmp_path / "de" / "agent" / "prompt.yaml"
+    prompt = tmp_path / "de" / "agent" / "agent.yaml"
     prompt.parent.mkdir(parents=True)
     assert schema_header(prompt, tmp_path) is None
 
@@ -71,7 +71,7 @@ def test_multiline_text_is_not_reflowed_into_one_line():
 
 def test_every_repo_prompt_round_trips():
     """parse -> dump -> parse must reach the same document for real files."""
-    for path in sorted(Path("testbench_ai_service/prompts").rglob("prompt.yaml")):
+    for path in sorted(Path("testbench_ai_service/prompts").rglob("agent.yaml")):
         original = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert yaml.safe_load(document_to_yaml(original)) == prune_none(original), path
 

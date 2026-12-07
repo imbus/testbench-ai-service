@@ -32,14 +32,14 @@ describe('messageLabel', () => {
 })
 
 describe('messagePath', () => {
-  it('points a file-backed message at its template next to prompt.yaml', () => {
-    expect(messagePath('de/explainer/prompt.yaml', 'Thorough', 0, file)).toBe(
+  it('points a file-backed message at its template next to agent.yaml', () => {
+    expect(messagePath('de/explainer/agent.yaml', 'Thorough', 0, file)).toBe(
       'prompts/de/explainer/sys.jinja',
     )
   })
-  it('points an inline message into prompt.yaml', () => {
-    expect(messagePath('de/explainer/prompt.yaml', 'Thorough', 1, inline('x'))).toBe(
-      'prompt.yaml › Thorough › messages[1]',
+  it('points an inline message into agent.yaml', () => {
+    expect(messagePath('de/explainer/agent.yaml', 'Thorough', 1, inline('x'))).toBe(
+      'agent.yaml › Thorough › messages[1]',
     )
   })
 })

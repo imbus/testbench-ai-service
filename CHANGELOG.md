@@ -214,6 +214,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- **An agent is now defined in its agent definition, and `config.toml` only switches it on.
+  This changes the shape of `config.toml`.** The per-language prompt file
+  `prompts_dir/<language>/<agent>/prompt.yaml` is now `agent.yaml`, the *agent definition*, and
+  also holds the agent's `endpoint_path` and `class_path` (after `description`; every language
+  file of an agent must name the same two, or the service does not start). The JSON schema is
+  now `agent.schema.json`. An agent block in `config.toml` keeps only `enabled`, `agent_file`
+  (replaces `[agents.<key>.prompt] file`, relative to `prompts_dir/<language>/`) and `args`;
+  `endpoint_path`, `class_path`, the `[...prompt]` table, the global `prompt.variant` and
+  `prompt.vars` are gone. The default variant is the definition's `default_variant`, a prompt
+  variable's default is its `default_value`, which the service now fills in for every run whose
+  request does not send the variable; per-run values still come from the TestBench plugin's
+  `prompt_config` and win. Built-in agents need no block at all. A project override takes
+  `enabled`, `variant` (a flat key, replaces `prompt.variant`), `agent_file` (a fork of the
+  agent definition, replaces `prompt.file`) and `args`; it has no `vars`. A project fork copies
+  `endpoint_path` and `class_path` and may change both: a different class runs for that project,
+  a different endpoint adds a route that serves only that project (404 for any other), while
+  the global endpoint keeps serving it with the fork's class and definition. Two agents or forks
+  on one path stop startup. The web console shows `endpoint_path` and `class_path` read-only in
+  the prompt editor; the agent settings no longer show them. Decision in
+  `adr/0004-agent-definition-owns-endpoint-and-class.md`; documented in `docs/configuration.md`
+  and `docs/prompts.md`.
+
+  **Existing installations are migrated automatically at the first start of this version**,
+  and every change is logged as a warning:
+  - `config.toml` is backed up once as `config.toml.bak-<timestamp>`. That backup is the way
+    back if you need to downgrade.
+  - Every `prompt.yaml` under `prompts_dir` is renamed to `agent.yaml` (also files no agent is
+    configured for) and gets `endpoint_path` and `class_path` inserted as text, so its comments
+    survive. `prompts_dir/prompt.schema.json` is replaced by `agent.schema.json`.
+  - A global `prompt.variant` becomes `default_variant` (only in the language files that have
+    that variant); `prompt.vars` become the variables' `default_value`, and a project's `vars`
+    go into the project's fork, which is created if the project has none. **Writing variable
+    defaults re-renders that `agent.yaml`, and the comments in it are lost.**
+  - `config.toml` is rewritten with its comments preserved; a comment directly above a removed
+    `[...prompt]` table is removed with it.
+  - The migration never changes the agent definitions shipped inside the package. If
+    `prompts_dir` is the package default and `config.toml` sets an endpoint, class, variant or
+    variables that disagree with the shipped definitions, the service stops with an error: copy
+    the prompts with `testbench-ai-service init --prompts-dir <dir>`, set `prompts_dir`, and
+    start again.
+
+  Custom agents: put `endpoint_path` and `class_path` into each language's `agent.yaml` and
+  register the agent with `enabled = true` and `agent_file = "<dir>/agent.yaml"` (plus `args`).
+  The migration does this for custom agents already configured the old way.
+
 - A project's `args` override now merges a nested table (such as the test planner's
   `args.embedding`) key by key, like the top-level keys, instead of replacing it whole.
 

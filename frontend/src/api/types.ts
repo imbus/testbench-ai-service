@@ -184,6 +184,9 @@ export interface PromptMeta {
   name: string
   summary: string | null
   description: string | null
+  /** From the agent definition; read-only in the console (ADR 0004). */
+  endpoint_path?: string | null
+  class_path?: string | null
   default_model: string
   default_variant: string
   variants: PromptVariantMeta[]
@@ -249,6 +252,12 @@ export type PromptDocument = {
   name: string
   summary: string | null
   description: string | null
+  /**
+   * From the agent definition, read-only: changing either needs code and a
+   * restart, and a save keeps the file's values (ADR 0004). Never sent back.
+   */
+  endpoint_path?: string | null
+  class_path?: string | null
   default_model: string
   default_variant: string
   variants: PromptVariantDoc[]

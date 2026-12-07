@@ -32,7 +32,7 @@ testbench-ai-service init
 ```
 
 This writes a default `config.toml` that registers the built-in agents, and
-copies the prompts to `./prompts` and the write-back templates to
+copies the agent definitions (`agent.yaml`, with the prompts) to `./prompts` and the write-back templates to
 `./templates`.
 
 Put your LLM API key into a `.env` file next to it. The service reads it at
@@ -137,9 +137,10 @@ Your comments and formatting in `config.toml` are kept, and the previous file is
 saved as `config.toml.bak`.
 
 :::info Changes that need a restart
-`host`, `port`, the TLS files, `trusted_proxies`, `admin_ui.enabled` and an
-agent's `endpoint_path` or `class_path` only take effect after a restart. The
-diff dialog names them before you apply:
+`host`, `port`, the TLS files, `trusted_proxies`, `admin_ui.enabled` and a
+change of an agent's endpoint or class (for example by pointing it at another
+agent definition, or a project fork with an endpoint of its own) only take effect
+after a restart. The diff dialog names them before you apply:
 
 ![The diff dialog naming a setting that needs a restart](../web-console/images/review-diff-restart.png)
 
@@ -185,7 +186,7 @@ because the service would not start with it.
 
 ## 8. Agents
 
-**Agents** lists every agent with its model, endpoint, prompt file and an
+**Agents** lists every agent with its model, endpoint, agent definition and an
 **enabled** switch.
 
 ![The Agents screen](../web-console/images/agents.png)
@@ -210,16 +211,20 @@ Click an agent's name to open its own screen.
 
 There you set:
 
-- **file** and **variant** — which prompt the agent loads; the variant list
-  comes from the prompt itself,
-- **Prompt variables** — the switches and values the selected variant declares,
+- **agent_file** — which agent definition (`agent.yaml`) the agent loads; in a
+  project's scope also its **variant**, from the list the agent definition
+  declares,
 - **Agent variables** — the agent's own settings, for example the requirement
   service (`rm_service_url`, `rm_username`, `rm_password`) and the limits of
   the **Requirement Test Ideas** agent. A password is never shown; type a new
   one to replace it.
 
-`endpoint_path` and `class_path` are shown under **Not editable here** — edit
-them in `config.toml` directly.
+The endpoint and the class of an agent, and the defaults of its prompt
+variables, are part of its agent definition. The prompt editor (step 10) shows
+`endpoint_path` and `class_path` read-only; change them in `agent.yaml` and
+restart. Prompt variable defaults are the `default_value` of each variable in
+the agent definition; the value for a single run is entered in the TestBench
+plugin.
 
 ## 9. Project-specific settings
 
@@ -319,7 +324,7 @@ version of each file is kept as `<file>.bak`.
 ![The confirmation before saving a prompt](../web-console/images/prompt-save-dialog.png)
 
 :::caution
-Saving rewrites `prompt.yaml` and drops comments you added to it by hand.
+Saving rewrites `agent.yaml` and drops comments you added to it by hand.
 :::
 
 ### A prompt for one project only
@@ -327,7 +332,10 @@ Saving rewrites `prompt.yaml` and drops comments you added to it by hand.
 To change a prompt for a single project without touching the shared one, open
 the agent's screen in that project's scope and click **Give this project its own
 prompt**. The console copies the prompt to
-`prompts/<language>/<agent>__<project>/` and points the project at the copy.
+`prompts/<language>/<agent>__<project>/agent.yaml` and points the project's
+`agent_file` at the copy. The copy keeps the agent's `endpoint_path` and
+`class_path`; see [Project forks](../configuration.md#project-forks-of-an-agent-definition)
+for what changing them in a fork does.
 Leave **Target directory** empty to use that default name.
 
 ![The dialog that forks a prompt for one project](../web-console/images/fork-prompt-dialog.png)

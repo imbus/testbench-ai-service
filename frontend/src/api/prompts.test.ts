@@ -61,18 +61,18 @@ describe('mergeContext', () => {
 })
 
 describe('agentsUsingVariant', () => {
-  it('finds a global reference', () => {
-    const disk = { agents: { explainer: { prompt: { variant: 'A' } } } }
-    expect(agentsUsingVariant(disk, 'explainer', 'A')).toEqual([{ kind: 'global' }])
+  it('ignores the global agent block, which chooses no variant (ADR 0004)', () => {
+    const disk = { agents: { explainer: { variant: 'A' } } }
+    expect(agentsUsingVariant(disk, 'explainer', 'A')).toEqual([])
   })
   it('finds a project override', () => {
-    const disk = { projects: { Alpha: { agents: { explainer: { prompt: { variant: 'A' } } } } } }
+    const disk = { projects: { Alpha: { agents: { explainer: { variant: 'A' } } } } }
     expect(agentsUsingVariant(disk, 'explainer', 'A')).toEqual([
       { kind: 'project', project: 'Alpha' },
     ])
   })
   it('ignores a different variant', () => {
-    const disk = { agents: { explainer: { prompt: { variant: 'B' } } } }
+    const disk = { projects: { Alpha: { agents: { explainer: { variant: 'B' } } } } }
     expect(agentsUsingVariant(disk, 'explainer', 'A')).toEqual([])
   })
   it('survives unvalidated TOML shapes', () => {

@@ -18,13 +18,8 @@ beforeEach(() => i18n.changeLanguage('en'))
 const DISK = {
   language: 'de',
   agents: {
-    reviewer: { enabled: true, endpoint_path: '/r', class_path: 'a.R', prompt: { file: 'r.yaml' } },
-    explainer: {
-      enabled: false,
-      endpoint_path: '/e',
-      class_path: 'a.E',
-      prompt: { file: 'e.yaml' },
-    },
+    reviewer: { enabled: true, agent_file: 'r.yaml' },
+    explainer: { enabled: false, agent_file: 'e.yaml' },
   },
   projects: {
     Alpha: { language: 'en', agents: { reviewer: { enabled: false } } },

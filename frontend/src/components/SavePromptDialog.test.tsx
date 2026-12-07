@@ -5,7 +5,7 @@ import { SavePromptDialog } from './SavePromptDialog'
 
 const PLAN: PromptPlanResponse = {
   created: ['/p/de/x/fresh.jinja'],
-  updated: ['/p/de/x/prompt.yaml'],
+  updated: ['/p/de/x/agent.yaml'],
   deleted: ['/p/de/x/old.jinja'],
   deletions_skipped: null,
 }
@@ -31,7 +31,7 @@ describe('SavePromptDialog', () => {
 
     const updated = within(screen.getByTestId('confirm-updated'))
     expect(updated.getByText('Geändert:')).toBeInTheDocument()
-    expect(updated.getByText('/p/de/x/prompt.yaml')).toBeInTheDocument()
+    expect(updated.getByText('/p/de/x/agent.yaml')).toBeInTheDocument()
 
     const deleted = within(screen.getByTestId('confirm-deleted'))
     expect(
@@ -46,7 +46,7 @@ describe('SavePromptDialog', () => {
         plan={{
           ...PLAN,
           deleted: [],
-          deletions_skipped: 'de/broken/prompt.yaml could not be parsed',
+          deletions_skipped: 'de/broken/agent.yaml could not be parsed',
         }}
         error={null}
         pending={false}
@@ -54,7 +54,7 @@ describe('SavePromptDialog', () => {
         onConfirm={vi.fn()}
       />,
     )
-    expect(screen.getByText(/de\/broken\/prompt\.yaml/)).toBeInTheDocument()
+    expect(screen.getByText(/de\/broken\/agent.yaml/)).toBeInTheDocument()
   })
 
   it('shows a refusal inside the dialog', () => {

@@ -7,7 +7,6 @@ import { agentKeys, effectiveAgent, projectAgentPath, projectPath, type Scope } 
 import { useConfig } from '../api/queries'
 import type { ConfigIssue } from '../api/types'
 import { AgentArgsSection } from '../components/AgentArgsSection'
-import { PromptVarsSection } from '../components/PromptVarsSection'
 import { useDraft } from '../state/draft'
 import { valueAt } from './fields'
 
@@ -30,9 +29,10 @@ function leafCount(node: unknown): number {
 /**
  * One project's agent variables, for every agent on one page.
  *
- * The project-scoped counterpart of the agent screen's variable sections:
- * per agent its prompt variables (`prompt.vars`) and its `args`, each
- * inheriting from the global agent until the project overrides it. Edits go
+ * The project-scoped counterpart of the agent screen's variable section: per
+ * agent its `args`, each inheriting from the global agent until the project
+ * overrides it. Prompt variables are not set here: their defaults live in the
+ * agent definition (agent.yaml), and the TestBench plugin sends values per run. Edits go
  * into the same draft as every other screen and are applied from the pending
  * banner.
  */
@@ -123,7 +123,7 @@ export function ProjectAgents({
 
       {keys.map((agentKey) => {
         const override = table(valueAt(disk, projectAgentPath(project, agentKey)))
-        const overrides = leafCount(override.args) + leafCount(table(override.prompt).vars)
+        const overrides = leafCount(override.args)
         const enabled = effectiveAgent(running, agentKey, project).enabled === true
         const pending = hasPending(agentKey)
         const expanded = isOpen(agentKey)
@@ -185,15 +185,6 @@ export function ProjectAgents({
                 id={`project-agent-body-${agentKey}`}
                 style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
               >
-                <PromptVarsSection
-                  scope={scope}
-                  agentKey={agentKey}
-                  disk={disk}
-                  running={running}
-                  issues={issues}
-                  isAdmin={isAdmin}
-                  testId={`agent-vars-${agentKey}`}
-                />
                 <AgentArgsSection
                   scope={scope}
                   agentKey={agentKey}

@@ -18,7 +18,7 @@ const TREE: PromptTreeResponse = {
       prompts: [
         {
           agent: 'explainer',
-          file: 'de/explainer/prompt.yaml',
+          file: 'de/explainer/agent.yaml',
           name: 'Explainer',
           variants: ['Thorough', 'Quick'],
           ok: true,
@@ -27,7 +27,7 @@ const TREE: PromptTreeResponse = {
         },
         {
           agent: 'broken',
-          file: 'de/broken/prompt.yaml',
+          file: 'de/broken/agent.yaml',
           name: null,
           variants: [],
           ok: false,
@@ -41,7 +41,7 @@ const TREE: PromptTreeResponse = {
       prompts: [
         {
           agent: 'reviewer',
-          file: 'en/reviewer/prompt.yaml',
+          file: 'en/reviewer/agent.yaml',
           name: 'Reviewer',
           variants: ['A'],
           ok: true,
@@ -67,7 +67,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 function setup(overrides: Partial<Parameters<typeof EditorToolbar>[0]> = {}) {
   const props = {
-    path: 'prompts/de/explainer/prompt.yaml',
+    path: 'prompts/de/explainer/agent.yaml',
     variants: ['Thorough', 'Quick'],
     selectedVariant: 'Thorough',
     canSave: true,

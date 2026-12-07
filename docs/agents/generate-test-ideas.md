@@ -181,7 +181,7 @@ If a check from step 1 or 2 fails, the endpoint answers `409 Conflict` and the r
 
 ### Steps
 
-The steps are defined by the prompt, not by the agent: you can change, add, remove or reorder them in `prompt.yaml` or in the web console (see [Multi-step variants](../prompts.md#multi-step-variants)). Every step sees the same `{{ agent.requirements }}` and `{{ agent.existing_tests }}`, and the ideas step reads the grouping as `{{ steps.grouping }}` (`{{ steps.gruppierung }}` in the German prompt). Only the last step has to answer the ideas JSON.
+The steps are defined by the prompt, not by the agent: you can change, add, remove or reorder them in the agent definition (`agent.yaml`) or in the web console (see [Multi-step variants](../prompts.md#multi-step-variants)). Every step sees the same `{{ agent.requirements }}` and `{{ agent.existing_tests }}`, and the ideas step reads the grouping as `{{ steps.grouping }}` (`{{ steps.gruppierung }}` in the German prompt). Only the last step has to answer the ideas JSON.
 
 If any step fails, the run fails as described in step 9. The job's progress shows the model request as one phase, and the job log lists each step's request.
 
@@ -241,11 +241,7 @@ When the agent runs again on the same theme, earlier test idea blocks are remove
 # config.toml
 [testbench-ai-service.agents.requirement]
 enabled = true
-endpoint_path = "/requirement-test-ideas"
-class_path = "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
-
-[testbench-ai-service.agents.requirement.prompt]
-file = "generate_test_ideas/prompt.yaml"
+agent_file = "generate_test_ideas/agent.yaml"
 
 [testbench-ai-service.agents.requirement.args]
 max_requirements = 20
@@ -256,6 +252,8 @@ max_ideas_per_theme = 30
 # rm_password = "rm-password"
 # rm_projects = ["Dream Car", "Dream Car Legacy"]
 ```
+
+The agent definition (`generate_test_ideas/agent.yaml`) sets `endpoint_path: "/requirement-test-ideas"` and `class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"`.
 
 The write-back templates (`started.jinja`, `template.jinja`, `failed.jinja`, `test_case_set.jinja`) are read from `templates/<language>/requirement/`, whatever agent key you choose.
 
@@ -299,7 +297,7 @@ rm_password = "other-password"
 
 ## Prompt variants
 
-The built-in prompt file (`generate_test_ideas/prompt.yaml`) ships with the following variant:
+The built-in agent definition (`generate_test_ideas/agent.yaml`) ships with the following variant:
 
 | Variant                  | Model       | Description                                                                                                                                                                                     |
 | ------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

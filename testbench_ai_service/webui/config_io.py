@@ -133,8 +133,24 @@ def read_config_file(path: Path) -> dict[str, Any]:
 
 
 def running_config(config: AppConfig) -> dict[str, Any]:
-    """The in-memory config as JSON-safe primitives."""
-    return config.model_dump(mode="json")
+    """The in-memory config as JSON-safe primitives.
+
+    ``endpoint_path`` and ``class_path`` are not part of ``config.toml`` and so
+    are excluded from a dump; they are added back here, read-only, because the
+    console shows them (ADR 0004). A project override carries them only for a
+    fork.
+    """
+    dumped = config.model_dump(mode="json")
+    for key, agent in config.agents.items():
+        dumped["agents"][key]["endpoint_path"] = agent.endpoint_path
+        dumped["agents"][key]["class_path"] = agent.class_path
+    for name, project in config.projects.items():
+        for key, override in (project.agents or {}).items():
+            if override.endpoint_path is not None:
+                block = dumped["projects"][name]["agents"][key]
+                block["endpoint_path"] = override.endpoint_path
+                block["class_path"] = override.class_path
+    return dumped
 
 
 def build_config_response(config: AppConfig, path: Path) -> ConfigResponse:

@@ -13,8 +13,9 @@ from testbench_ai_service.webui.prompts import (
     resolve_prompt_file,
     resolve_template_target,
 )
+from tests.unit.webui.agent_yaml import agent_yaml
 
-ON_DISK = """\
+ON_DISK = agent_yaml("""\
 name: "X"
 default_variant: "A"
 default_model: "m"
@@ -25,14 +26,14 @@ variants:
         file: "system.jinja"
       - role: "user"
         file: "user.jinja"
-"""
+""")
 
 
 @pytest.fixture
 def prompt(tmp_path):
     agent = tmp_path / "de" / "explainer"
     agent.mkdir(parents=True)
-    (agent / "prompt.yaml").write_text(ON_DISK, encoding="utf-8")
+    (agent / "agent.yaml").write_text(ON_DISK, encoding="utf-8")
     (agent / "system.jinja").write_text("system body", encoding="utf-8")
     (agent / "user.jinja").write_text("user body", encoding="utf-8")
     return tmp_path
@@ -56,13 +57,13 @@ def external(ref, text):
 
 
 def test_a_template_no_longer_referenced_is_deleted(prompt):
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(save([external("system.jinja", "system body")]), path, prompt)
     assert plan.deletes == [prompt / "de/explainer/user.jinja"]
 
 
 def test_a_template_still_referenced_is_not_deleted(prompt):
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(
         save([external("system.jinja", "system body"), external("user.jinja", "user body")]),
         path,
@@ -74,12 +75,12 @@ def test_a_template_still_referenced_is_not_deleted(prompt):
 def test_a_template_shared_with_another_prompt_is_not_deleted(prompt):
     other = prompt / "de" / "other"
     other.mkdir()
-    (other / "prompt.yaml").write_text(
+    (other / "agent.yaml").write_text(
         'name: "O"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n  - name: "A"\n'
         '    messages:\n      - role: "user"\n        file: "../explainer/user.jinja"\n',
         encoding="utf-8",
     )
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(save([external("system.jinja", "system body")]), path, prompt)
     assert plan.deletes == []
 
@@ -87,18 +88,18 @@ def test_a_template_shared_with_another_prompt_is_not_deleted(prompt):
 def test_a_template_shared_with_a_deeply_nested_prompt_is_not_deleted(prompt):
     """The tree scan walks the whole ``prompts_dir``, not just ``<lang>/<agent>``.
 
-    A prompt at ``de/explainer/sub/prompt.yaml`` -- three levels deep -- is
+    A prompt at ``de/explainer/sub/agent.yaml`` -- three levels deep -- is
     just as real a holder as one at the two-level shape; missing it would
     delete a file still in use.
     """
     nested = prompt / "de" / "explainer" / "sub"
     nested.mkdir()
-    (nested / "prompt.yaml").write_text(
+    (nested / "agent.yaml").write_text(
         'name: "N"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n  - name: "A"\n'
         '    messages:\n      - role: "user"\n        file: "../user.jinja"\n',
         encoding="utf-8",
     )
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(save([external("system.jinja", "system body")]), path, prompt)
     assert plan.deletes == []
 
@@ -107,7 +108,7 @@ def test_a_file_the_prompt_never_referenced_is_never_deleted(prompt):
     """The payload cannot nominate a file. Only what the DISK said counts."""
     stranger = prompt / "de/explainer/stranger.jinja"
     stranger.write_text("not ours", encoding="utf-8")
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(save([external("system.jinja", "system body")]), path, prompt)
     assert stranger not in plan.deletes
     assert stranger.exists()
@@ -116,19 +117,19 @@ def test_a_file_the_prompt_never_referenced_is_never_deleted(prompt):
 def test_an_unparseable_prompt_anywhere_skips_every_deletion(prompt):
     broken = prompt / "de" / "broken"
     broken.mkdir()
-    (broken / "prompt.yaml").write_text("name: [unclosed", encoding="utf-8")
+    (broken / "agent.yaml").write_text("name: [unclosed", encoding="utf-8")
 
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(save([external("system.jinja", "system body")]), path, prompt)
     assert plan.deletes == []
     assert plan.deletions_skipped is not None
-    assert "de/broken/prompt.yaml" in plan.deletions_skipped
+    assert "de/broken/agent.yaml" in plan.deletions_skipped
     # Fail-safe, not fail-closed: the save itself still goes through.
     assert path in plan.writes
 
 
 def test_switching_a_message_to_inline_deletes_its_template(prompt):
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(
         save([external("system.jinja", "system body"), inline("was a file")]), path, prompt
     )
@@ -144,7 +145,7 @@ def test_an_orphaned_template_that_is_not_utf8_is_kept_on_disk(prompt):
     """
     latin1 = prompt / "de/explainer/system.jinja"
     latin1.write_bytes("Du bist Prüfer".encode("latin-1"))
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(
         save([inline("was a file"), external("user.jinja", "user body")]), path, prompt
     )
@@ -155,7 +156,7 @@ def test_an_orphaned_template_that_is_not_utf8_is_kept_on_disk(prompt):
 
 
 def test_a_new_template_is_created_not_refused(prompt):
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(
         save([external("system.jinja", "system body"), external("fresh.jinja", "new body")]),
         path,
@@ -167,7 +168,7 @@ def test_a_new_template_is_created_not_refused(prompt):
 
 
 def test_a_new_template_may_not_name_a_subdirectory(prompt):
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     with pytest.raises(HTTPException) as excinfo:
         build_write_set(save([external("sub/fresh.jinja", "body")]), path, prompt)
     assert excinfo.value.status_code == 400
@@ -175,7 +176,7 @@ def test_a_new_template_may_not_name_a_subdirectory(prompt):
 
 def test_a_new_template_may_not_overwrite_an_unreferenced_file(prompt):
     (prompt / "de/explainer/stranger.jinja").write_text("not ours", encoding="utf-8")
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     with pytest.raises(HTTPException) as excinfo:
         build_write_set(
             save([external("system.jinja", "s"), external("stranger.jinja", "clobber")]),
@@ -193,7 +194,7 @@ def test_referencing_an_unreferenced_file_unchanged_is_allowed(prompt):
     on disk changes nothing, so it must not be refused.
     """
     (prompt / "de/explainer/stranger.jinja").write_text("not ours", encoding="utf-8")
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     plan = build_write_set(
         save([external("system.jinja", "s"), external("stranger.jinja", "not ours")]),
         path,
@@ -211,7 +212,7 @@ def test_a_new_template_must_carry_an_allowed_suffix(prompt):
     resolve-or-create fallback at all. See ``TestResolveTemplateTarget`` below
     for a direct test of ``resolve_template_target``'s guards.
     """
-    path = prompt / "de/explainer/prompt.yaml"
+    path = prompt / "de/explainer/agent.yaml"
     with pytest.raises(HTTPException) as excinfo:
         build_write_set(save([external("fresh.txt", "body")]), path, prompt)
     assert excinfo.value.status_code == 400
@@ -225,17 +226,17 @@ class TestResolveTemplateTarget:
 
     def test_a_disallowed_suffix_is_refused(self, prompt):
         with pytest.raises(HTTPException) as excinfo:
-            resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", "fresh.txt")
+            resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", "fresh.txt")
         assert excinfo.value.status_code == 400
 
     def test_dotdot_is_refused(self, prompt):
         with pytest.raises(HTTPException) as excinfo:
-            resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", "..")
+            resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", "..")
         assert excinfo.value.status_code == 400
 
     def test_a_single_dot_is_refused(self, prompt):
         with pytest.raises(HTTPException) as excinfo:
-            resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", ".")
+            resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", ".")
         assert excinfo.value.status_code == 400
 
     def test_a_disguised_dot_dot_is_refused(self, prompt):
@@ -247,27 +248,27 @@ class TestResolveTemplateTarget:
         """
         for disguised in ("./..", ".//..", "././..", "..//"):
             with pytest.raises(HTTPException) as excinfo:
-                resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", disguised)
+                resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", disguised)
             assert excinfo.value.status_code == 400, disguised
 
     def test_an_absolute_path_is_refused(self, prompt):
         absolute = str(prompt / "de/explainer/fresh.jinja")
         with pytest.raises(HTTPException) as excinfo:
-            resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", absolute)
+            resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", absolute)
         assert excinfo.value.status_code == 400
 
     def test_a_multi_segment_name_is_refused(self, prompt):
         with pytest.raises(HTTPException) as excinfo:
-            resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", "sub/fresh.jinja")
+            resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", "sub/fresh.jinja")
         assert excinfo.value.status_code == 400
 
     def test_an_empty_name_is_refused(self, prompt):
         with pytest.raises(HTTPException) as excinfo:
-            resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", "")
+            resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", "")
         assert excinfo.value.status_code == 400
 
     def test_a_plain_allowed_name_resolves_in_the_prompts_own_directory(self, prompt):
-        target = resolve_template_target(prompt, prompt / "de/explainer/prompt.yaml", "fresh.jinja")
+        target = resolve_template_target(prompt, prompt / "de/explainer/agent.yaml", "fresh.jinja")
         assert target == prompt / "de/explainer/fresh.jinja"
 
 
@@ -282,13 +283,13 @@ def test_a_relative_prompts_dir_does_not_break_deletion_planning(tmp_path, monke
     prompts_root = tmp_path / "prompts"
     agent = prompts_root / "de" / "explainer"
     agent.mkdir(parents=True)
-    (agent / "prompt.yaml").write_text(ON_DISK, encoding="utf-8")
+    (agent / "agent.yaml").write_text(ON_DISK, encoding="utf-8")
     (agent / "system.jinja").write_text("system body", encoding="utf-8")
     (agent / "user.jinja").write_text("user body", encoding="utf-8")
 
     monkeypatch.chdir(tmp_path)
     relative_prompts_dir = Path("prompts")
-    path = resolve_prompt_file(relative_prompts_dir, "de", Path("explainer") / "prompt.yaml")
+    path = resolve_prompt_file(relative_prompts_dir, "de", Path("explainer") / "agent.yaml")
     assert path.is_absolute()  # what every real caller hands build_write_set
 
     plan = build_write_set(

@@ -14,7 +14,6 @@ from testbench_ai_service.models.config import (
     AgentConfig,
     ProjectAgentConfig,
     ProjectConfig,
-    PromptConfig,
     merge_agent_args,
 )
 from testbench_ai_service.utils.config import get_agent_config
@@ -47,10 +46,10 @@ def required_args(monkeypatch):
 def _reviewer_agent(args: dict | None = None) -> AgentConfig:
     return AgentConfig(
         enabled=True,
+        agent_file=Path("test_case_set_reviewer/agent.yaml"),
+        args=args or {},
         endpoint_path="/test-case-set-reviews",
         class_path=REVIEWER_CLASS_PATH,
-        prompt=PromptConfig(file=Path("test_case_set_reviewer/prompt.yaml")),
-        args=args or {},
     )
 
 

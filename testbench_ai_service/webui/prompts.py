@@ -14,7 +14,7 @@ every message's body -- inline or from a referenced template file -- for
 phase 4's prompt editor.
 
 Every path this module opens is request-controlled, through three separate
-segments (``{lang}``, the agent's declared ``prompt.file``, and ``?file=``), so
+segments (``{lang}``, the agent's declared ``agent_file``, and ``?file=``), so
 all of them go through :func:`~testbench_ai_service.webui.security.resolve_within`
 and then through an extension allowlist applied to the **resolved** path -- as
 ``security``'s module docstring requires, because a string-level check is
@@ -54,11 +54,14 @@ from testbench_ai_service.webui.security import require_single_segment, resolve_
 
 PROMPT_SUFFIXES = frozenset({".yaml", ".yml"})
 
+#: The file name of an agent definition in its ``<lang>/<agent>/`` directory.
+AGENT_FILENAME = "agent.yaml"
+
 
 def declared_prompt_file(
     agent_key: str, on_disk: dict[str, Any], running: AppConfig
 ) -> Path | None:
-    """The prompt file ``config.toml`` declares for *agent_key*, or ``None``.
+    """The agent definition ``config.toml`` declares for *agent_key*, or ``None``.
 
     Prefers the value in the **on-disk** table over the running config, because
     that is the value the console's forms display: ``GET /config`` shows
@@ -68,21 +71,17 @@ def declared_prompt_file(
 
     Falls back to *running* per field rather than wholesale, which is what the
     ``agents`` merge semantics already do: a config that declares no ``[agents]``
-    block at all, or one that overrides only ``prompt.variant``, still inherits
-    the built-in's ``prompt.file``.
+    block at all, or one that overrides only ``enabled``, still inherits the
+    built-in's ``agent_file``.
     """
     agents = on_disk.get("agents")
     if isinstance(agents, dict):
-        block = agents.get(agent_key)
-        if isinstance(block, dict):
-            prompt = block.get("prompt")
-            if isinstance(prompt, dict):
-                declared = prompt.get("file")
-                if isinstance(declared, str) and declared.strip():
-                    return Path(declared)
+        declared = _declared_file(agents.get(agent_key))
+        if isinstance(declared, str) and declared.strip():
+            return Path(declared)
 
     agent = running.agents.get(agent_key)
-    return None if agent is None else Path(agent.prompt.file)
+    return None if agent is None else Path(agent.agent_file)
 
 
 def _require_prompt_suffix(path: Path) -> None:
@@ -244,6 +243,8 @@ def read_prompt_meta(path: Path, prompts_dir: Path | None = None) -> PromptMetaR
         name=definition.name,
         summary=definition.summary,
         description=definition.description,
+        endpoint_path=definition.endpoint_path,
+        class_path=definition.class_path,
         default_model=definition.default_model,
         default_variant=definition.default_variant,
         variants=_variant_meta(definition),
@@ -466,6 +467,8 @@ def read_prompt_document(
         name=definition.name,
         summary=definition.summary,
         description=definition.description,
+        endpoint_path=definition.endpoint_path,
+        class_path=definition.class_path,
         default_model=definition.default_model,
         default_variant=definition.default_variant,
         variants=variants,
@@ -495,10 +498,25 @@ def _message_doc(
 
 
 def _declared_file(block: Any) -> Any:
-    """The ``prompt.file`` value declared in one agent block, or ``None``."""
-    if isinstance(block, dict) and isinstance(block.get("prompt"), dict):
-        return block["prompt"].get("file")
+    """The ``agent_file`` value declared in one agent block, or ``None``."""
+    if isinstance(block, dict):
+        return block.get("agent_file")
     return None
+
+
+def _endpoint_and_class(prompt_path: Path) -> dict[str, Any]:
+    """The ``endpoint_path`` and ``class_path`` the agent definition on disk names.
+
+    A file that cannot be read yields nothing, and the save is then refused by
+    the ``PromptDefinition`` check like any other incomplete document.
+    """
+    try:
+        data = yaml.safe_load(prompt_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {key: data[key] for key in ("endpoint_path", "class_path") if key in data}
 
 
 def _global_usages(
@@ -566,7 +584,7 @@ def _usages(prompt_path: Path, prompts_dir: Path, on_disk: dict[str, Any]) -> li
 
 
 def build_tree(prompts_dir: Path, on_disk: dict[str, Any] | None = None) -> PromptTreeResponse:
-    """Every ``<lang>/<agent>/prompt.yaml`` under *prompts_dir*.
+    """Every ``<lang>/<agent>/agent.yaml`` under *prompts_dir*.
 
     A file that does not parse is listed with ``ok=False`` and a reason rather
     than omitted or raised: one broken prompt must not hide the other seven,
@@ -587,7 +605,7 @@ def build_tree(prompts_dir: Path, on_disk: dict[str, Any] | None = None) -> Prom
     for language_dir in sorted(p for p in base.iterdir() if p.is_dir()):
         entries: list[PromptTreeEntry] = []
         for agent_dir in sorted(p for p in language_dir.iterdir() if p.is_dir()):
-            prompt_path = agent_dir / "prompt.yaml"
+            prompt_path = agent_dir / AGENT_FILENAME
             if not prompt_path.is_file():
                 continue
             entries.append(_tree_entry(agent_dir.name, prompt_path, base, on_disk or {}))
@@ -797,6 +815,8 @@ def build_write_set(request: PromptSaveRequest, prompt_path: Path, prompts_dir: 
         "name": request.name,
         "summary": request.summary,
         "description": request.description,
+        # Read-only in the console: kept from the file, never taken from the request (ADR 0004).
+        **_endpoint_and_class(Path(prompt_path)),
         "default_model": request.default_model,
         "default_variant": request.default_variant,
         "variants": [],

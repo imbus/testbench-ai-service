@@ -133,6 +133,8 @@ class TestValidateYamlToSchema:
         valid_data = {
             "name": "Test Item",
             "description": "desc",
+            "endpoint_path": "/x",
+            "class_path": "a.B",
             "default_model": "ModelA",
             "default_variant": "default",
             "variants": [
@@ -196,6 +198,8 @@ class TestValidateTbServerUrl:
 
 STEPS_PROMPT = """\
 name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "m"
 default_variant: "A"
 variants:
@@ -209,6 +213,8 @@ variants:
 
 BOTH_PROMPT = """\
 name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "m"
 default_variant: "A"
 variants:

@@ -163,17 +163,17 @@ PromptVarValue = str | bool | int | float
 
 
 class PromptConfig(BaseModel):
+    """The prompt of one run: the agent definition file, the variant and the variable values.
+
+    Not part of ``config.toml``. It is assembled per run from the agent definition the
+    config names, a project's ``variant`` and the request's ``prompt_config``.
+    """
+
     file: Path
     variant: str | None = None
     vars: dict[str, PromptVarValue] | None = None
 
     model_config = ConfigDict(extra="allow")
-
-
-class ProjectPromptConfig(BaseModel):
-    file: Path | None = None
-    variant: str | None = None
-    vars: dict[str, PromptVarValue] | None = None
 
 
 class JobsConfig(BaseModel):
@@ -183,17 +183,33 @@ class JobsConfig(BaseModel):
 
 
 class AgentConfig(BaseModel):
+    """An agent block of ``config.toml``: on or off, its agent definition and its args.
+
+    ``endpoint_path`` and ``class_path`` are not written in ``config.toml``; ``AppConfig``
+    reads them from the agent definition (ADR 0004). They stay empty for an agent whose
+    definition was not read, such as a disabled one.
+    """
+
     enabled: bool
-    endpoint_path: str
-    class_path: str
-    prompt: PromptConfig
+    agent_file: Path
     args: dict[str, Any] = Field(default_factory=dict)
+    endpoint_path: str = Field(default="", exclude=True)
+    class_path: str = Field(default="", exclude=True)
 
 
 class ProjectAgentConfig(BaseModel):
+    """A project's override of one agent.
+
+    ``agent_file`` names the project's fork of the agent definition, whose
+    ``endpoint_path`` and ``class_path`` ``AppConfig`` reads into the excluded fields.
+    """
+
     enabled: bool | None = None
-    prompt: ProjectPromptConfig | None = None
+    variant: str | None = None
+    agent_file: Path | None = None
     args: dict[str, Any] | None = None
+    endpoint_path: str | None = Field(default=None, exclude=True)
+    class_path: str | None = Field(default=None, exclude=True)
 
 
 def merge_agent_args(

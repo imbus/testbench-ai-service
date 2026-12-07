@@ -187,11 +187,11 @@ describe('usePromptMeta', () => {
     fetchMock.mockResolvedValue(ok(META))
     render(
       <Wrapper>
-        <Probe lang="de" agent="x" file="other/prompt.yaml" />
+        <Probe lang="de" agent="x" file="other/agent.yaml" />
       </Wrapper>,
     )
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    expect(fetchMock.mock.calls[0][0]).toBe('/admin/api/prompts/de/x/meta?file=other%2Fprompt.yaml')
+    expect(fetchMock.mock.calls[0][0]).toBe('/admin/api/prompts/de/x/meta?file=other%2Fagent.yaml')
   })
 
   it('percent-encodes an agent key and a language that need it', async () => {

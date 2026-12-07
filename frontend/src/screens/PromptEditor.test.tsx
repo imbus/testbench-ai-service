@@ -1,6 +1,6 @@
 /**
  * The prompt editor screen (design §5.6): an IDE-style workbench -- toolbar,
- * a variant/message tree, one centre pane (prompt.yaml header, variant
+ * a variant/message tree, one centre pane (agent.yaml header, variant
  * settings, or a single message), the variable sidebar and the
  * preview/test-run pane -- assembled on top of `promptDraftReducer`, seeded by
  * a `reset` dispatched from an effect once the document loads.
@@ -75,10 +75,12 @@ vi.mock('../components/CodeEditor', async () => {
 const DOC: PromptDocument = {
   lang: 'de',
   agent: 'explainer',
-  file: 'de/explainer/prompt.yaml',
+  file: 'de/explainer/agent.yaml',
   name: 'Explainer',
   summary: 'Explains defects',
   description: 'The full description',
+  endpoint_path: '/defect-explanations',
+  class_path: 'a.b.Explainer',
   default_model: 'gpt-5.5',
   default_variant: 'Thorough',
   variants: [
@@ -181,7 +183,7 @@ function docWithThreeMessages(): PromptDocument {
 const OTHER_DOC: PromptDocument = {
   ...DOC,
   agent: 'other',
-  file: 'de/other/prompt.yaml',
+  file: 'de/other/agent.yaml',
   name: 'Other',
   default_variant: 'Deep',
   variants: [
@@ -208,12 +210,12 @@ const OTHER_DOC: PromptDocument = {
 
 const CONFIG: ConfigResponse = {
   running: {},
-  disk: { agents: { explainer: { prompt: { variant: 'Thorough' } } } },
+  disk: { projects: { Alpha: { agents: { explainer: { variant: 'Thorough' } } } } },
   config_path: 'C:/svc/config.toml',
 }
 
 const SAVE_OK: PromptSaveResponse = {
-  written: ['de/explainer/prompt.yaml'],
+  written: ['de/explainer/agent.yaml'],
   created: [],
   deleted: [],
   deletions_skipped: null,
@@ -259,7 +261,7 @@ beforeEach(() => {
     status: 200,
     body: {
       created: [],
-      updated: ['/p/de/explainer/prompt.yaml'],
+      updated: ['/p/de/explainer/agent.yaml'],
       deleted: ['/p/de/explainer/user.jinja'],
       deletions_skipped: null,
     },
@@ -304,7 +306,7 @@ beforeEach(() => {
             prompts: [
               {
                 agent: 'explainer',
-                file: 'de/explainer/prompt.yaml',
+                file: 'de/explainer/agent.yaml',
                 name: 'Explainer',
                 variants: ['Thorough', 'Quick'],
                 ok: true,
@@ -313,7 +315,7 @@ beforeEach(() => {
               },
               {
                 agent: 'other',
-                file: 'de/other/prompt.yaml',
+                file: 'de/other/agent.yaml',
                 name: 'Other',
                 variants: ['Quick', 'Deep'],
                 ok: true,
@@ -401,7 +403,7 @@ function renderEditorWithNav({
 
 // Scoped to the tree: a tab's close button is also a button named after the file.
 const tree = () => within(screen.getByTestId('prompt-tree'))
-const openMeta = () => userEvent.click(tree().getByRole('button', { name: /prompt\.yaml/ }))
+const openMeta = () => userEvent.click(tree().getByRole('button', { name: /agent.yaml/ }))
 const openVariantSettings = (name: string) =>
   userEvent.click(tree().getByRole('button', { name: `Variant settings: ${name}` }))
 const openMessage = (label: RegExp) => userEvent.click(tree().getByRole('button', { name: label }))
@@ -547,7 +549,7 @@ describe('saving', () => {
     const dialog = await screen.findByRole('dialog')
     // The dialog's file list comes from the server's plan, not from the
     // browser's own diff -- `findByText` waits for that plan to resolve.
-    expect(await within(dialog).findByText('/p/de/explainer/prompt.yaml')).toBeInTheDocument()
+    expect(await within(dialog).findByText('/p/de/explainer/agent.yaml')).toBeInTheDocument()
     expect(putCalls()).toHaveLength(0)
 
     await userEvent.click(within(dialog).getByRole('button', { name: /^confirm$/i }))
@@ -633,14 +635,14 @@ describe('saving', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /^save$/i }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/the global agents table/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/project 'Alpha'/)).toBeInTheDocument()
   })
 
   it('surfaces the server message from a 409 rather than a generic failure', async () => {
     putResult = {
       status: 409,
       detail:
-        "This save would remove a variant that is still in use: 'Thorough' in the global agents table. Point the agent at a different variant first, then rename or remove this one.",
+        "This save would remove a variant that is still in use: 'Thorough' in project 'Alpha'. Point the agent at a different variant first, then rename or remove this one.",
     }
     renderEditor({ lang: 'en' })
     await ready()
@@ -1486,7 +1488,7 @@ describe('workbench navigation', () => {
     expect(tree().queryByRole('button', { name: /Explain/ })).not.toBeInTheDocument()
     expect(tree().getByRole('button', { name: /sys\.jinja/ })).not.toHaveAttribute('aria-current')
     expect(
-      screen.getByText('Open a message, prompt.yaml or the variant settings from the tree.'),
+      screen.getByText('Open a message, agent.yaml or the variant settings from the tree.'),
     ).toBeInTheDocument()
   })
 
@@ -1540,7 +1542,7 @@ describe('workbench navigation', () => {
     )
   })
 
-  it('stays on the prompt.yaml pane after a successful save', async () => {
+  it('stays on the agent.yaml pane after a successful save', async () => {
     renderEditor({ lang: 'en' })
     await ready()
     await openMeta()
@@ -1551,7 +1553,7 @@ describe('workbench navigation', () => {
     docBody = { ...DOC, summary: 'New summary' }
     await userEvent.click(screen.getByRole('button', { name: /^save$/i }))
     const dialog = await screen.findByRole('dialog')
-    await within(dialog).findByText('/p/de/explainer/prompt.yaml')
+    await within(dialog).findByText('/p/de/explainer/agent.yaml')
     await userEvent.click(within(dialog).getByRole('button', { name: /^confirm$/i }))
     // Clean again: the draft was reset from the refetched document.
     await waitFor(() => expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled())
@@ -1606,7 +1608,7 @@ describe('editor tabs', () => {
       strip()
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual([expect.stringContaining('Explain'), expect.stringContaining('prompt.yaml')])
+    ).toEqual([expect.stringContaining('Explain'), expect.stringContaining('agent.yaml')])
   })
 
   it('pins a preview tab on the first edit and marks it unsaved', async () => {
@@ -1623,16 +1625,16 @@ describe('editor tabs', () => {
     renderEditor({ lang: 'en' })
     await ready()
     await userEvent.dblClick(tree().getByRole('button', { name: /sys\.jinja/ }))
-    await userEvent.dblClick(tree().getByRole('button', { name: /prompt\.yaml/ }))
+    await userEvent.dblClick(tree().getByRole('button', { name: /agent.yaml/ }))
     await userEvent.click(strip().getByRole('tab', { name: /sys\.jinja/ }))
     await userEvent.click(strip().getByRole('button', { name: /^Close sys\.jinja/ }))
-    expect(strip().getByRole('tab', { name: /prompt\.yaml/ })).toHaveAttribute(
+    expect(strip().getByRole('tab', { name: /agent.yaml/ })).toHaveAttribute(
       'aria-selected',
       'true',
     )
-    await userEvent.click(strip().getByRole('button', { name: /^Close prompt\.yaml/ }))
+    await userEvent.click(strip().getByRole('button', { name: /^Close agent.yaml/ }))
     expect(
-      screen.getByText('Open a message, prompt.yaml or the variant settings from the tree.'),
+      screen.getByText('Open a message, agent.yaml or the variant settings from the tree.'),
     ).toBeInTheDocument()
   })
 
@@ -1678,7 +1680,7 @@ describe('editor tabs', () => {
     await userEvent.type(screen.getByLabelText('user'), '!')
     await userEvent.click(screen.getByRole('button', { name: /^save$/i }))
     const dialog = await screen.findByRole('dialog')
-    await within(dialog).findByText('/p/de/explainer/prompt.yaml')
+    await within(dialog).findByText('/p/de/explainer/agent.yaml')
     await userEvent.click(within(dialog).getByRole('button', { name: /^confirm$/i }))
     await waitFor(() => expect(putCalls()).toHaveLength(1))
     expect(
@@ -1690,6 +1692,23 @@ describe('editor tabs', () => {
         'true',
       ),
     )
+  })
+
+  it('shows endpoint_path and class_path read-only and never sends them back', async () => {
+    renderEditor({ lang: 'en' })
+    await ready()
+    await openMeta()
+    expect(screen.getByLabelText('endpoint_path')).toHaveValue('/defect-explanations')
+    expect(screen.getByLabelText('class_path')).toHaveAttribute('readonly')
+    await userEvent.type(screen.getByLabelText('Summary'), '!')
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^confirm$/i }))
+    await waitFor(() => expect(putCalls()).toHaveLength(1))
+    const body = JSON.parse(String((putCalls()[0][1] as RequestInit).body))
+    // The server keeps the agent definition's own values (ADR 0004).
+    expect(body).not.toHaveProperty('endpoint_path')
+    expect(body).not.toHaveProperty('class_path')
   })
 
   it('gives each message its own editor model', async () => {
@@ -1765,7 +1784,7 @@ describe('the render tab', () => {
     // A single click opens it as the preview tab, in place of the message.
     expect(screen.getAllByRole('tab')).toHaveLength(1)
     expect(tree().getByRole('button', { name: 'Render' })).toHaveAttribute('aria-current', 'true')
-    // The full-height preview replaces the editor; like prompt.yaml and the
+    // The full-height preview replaces the editor; like agent.yaml and the
     // settings it has no variable sidebar.
     expect(screen.queryByLabelText('user')).not.toBeInTheDocument()
     expect(screen.queryByTestId('var-sidebar')).not.toBeInTheDocument()
@@ -1947,7 +1966,7 @@ describe('a multi-step variant', () => {
     const group = within(screen.getByRole('group', { name: 'Step: aspects' }))
     await userEvent.click(group.getByRole('button', { name: /Requirement:/ }))
     expect(screen.getByLabelText('user')).toHaveValue('Requirement: {{ agent.requirement }}')
-    expect(screen.getByText('prompt.yaml › Pipeline › steps › aspects[1]')).toBeInTheDocument()
+    expect(screen.getByText('agent.yaml › Pipeline › steps › aspects[1]')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /aspects · Requirement:/ })).toHaveAttribute(
       'aria-selected',
       'true',

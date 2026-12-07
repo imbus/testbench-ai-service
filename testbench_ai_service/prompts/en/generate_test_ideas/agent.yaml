@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 
 name: "Requirement Test Ideas"
 summary: "Generate test ideas for a requirement"
@@ -9,6 +9,8 @@ description: >
   that grouping as steps.grouping.
   The generated ideas are added to the description of the test theme the requirements
   are assigned to.
+endpoint_path: "/requirement-test-ideas"
+class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
 default_model: "gpt-5.5"
 default_variant: "Test Ideas"
 variants:

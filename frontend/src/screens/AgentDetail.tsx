@@ -8,13 +8,14 @@ import {
   effectiveAgent,
   overridingProjects,
   projectAgentPath,
+  projectPath,
+  scopedAgentPath,
   type Scope,
 } from '../api/agents'
 import { useForkPrompt } from '../api/mutations'
-import { useConfig, useProjects } from '../api/queries'
+import { useConfig, useProjects, usePromptMeta } from '../api/queries'
 import type { ConfigIssue, PromptForkResponse } from '../api/types'
 import { AgentArgsSection } from '../components/AgentArgsSection'
-import { PromptVarsSection, useScopedPrompt } from '../components/PromptVarsSection'
 import { Field } from '../components/Field'
 import { Modal } from '../components/Modal'
 import { ReadOnlyField } from '../components/ReadOnlyField'
@@ -23,11 +24,50 @@ import { AgentModelPicker } from '../components/AgentModelPicker'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { useDraft } from '../state/draft'
-import { AGENT_FIELDS, AGENT_READONLY_FIELDS } from './agentFields'
+import { AGENT_FIELDS } from './agentFields'
 import { valueAt } from './fields'
 
 function issueFor(issues: ConfigIssue[], key: string): string | undefined {
   return issues.find((entry) => entry.path === key || entry.path.startsWith(key + '.'))?.message
+}
+
+/**
+ * The agent definition one agent runs in *scope*: its effective language, the
+ * agent file the draft points at, that file's metadata, and the variant a
+ * project has chosen.
+ *
+ * A project's `language` override decides which prompts_dir/<lang>/ the agent
+ * definition comes from, and the draft's `agent_file` is honoured before it is
+ * applied, so the variant select always offers the variants of the definition
+ * that will run.
+ *
+ * A hook, and safe to call before `running` has loaded: every value is
+ * derived defensively, so callers can keep it above their early returns.
+ */
+function useScopedPrompt(running: Record<string, unknown>, agentKey: string, scope: Scope) {
+  const draft = useDraft()
+  const project = scope.kind === 'global' ? null : scope.project
+  const scopedAgent = effectiveAgent(running, agentKey, project)
+
+  const globalLanguage = String(valueAt(running, 'language') ?? 'de')
+  const language =
+    project === null
+      ? globalLanguage
+      : String(valueAt(running, projectPath(project, 'language')) ?? globalLanguage)
+
+  const draftFile = draft.valueOf(scopedAgentPath(scope, agentKey, 'agent_file'), undefined)
+  const agentFile =
+    typeof draftFile === 'string' && draftFile
+      ? draftFile
+      : typeof scopedAgent.agent_file === 'string'
+        ? scopedAgent.agent_file
+        : undefined
+
+  const meta = usePromptMeta(language, agentKey, agentFile)
+  // Only a project chooses a variant; globally the definition's default applies.
+  const savedVariant = project === null ? undefined : scopedAgent.variant
+
+  return { language, meta, savedVariant, scopedAgent }
 }
 
 /**
@@ -101,11 +141,20 @@ export function AgentDetail({
   const addable = [...new Set(known)].filter((name) => !overriders.includes(name))
   const tabs = [...new Set(project !== null ? [...overriders, project] : overriders)]
 
-  /** What this control falls back to when the current scope says nothing. */
+  /**
+   * What this control falls back to when the current scope says nothing. A
+   * project's `variant` has no global counterpart: it falls back to the agent
+   * definition's `default_variant`.
+   */
   const inherited = (setting: string) =>
     scope.kind === 'global'
       ? undefined
-      : { value: valueAt(globalAgent as Record<string, unknown>, setting), label: t('globalScope') }
+      : setting === 'variant'
+        ? { value: meta.data?.default_variant, label: t('promptDefault') }
+        : {
+            value: valueAt(globalAgent as Record<string, unknown>, setting),
+            label: t('globalScope'),
+          }
 
   return (
     <div
@@ -155,9 +204,8 @@ export function AgentDetail({
           variantNames,
           savedVariant ? String(savedVariant) : undefined,
         ).map((spec) => {
-          // From the spec, not from the shape of its path: a fourth field
-          // added to AGENT_FIELDS would otherwise be silently read as the
-          // variant.
+          // From the spec, not from the shape of its path: a field added to
+          // AGENT_FIELDS would otherwise be silently read as another one.
           const setting = spec.setting ?? ''
           return isAdmin ? (
             <Field
@@ -205,15 +253,6 @@ export function AgentDetail({
         </div>
       </div>
 
-      <PromptVarsSection
-        scope={scope}
-        agentKey={agentKey}
-        disk={disk}
-        running={running}
-        issues={issues}
-        isAdmin={isAdmin}
-      />
-
       <AgentArgsSection
         scope={scope}
         agentKey={agentKey}
@@ -222,17 +261,6 @@ export function AgentDetail({
         issues={issues}
         isAdmin={isAdmin}
       />
-
-      <section className="blueprint" data-testid="agent-readonly" style={{ padding: '10px 14px' }}>
-        <i className="corner tl" />
-        <i className="corner tr" />
-        <i className="corner bl" />
-        <i className="corner br" />
-        <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{t('notEditableHere')}</h3>
-        {AGENT_READONLY_FIELDS(agentKey).map((spec) => (
-          <ReadOnlyField key={spec.key} spec={spec} value={valueAt(running, spec.key)} />
-        ))}
-      </section>
 
       {scope.kind === 'project' && isAdmin && (
         <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>

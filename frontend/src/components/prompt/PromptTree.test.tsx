@@ -93,7 +93,7 @@ describe('PromptTree', () => {
     expect(props.onPickVariant).toHaveBeenCalledWith('Quick')
     await userEvent.click(screen.getByRole('button', { name: /sys\.jinja/ }))
     expect(props.onPickMessage).toHaveBeenCalledWith(0, false)
-    await userEvent.click(screen.getByRole('button', { name: /prompt\.yaml/ }))
+    await userEvent.click(screen.getByRole('button', { name: /agent.yaml/ }))
     expect(props.onOpenMeta).toHaveBeenCalledWith(false)
     await userEvent.click(screen.getByRole('button', { name: 'Variant settings: Thorough' }))
     expect(props.onOpenVariantSettings).toHaveBeenCalledWith('Thorough', false)
@@ -103,13 +103,13 @@ describe('PromptTree', () => {
     const props = setup()
     await userEvent.dblClick(screen.getByRole('button', { name: /sys\.jinja/ }))
     expect(props.onPickMessage).toHaveBeenLastCalledWith(0, true)
-    await userEvent.dblClick(screen.getByRole('button', { name: /prompt\.yaml/ }))
+    await userEvent.dblClick(screen.getByRole('button', { name: /agent.yaml/ }))
     expect(props.onOpenMeta).toHaveBeenLastCalledWith(true)
   })
 
   it('marks the row of the active tab', () => {
     setup({ activeTab: 'meta' })
-    expect(screen.getByRole('button', { name: /prompt\.yaml/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /agent.yaml/ })).toHaveAttribute(
       'aria-current',
       'true',
     )

@@ -10,9 +10,11 @@ Two things cannot:
   uvicorn and the middleware stack at boot and are never consulted again;
 - ``admin_ui.enabled`` controls whether the console is mounted at all, decided
   once in ``create_app()`` when ``init_webui()`` is called;
-- an agent's ``endpoint_path`` and ``class_path`` are consumed by
-  ``init_routers()`` exactly once, at startup, so adding, removing, moving or
-  re-classing an agent cannot change the live routing table.
+- an agent's ``endpoint_path`` and ``class_path`` (read from its agent
+  definition) are consumed by ``init_routers()`` exactly once, at startup, so
+  adding, removing, moving or re-classing an agent cannot change the live
+  routing table; nor can giving a project's fork an endpoint of its own. A
+  fork's class is loaded per request and needs no restart.
 
 Those changes are still written to disk. They just raise the console's
 "restart needed" banner rather than pretending to take effect. The banner's
@@ -29,7 +31,7 @@ import asyncio
 
 from fastapi import FastAPI
 
-from testbench_ai_service.config import AppConfig
+from testbench_ai_service.config import AppConfig, project_endpoints
 from testbench_ai_service.llm.factory import LLMFactory
 from testbench_ai_service.log import logger, setup_logging
 from testbench_ai_service.utils.i18n import load_translations
@@ -85,6 +87,13 @@ def restart_required(old: AppConfig, new: AppConfig) -> list[str]:
         for field in RESTART_AGENT_FIELDS:
             if getattr(old.agents[key], field) != getattr(new.agents[key], field):
                 changed.append(join_path(["agents", key, field]))
+
+    for project in sorted(set(old.projects) | set(new.projects)):
+        old_endpoints = project_endpoints(old, project) if project in old.projects else {}
+        new_endpoints = project_endpoints(new, project) if project in new.projects else {}
+        for key in sorted(set(old_endpoints) | set(new_endpoints)):
+            if old_endpoints.get(key) != new_endpoints.get(key):
+                changed.append(join_path(["projects", project, "agents", key, "endpoint_path"]))
 
     return sorted(changed)
 

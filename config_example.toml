@@ -29,49 +29,29 @@ log_format = "%(asctime)s - %(levelname)8s - %(name)s - %(message)s"
 
 
 # Global agent configurations
+#
+# An agent block only switches the agent on or off, names its agent definition and passes
+# its args. The agent definition (agent.yaml, one per language under prompts_dir/<language>/)
+# holds the agent's name, the endpoint TestBench calls it on (endpoint_path), the class that
+# implements it (class_path), its prompt variants and the defaults of its prompt variables.
+# The three built-in agents below are on by default; a block is only needed to change that.
 
-# Global agent configuration for test case set reviewer
 [testbench-ai-service.agents.test_case_set_reviewer]
 enabled = true
-endpoint_path = "/test-case-set-reviews"
-class_path = "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
+agent_file = "test_case_set_reviewer/agent.yaml"
 
-# Global prompt configuration for test case set reviewer
-[testbench-ai-service.agents.test_case_set_reviewer.prompt]
-file = "test_case_set_reviewer/prompt.yaml"
-
-# Optional: supply user-provided variables for prompt templates (accessible as {{ vars.<key> }})
-# [testbench-ai-service.agents.test_case_set_reviewer.prompt.vars]
-# glossary = "ABS = Anti-lock Braking System\nESC = Electronic Stability Control"
-
-# Global agent configuration for test case set describer
 [testbench-ai-service.agents.test_case_set_describer]
 enabled = true
-endpoint_path = "/test-case-set-descriptions"
-class_path = "testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber"
+agent_file = "test_case_set_describer/agent.yaml"
 
-# Global prompt configuration for test case set describer
-[testbench-ai-service.agents.test_case_set_describer.prompt]
-file = "test_case_set_describer/prompt.yaml"
-
-# Global agent configuration for defect explainer
 [testbench-ai-service.agents.defect_explainer]
 enabled = true
-endpoint_path = "/defect-explanations"
-class_path = "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"
-
-# Global prompt configuration for defect explainer
-[testbench-ai-service.agents.defect_explainer.prompt]
-file = "defect_explainer/prompt.yaml"
+agent_file = "defect_explainer/agent.yaml"
 
 # Test planner (preview, opt-in): suggests a diverse test selection for a cycle and logs it.
 # [testbench-ai-service.agents.test_planner]
 # enabled = true
-# endpoint_path = "/test-planner"
-# class_path = "testbench_ai_service.agents.test_planner.agent.TestPlannerAgent"
-
-# [testbench-ai-service.agents.test_planner.prompt]
-# file = "test_planner/prompt.yaml"
+# agent_file = "test_planner/agent.yaml"
 
 # [testbench-ai-service.agents.test_planner.args]
 # mandatory_tag = "mandatory"      # test cases with this tag are always selected
@@ -88,11 +68,7 @@ file = "defect_explainer/prompt.yaml"
 # case set per idea below the theme (needs the token permission ModifyTestStructureElements).
 # [testbench-ai-service.agents.requirement]
 # enabled = true
-# endpoint_path = "/requirement-test-ideas"
-# class_path = "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
-
-# [testbench-ai-service.agents.requirement.prompt]
-# file = "generate_test_ideas/prompt.yaml"
+# agent_file = "generate_test_ideas/agent.yaml"
 
 # [testbench-ai-service.agents.requirement.args]
 # max_requirements = 20
@@ -108,11 +84,7 @@ file = "defect_explainer/prompt.yaml"
 # TestBench must offer the plugin on requirements (register it as a requirement plugin).
 # [testbench-ai-service.agents.coverage_checker]
 # enabled = true
-# endpoint_path = "/coverage"
-# class_path = "testbench_ai_service.agents.coverage_checker.agent.CoverageChecker"
-
-# [testbench-ai-service.agents.coverage_checker.prompt]
-# file = "coverage_checker/prompt.yaml"
+# agent_file = "coverage_checker/agent.yaml"
 
 # [testbench-ai-service.agents.coverage_checker.args]
 # rm_service_url = "https://rm.example.com/api/"   # unset: aspects from the requirement title only
@@ -131,11 +103,7 @@ file = "defect_explainer/prompt.yaml"
 # TestBench must offer the plugin on requirements (register it as a requirement plugin).
 # [testbench-ai-service.agents.link_finder]
 # enabled = true
-# endpoint_path = "/link-candidates"
-# class_path = "testbench_ai_service.agents.link_finder.agent.LinkFinder"
-
-# [testbench-ai-service.agents.link_finder.prompt]
-# file = "link_finder/prompt.yaml"
+# agent_file = "link_finder/agent.yaml"
 
 # [testbench-ai-service.agents.link_finder.args]
 # rm_service_url = "https://rm.example.com/api/"   # unset: aspects from the requirement title only
@@ -157,11 +125,7 @@ file = "defect_explainer/prompt.yaml"
 # or on a test theme (every set below it). Never changes links or test elements.
 # [testbench-ai-service.agents.link_checker]
 # enabled = true
-# endpoint_path = "/link-checks"
-# class_path = "testbench_ai_service.agents.link_checker.agent.LinkChecker"
-
-# [testbench-ai-service.agents.link_checker.prompt]
-# file = "link_checker/prompt.yaml"
+# agent_file = "link_checker/agent.yaml"
 
 # [testbench-ai-service.agents.link_checker.args]
 # rm_service_url = "https://rm.example.com/api/"   # required: the check needs the descriptions
@@ -180,14 +144,16 @@ file = "defect_explainer/prompt.yaml"
 [testbench-ai-service.projects."Car Configurator"]
 language = "en"
 
-# Project-specific agent configuration for test case set reviewer (override global reviewer agent configuration)
+# A project can switch an agent off, choose another variant of its agent definition, point
+# at a fork of the agent definition of its own (the console's "Give this project its own
+# prompt" creates one) and override single args. A fork may name its own endpoint_path,
+# which then serves only this project, and its own class_path.
 [testbench-ai-service.projects."Car Configurator".agents.test_case_set_reviewer]
-enabled = false
+variant = "Quick Review"
+# agent_file = "en/test_case_set_reviewer__car-configurator/agent.yaml"
 
-# Project-specific prompt configuration for test case set reviewer (override global reviewer prompt configuration)
-[testbench-ai-service.projects."Car Configurator".agents.test_case_set_reviewer.prompt]
-file = "CarConfigurator_reviews_prompt.yaml"
-name = "TestCaseSetReviewer"
+[testbench-ai-service.projects."Car Configurator".agents.defect_explainer]
+enabled = false
 
 # Agent jobs are kept in the usage_file SQLite file. At startup, jobs older than
 # this many days are deleted (must be greater than 0).

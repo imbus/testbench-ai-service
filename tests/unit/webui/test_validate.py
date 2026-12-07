@@ -1,5 +1,6 @@
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,6 +10,37 @@ import tomllib
 from testbench_ai_service.webui.validate import validate_config_dict
 
 TB_URL = "https://localhost:9443/api/"
+
+
+def _agent_definition(prompts_dir: Path, class_path: str) -> dict:
+    """Write ``de/custom/agent.yaml`` naming *class_path*; return the config pointing at it.
+
+    ``class_path`` lives in the agent definition, not in ``config.toml`` (ADR 0004).
+    """
+    target = prompts_dir / "de" / "custom" / "agent.yaml"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        textwrap.dedent(
+            f"""\
+            name: Custom
+            endpoint_path: "/x"
+            class_path: "{class_path}"
+            default_model: "gpt-5.5"
+            default_variant: "Default"
+            variants:
+              - name: "Default"
+                messages:
+                  - role: "system"
+                    text: "Hi"
+            """
+        ),
+        encoding="utf-8",
+    )
+    return {
+        "tb_server_url": TB_URL,
+        "prompts_dir": str(prompts_dir),
+        "agents": {"custom": {"enabled": True, "agent_file": "custom/agent.yaml"}},
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -79,20 +111,8 @@ def test_every_failure_is_reported_not_just_the_first():
     assert {issue.path for issue in issues} == {"port", "tb_max_retries"}
 
 
-def test_an_agent_failure_is_reported_rather_than_raising():
-    _, issues = validate_config_dict(
-        {
-            "tb_server_url": TB_URL,
-            "agents": {
-                "test_case_set_reviewer": {
-                    "enabled": True,
-                    "endpoint_path": "/x",
-                    "class_path": "nonexistent.module.Class",
-                    "prompt": {"file": "test_case_set_reviewer/prompt.yaml"},
-                }
-            },
-        }
-    )
+def test_an_agent_failure_is_reported_rather_than_raising(tmp_path):
+    _, issues = validate_config_dict(_agent_definition(tmp_path, "nonexistent.module.Class"))
 
     assert issues
 
@@ -183,17 +203,7 @@ def test_system_exit_from_an_imported_module_returns_a_root_issue():
             sys.path.insert(0, str(tmp_path))
 
             config, issues = validate_config_dict(
-                {
-                    "tb_server_url": TB_URL,
-                    "agents": {
-                        "test_case_set_reviewer": {
-                            "enabled": True,
-                            "endpoint_path": "/x",
-                            "class_path": "exit_on_import.SomeClass",
-                            "prompt": {"file": "test_case_set_reviewer/prompt.yaml"},
-                        }
-                    },
-                }
+                _agent_definition(tmp_path / "prompts", "exit_on_import.SomeClass")
             )
 
             assert config is None

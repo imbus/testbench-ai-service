@@ -21,12 +21,21 @@
  */
 import { joinPath } from './paths'
 
-/** One agent's settings, as `config.toml` spells them. */
+/**
+ * One agent's settings, as `config.toml` spells them (ADR 0004).
+ *
+ * `variant` exists only on a project override. `endpoint_path` and
+ * `class_path` are not `config.toml` keys: they live in the agent definition
+ * (`agent.yaml`), and the server injects them read-only into `running` --
+ * into the global agent, and into a project override that is a fork.
+ */
 export interface AgentSettings {
   enabled?: unknown
+  /** The agent definition, relative to `prompts_dir/<language>/`. */
+  agent_file?: unknown
+  variant?: unknown
   endpoint_path?: unknown
   class_path?: unknown
-  prompt?: Record<string, unknown>
   /** The agent variables of its `ARGS_CLASS`; a project's merge key by key. */
   args?: Record<string, unknown>
 }
@@ -76,8 +85,8 @@ function deepMerge(
   for (const [key, value] of Object.entries(override)) {
     // `running` is a pydantic dump, so every unset optional field is present
     // as an explicit null -- a project that overrides only `enabled` still
-    // carries `prompt: null`. That is "no opinion", not "erase the global
-    // prompt", and the server's own merge (model_dump(exclude_unset=True))
+    // carries `variant: null`. That is "no opinion", not "erase the global
+    // value", and the server's own merge (model_dump(exclude_unset=True))
     // never sees those keys at all.
     if (value === null) continue
     const existing = table(merged[key])
@@ -96,19 +105,12 @@ function projectOverride(
   return table(table(table(table(config.projects)?.[project])?.agents)?.[agentKey])
 }
 
-/** The `vars` table a scope declares itself, as opposed to inherits. */
-function declaredVars(
-  agent: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined {
-  return table(table(agent?.prompt)?.vars)
-}
-
 /**
  * One agent's settings as they apply in *project*, or globally when `null`.
  *
  * Mirrors the server's merge exactly: the project override is deep-merged onto
- * the global table, so `[projects.X.agents.y.prompt] variant = "..."` changes
- * the variant and keeps the prompt's `file`. Anything the project does not
+ * the global table, so `[projects.X.agents.y] variant = "..."` picks the
+ * variant and keeps the global `agent_file`. Anything the project does not
  * mention is inherited, which is what makes "inherit" the default state of
  * every control on these screens.
  */
@@ -123,30 +125,7 @@ export function effectiveAgent(
   const override = projectOverride(config, agentKey, project)
   if (!override) return global as AgentSettings
 
-  const merged = deepMerge(global, override)
-  // `vars` is one field to the runtime, not a table it recurses into:
-  // `merge_prompt_configs` replaces the whole map when the project declares
-  // one. Merging per key here would show the operator inherited variables the
-  // agent will never receive.
-  const ownVars = declaredVars(override)
-  if (ownVars) merged.prompt = { ...(table(merged.prompt) ?? {}), vars: ownVars }
-  return merged as AgentSettings
-}
-
-/**
- * The prompt variables *project* inherits from the global agent — none once it
- * declares a `vars` table of its own, since the runtime replaces the map
- * rather than merging it. Globally there is nothing to inherit from but the
- * prompt YAML's own defaults, which this does not know about.
- */
-export function inheritedVars(
-  config: Record<string, unknown>,
-  agentKey: string,
-  project: string | null,
-): Record<string, unknown> {
-  if (project === null) return {}
-  if (declaredVars(projectOverride(config, agentKey, project))) return {}
-  return declaredVars(table(table(config.agents)?.[agentKey])) ?? {}
+  return deepMerge(global, override) as AgentSettings
 }
 
 /**

@@ -695,7 +695,7 @@ export function isStepMessageDirty(
   return !before || !sameMessage(before, message)
 }
 
-/** Whether prompt.yaml's own header fields changed. */
+/** Whether agent.yaml's own header fields changed. */
 export function isMetaDirty(original: PromptDocument, draft: PromptDocument): boolean {
   return (['name', 'summary', 'description', 'default_model', 'default_variant'] as const).some(
     (field) => original[field] !== draft[field],

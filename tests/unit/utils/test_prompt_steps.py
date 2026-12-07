@@ -15,6 +15,8 @@ from testbench_ai_service.utils.prompt_utils import (
 
 PROMPT = """\
 name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "default-m"
 default_variant: "A"
 variants:

@@ -5,7 +5,7 @@ reference against the prompt YAML's own directory but checks containment against
 ``prompts_dir``, so ``../shared/common.jinja`` is legal and resolves the same way
 at runtime. "Is this template still in use?" is therefore a question about the
 whole tree, never about one document, and any deletion reasoning from a single
-``prompt.yaml`` is wrong.
+``agent.yaml`` is wrong.
 
 **A prompt that does not parse blocks every deletion.** Reading it as
 "references nothing" would make its templates look orphaned and delete them, so
@@ -74,14 +74,14 @@ def message_refs(document: Any) -> list[str]:
 
 
 def scan_template_references(prompts_dir: Path) -> TemplateScan:
-    """Walk every ``prompt.yaml`` anywhere under *prompts_dir* and resolve its
+    """Walk every ``agent.yaml`` anywhere under *prompts_dir* and resolve its
     template refs.
 
-    Deliberately **not** the two-level ``<lang>/<agent>/prompt.yaml`` shape
+    Deliberately **not** the two-level ``<lang>/<agent>/agent.yaml`` shape
     ``build_tree`` lists: ``resolve_prompt_file``'s ``prompts_dir/<file>``
     fallback (and this repo's own ``config_example.toml`` project override)
-    means a prompt can legitimately live at ``prompts_dir/shared/prompt.yaml``
-    or deeper, e.g. ``de/explainer/sub/prompt.yaml``. A scan that only looked
+    means a prompt can legitimately live at ``prompts_dir/shared/agent.yaml``
+    or deeper, e.g. ``de/explainer/sub/agent.yaml``. A scan that only looked
     two levels deep would miss such a prompt's references entirely -- both
     "this template is still in use" and "this prompt failed to parse, so
     delete nothing" -- and that divergence from ``build_tree`` (which answers
@@ -93,7 +93,7 @@ def scan_template_references(prompts_dir: Path) -> TemplateScan:
     if not base.is_dir():
         return scan
 
-    for prompt_path in sorted(base.rglob("prompt.yaml")):
+    for prompt_path in sorted(base.rglob("agent.yaml")):
         if prompt_path.is_file():
             _scan_one_prompt(prompt_path, base, scan)
 
@@ -107,7 +107,7 @@ def _block(scan: TemplateScan, relative: str) -> None:
 
 
 def _scan_one_prompt(prompt_path: Path, base: Path, scan: TemplateScan) -> None:
-    """Parse one ``prompt.yaml`` and fold its references into *scan* in place."""
+    """Parse one ``agent.yaml`` and fold its references into *scan* in place."""
     relative = prompt_path.relative_to(base).as_posix()
     try:
         document = yaml.safe_load(prompt_path.read_text(encoding="utf-8"))

@@ -170,7 +170,7 @@ export function MessagePane({
               inputId={roleId}
               disabled={readOnly}
               value={message.role}
-              // The `role:` prefix is the prompt.yaml field name, a wire
+              // The `role:` prefix is the agent.yaml field name, a wire
               // token -- deliberately untranslated, like the role values
               // themselves.
               options={ROLES.map((role) => ({ label: `role: ${role}`, value: role }))}

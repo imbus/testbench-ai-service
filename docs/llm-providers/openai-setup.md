@@ -68,7 +68,7 @@ That is the only required setting for OpenAI. No endpoint URL or API version is 
 
 ## 4. Reference the model in a prompt variant
 
-In your prompt YAML file, set `model` to any supported OpenAI model name:
+In your agent definition (`agent.yaml`), set `model` to any supported OpenAI model name:
 
 ```yaml
 variants:
@@ -161,7 +161,7 @@ language = "en"
 provider = "openai"
 ```
 
-**`prompts/en/test_case_set_describer/prompt.yaml`** (excerpt)
+**`prompts/en/test_case_set_describer/agent.yaml`** (excerpt)
 
 ```yaml
 variants:

@@ -1,14 +1,18 @@
-# Prompts (`prompt.yaml`) and the TestBench plugin
+# Agent definitions (`agent.yaml`) and the TestBench plugin
 
-An agent's `prompt.yaml` is two things at once:
+An agent's **agent definition** (`prompts/<lang>/<agent>/agent.yaml`, formerly `prompt.yaml`)
+is three things at once:
 
-1. **The prompt**: the messages sent to the LLM, per variant, as Jinja templates.
-2. **The agent's user interface in TestBench**: the TestBench client's AI plugin reads it
+1. **The agent's wiring**: `endpoint_path` (its dedicated POST route) and `class_path` (the
+   `Agent` subclass). Identical in every language file; startup refuses otherwise. A change
+   needs a restart. `config.toml` only names the file (`agent_file`), `enabled` and `args`.
+2. **The prompt**: the messages sent to the LLM, per variant, as Jinja templates.
+3. **The agent's user interface in TestBench**: the TestBench client's AI plugin reads it
    (through the service API) to show the agent's name and description, the variants to choose
    from, and a form field for every variable in `vars`. What the user enters there comes back
    in the trigger request.
 
-Get the YAML right for both.
+Get the YAML right for all three.
 
 ## How the plugin uses it
 
@@ -16,7 +20,7 @@ Get the YAML right for both.
 TestBench client                         AI Service
 ────────────────                         ──────────
 right-click element → Export → AI plugin
-  GET /agents?project_key=…  ─────────▶  name, summary, description per agent  (prompt.yaml top level)
+  GET /agents?project_key=…  ─────────▶  name, summary, description per agent  (agent.yaml top level)
   GET /agents/{key}/prompt?project_key=… ▶ default_variant, variants[]: name, description,
                                           model, vars{ key: {name, description, value_type,
                                           choices, default_value, required} }
@@ -33,13 +37,13 @@ right-click element → Export → AI plugin
 ```
 
 - The endpoints resolve **project overrides and language** (`project_key`, `language` query
-  parameters), so the plugin shows the prompt file that will actually run. A project can switch
-  to another YAML or default variant without a code change.
+  parameters), so the plugin shows the agent definition that will actually run. A project can
+  switch to a fork (`agent_file`) or another `variant` without a code change.
 - `summary` and `description` are also used as the OpenAPI summary/description of the agent's
   dedicated endpoint.
 - Only the variant `name` travels back in the trigger. Renaming a variant breaks every
-  `config.toml` / project override that references the old name (`Variant '…' not found`).
-- Every language has its own YAML (`prompts/<lang>/<agent>/prompt.yaml`). Variant names,
+  project `variant` that references the old name (`Variant '…' not found`).
+- Every language has its own YAML (`prompts/<lang>/<agent>/agent.yaml`). Variant names,
   labels and descriptions are what the user sees, so translate them. Keep the variable **keys**
   identical across languages, because templates and configs use the keys.
 
@@ -47,8 +51,8 @@ right-click element → Export → AI plugin
 
 ```
 prompts/
-├── prompt.schema.json                   JSON schema (first line of each YAML references it)
-├── en/<agent_key>/prompt.yaml           definition + variants
+├── agent.schema.json                    JSON schema (first line of each YAML references it)
+├── en/<agent_key>/agent.yaml            definition + variants
 ├── en/<agent_key>/<variant>_system.jinja   message templates referenced by `file:`
 ├── en/<agent_key>/<variant>_user.jinja
 └── de/<agent_key>/…                     same structure, German texts
@@ -57,16 +61,18 @@ prompts/
 Shipped defaults live in `testbench_ai_service/prompts/`. `testbench-ai-service init --prompts-dir <dir>`
 copies them there (without `--prompts-dir` nothing is copied) (in this repo's dev config: `./prompts`). The service reads only
 `prompts_dir`. Start each YAML with
-`# yaml-language-server: $schema=../../prompt.schema.json` for editor validation.
+`# yaml-language-server: $schema=../../agent.schema.json` for editor validation.
 
-## Structure (`models/prompt.py`, `prompts/prompt.schema.json`)
+## Structure (`models/prompt.py`, `prompts/agent.schema.json`)
 
 ```yaml
-# yaml-language-server: $schema=../../prompt.schema.json
+# yaml-language-server: $schema=../../agent.schema.json
 name: "Test Case Set Reviewer"          # REQUIRED  agent name shown in the plugin
 summary: "Review test case sets"        #           one-liner shown in the plugin / OpenAPI
 description: >                          #           what the agent does and WHERE it writes the result
   Reviews the selected test case sets. The results are added to the review comment field.
+endpoint_path: "/test-case-set-reviews" # REQUIRED  starts with "/"; same in every language
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"  # REQUIRED
 default_model: "gpt-5.5"                # REQUIRED  model for variants without `model`
 default_variant: "Full Review"          # REQUIRED  must match a variant name; preselected in the plugin
 variants:                               # REQUIRED  at least one
@@ -79,7 +85,7 @@ variants:                               # REQUIRED  at least one
         description: "Optional glossary …"  #       field help text
         value_type: "text"              # REQUIRED  string | text | boolean | number | enum
         required: false                 #           true = plugin requires a value before Start
-        default_value: ""               #           prefill in the form (NOT applied by the service)
+        default_value: ""               #           the var's default for every run without it; also the form prefill
       depth:
         name: "Review depth"
         value_type: "enum"
@@ -95,7 +101,9 @@ variants:                               # REQUIRED  at least one
 ```
 
 Unknown keys are rejected by the schema (`additionalProperties: false`), but the schema is
-only checked at **startup**, for the configured language's default prompt. At runtime
+only checked at **startup**, for the files of enabled agents: the configured language's
+agent definition, the other language's file at the same path (read for the endpoint/class
+agreement check) and enabled project forks. At runtime
 (`GET /agents`, trigger) the YAML is loaded with Pydantic only, which silently drops unknown
 keys: a typo like `requried: true` in the other language's YAML just disappears. A YAML that
 fails Pydantic validation breaks `GET /agents` and therefore the plugin's list for every agent
@@ -104,28 +112,29 @@ on that server. Validate **both** languages after every edit with
 `get_prompt_definition(path)` does not check the schema.
 
 The `value_type` enum lives in two places, `models/prompt.py` (`Literal`) and
-`prompt.schema.json`. Change both together, otherwise a YAML passes one and fails the other.
+`agent.schema.json`. Change both together, otherwise a YAML passes one and fails the other.
 
 ### Two variable namespaces
 
 |                    | `agent.*`                                                               | `vars.*`                                                   |
 | ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Source             | the agent code (`AgentData` dict built in `run()`)                    | the user, via the plugin form (or `config.toml` / request) |
+| Source             | the agent code (`AgentData` dict built in `run()`)                    | the user, via the plugin form (the trigger request)        |
 | Declared in        | `AGENT_DATA_CLASS` (TypedDict keys)                                     | `variants[].vars` in the YAML                              |
 | Shown in plugin    | no                                                                        | yes, one field each                                          |
 | Checked at trigger | every `agent.<key>` used must exist in `AGENT_DATA_CLASS` → else 422 | see "required" below                                         |
 | Typical content    | test case set text, parameters, existing description                      | glossary, style options, switches                            |
 
-`vars` values come from three places: `config.toml` (`agents.<key>.prompt.vars`), the project
-override, then the trigger request. They are **not merged per key**: each level that sets
-`vars` replaces the whole dict. Since the plugin always sends the form's `vars`, config presets
-effectively only apply to triggers without `vars` (scripts, Swagger). Request `vars` must be
-strings (`dict[str, str]`); a JSON `true` or `3` is rejected with 422.
+`vars` values come only from the trigger request (`prompt_config.vars`); `config.toml` has no
+`vars` (global or project). The only default is `default_value` in the declaration:
+`build_prompt` fills every var the request does not send with it (a sent value wins, even
+`""`), and the plugin prefills its form with it. For project-specific
+defaults, change `default_value` in the project's fork. Request `vars` must be strings
+(`dict[str, str]`); a JSON `true` or `3` is rejected with 422.
 
 ### Value types
 
-All `vars` values reach the template as **strings** (`PromptConfig.vars: dict[str, str]`),
-whatever the `value_type`:
+Request `vars` reach the template as **strings** (`PromptConfigRequest.vars: dict[str, str]`),
+whatever the `value_type` (a `default_value` filled in for an unsent var keeps its YAML type):
 
 | `value_type` | Plugin input (intended) | In the template                                                                                                                    |
 | -------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,9 +144,10 @@ whatever the `value_type`:
 | `boolean`    | checkbox                | `"true"`/`"false"`: compare explicitly, `{% if vars.x == "true" %}`. A bare `{% if vars.x %}` is also true for `"false"` |
 | `enum`       | dropdown of `choices` | one of the choices: `{% if vars.depth == "detailed" %}`                                                                          |
 
-An unset var is undefined and renders as empty. Guard optional vars with `{% if vars.x %}`.
-`default_value` is only the form prefill: the service does not apply it, so write templates
-that work when the var is missing.
+A var the request does not send gets its `default_value`, with its YAML type (a `boolean`
+default arrives as `True`, not `"true"`, so `== "true"` fails for it; write conditions that
+work for both, e.g. `{% if vars.x in (true, "true") %}`). A var with neither a request value nor
+a default is undefined and renders as empty; guard it with `{% if vars.x %}`.
 
 ### `required`
 

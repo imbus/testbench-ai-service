@@ -2,14 +2,23 @@ import textwrap
 from pathlib import Path
 
 import pytest
+import tomllib
+import yaml
 from fastapi import HTTPException
 
 from testbench_ai_service.models.config import ProjectConfig
 from testbench_ai_service.webui.models import ConfigIssue, PreviewResponse
 
+#: The endpoint and class the agent definition names (ADR 0004). Read-only in the
+#: console: a save keeps them from the file, and a fork copies them.
+EXPLAINER_ENDPOINT = "/explain"
+EXPLAINER_CLASS = "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"
+
 VALID = textwrap.dedent(
-    """
+    f"""
     name: "Erklärer"
+    endpoint_path: "{EXPLAINER_ENDPOINT}"
+    class_path: "{EXPLAINER_CLASS}"
     default_model: "gpt-5.5"
     default_variant: "A"
     variants:
@@ -73,7 +82,7 @@ def csrf(client) -> dict[str, str]:
 def prompt_tree(tmp_path):
     agent = tmp_path / "de" / "explainer"
     agent.mkdir(parents=True)
-    (agent / "prompt.yaml").write_text(VALID, encoding="utf-8")
+    (agent / "agent.yaml").write_text(VALID, encoding="utf-8")
     (agent / "system.jinja").write_text("Du bist {{ agent.role }}", encoding="utf-8")
     (agent / "user.jinja").write_text("Nutzer-Text", encoding="utf-8")
     return tmp_path
@@ -84,7 +93,7 @@ def config_path(prompt_tree) -> Path:
     """A config.toml pointing ``prompts_dir`` at *prompt_tree*.
 
     A fork's proposed config is validated by building a real ``AppConfig``
-    (``validate_config_dict``), which resolves every ``prompt.file`` against
+    (``validate_config_dict``), which resolves every ``agent_file`` against
     ``prompts_dir`` -- so the fork tests need that field to name the same
     directory the running app was built with, not the module's real prompts
     directory a bare, path-less config.toml would default to.
@@ -190,6 +199,13 @@ class TestDocument:
         body = client.get("/admin/api/prompts/de/explainer").json()
         # No configured agent's prompt lives in ``explainer/``.
         assert body["agent_context_sample"] == {}
+
+    def test_returns_the_endpoint_and_class_of_the_agent_definition(self, client, login):
+        """Shown read-only in the editor; changing them needs code and a restart."""
+        login(roles=[])
+        body = client.get("/admin/api/prompts/de/explainer").json()
+        assert body["endpoint_path"] == EXPLAINER_ENDPOINT
+        assert body["class_path"] == EXPLAINER_CLASS
 
     def test_an_unknown_agent_is_404(self, client, login):
         login(roles=[])
@@ -297,6 +313,32 @@ class TestSave:
             encoding="utf-8"
         ) == "Neuer Text"
 
+    def test_keeps_the_endpoint_and_class_of_the_file(self, client, login, prompt_tree):
+        """The request carries neither; the save takes both from the file on disk."""
+        login(roles=["Administrator"])
+        response = client.put(
+            "/admin/api/prompts/de/explainer",
+            json=self.save_body(),
+            headers=csrf(client),
+        )
+        assert response.status_code == 200
+        saved = yaml.safe_load(
+            (prompt_tree / "de/explainer/agent.yaml").read_text(encoding="utf-8")
+        )
+        assert saved["endpoint_path"] == EXPLAINER_ENDPOINT
+        assert saved["class_path"] == EXPLAINER_CLASS
+
+    def test_ignores_an_endpoint_and_class_sent_with_the_request(self, client, login, prompt_tree):
+        login(roles=["Administrator"])
+        body = self.save_body() | {"endpoint_path": "/hijack", "class_path": "evil.module.Class"}
+        response = client.put("/admin/api/prompts/de/explainer", json=body, headers=csrf(client))
+        assert response.status_code == 200
+        saved = yaml.safe_load(
+            (prompt_tree / "de/explainer/agent.yaml").read_text(encoding="utf-8")
+        )
+        assert saved["endpoint_path"] == EXPLAINER_ENDPOINT
+        assert saved["class_path"] == EXPLAINER_CLASS
+
     def test_refuses_a_non_admin(self, client, login):
         login(roles=[])
         response = client.put(
@@ -313,14 +355,14 @@ class TestSave:
 
     def test_an_invalid_document_writes_nothing(self, client, login, prompt_tree):
         login(roles=["Administrator"])
-        before = (prompt_tree / "de/explainer/prompt.yaml").read_text(encoding="utf-8")
+        before = (prompt_tree / "de/explainer/agent.yaml").read_text(encoding="utf-8")
         response = client.put(
             "/admin/api/prompts/de/explainer",
             json=self.save_body(variant_name="A") | {"default_variant": "Absent"},
             headers=csrf(client),
         )
         assert response.status_code == 422
-        assert (prompt_tree / "de/explainer/prompt.yaml").read_text(encoding="utf-8") == before
+        assert (prompt_tree / "de/explainer/agent.yaml").read_text(encoding="utf-8") == before
 
     def test_names_a_deleted_template_and_nothing_created(self, client, login, prompt_tree):
         """PromptSaveResponse.created/deleted/deletions_skipped (Task 6's addition
@@ -348,7 +390,7 @@ class TestSave:
         """
         broken = prompt_tree / "de" / "broken"
         broken.mkdir()
-        (broken / "prompt.yaml").write_text("name: [unclosed", encoding="utf-8")
+        (broken / "agent.yaml").write_text("name: [unclosed", encoding="utf-8")
 
         login(roles=["Administrator"])
         response = client.put(
@@ -365,8 +407,8 @@ class TestSave:
     def test_a_rename_orphaning_a_reference_is_refused(self, client, login, app, prompt_tree):
         """`_refuse_orphaned_variants` end to end (design D-note in routes.py).
 
-        The global agents table points ``explainer`` at variant "A". Renaming
-        the document's only variant to "B" would leave that reference resolving
+        Project "Proj" points ``explainer`` at variant "A". Renaming the
+        document's only variant to "B" would leave that reference resolving
         nothing -- ``get_prompt_variant`` would then silently fall back to
         ``default_variant`` instead of erroring, so the save must be refused.
         """
@@ -376,11 +418,9 @@ class TestSave:
                 """
                 [testbench-ai-service.agents.explainer]
                 enabled = true
-                endpoint_path = "/explain"
-                class_path = "testbench_ai_service.agents.defect_explainer.agent.DefectExplainer"
+                agent_file = "explainer/agent.yaml"
 
-                [testbench-ai-service.agents.explainer.prompt]
-                file = "explainer/prompt.yaml"
+                [testbench-ai-service.projects.Proj.agents.explainer]
                 variant = "A"
                 """
             ).strip(),
@@ -395,7 +435,7 @@ class TestSave:
             headers=csrf(client),
         )
         assert response.status_code == 409
-        assert "the global agents table" in response.json()["detail"]
+        assert "project 'Proj'" in response.json()["detail"]
         assert "'A'" in response.json()["detail"]
 
 
@@ -410,14 +450,14 @@ def test_the_plan_route_names_creations_updates_and_deletions(admin_client, prom
     assert body["deletions_skipped"] is None
     # The document itself changed (one message removed), so it is "updated";
     # system.jinja's content is unchanged, so nothing is "created".
-    assert body["updated"] == [str(prompt_tree / "de/explainer/prompt.yaml")]
+    assert body["updated"] == [str(prompt_tree / "de/explainer/agent.yaml")]
     assert body["created"] == []
 
 
 def test_the_plan_route_touches_nothing(admin_client, prompt_tree):
-    before = (prompt_tree / "de/explainer/prompt.yaml").read_bytes()
+    before = (prompt_tree / "de/explainer/agent.yaml").read_bytes()
     admin_client.post("/admin/api/prompts/de/explainer/plan", json=SAVE_BODY_DROPPING_USER_JINJA)
-    assert (prompt_tree / "de/explainer/prompt.yaml").read_bytes() == before
+    assert (prompt_tree / "de/explainer/agent.yaml").read_bytes() == before
     assert (prompt_tree / "de/explainer/user.jinja").exists()
 
 
@@ -444,12 +484,12 @@ def test_a_save_with_two_variants_of_one_name_is_refused(admin_client, prompt_tr
         "default_variant": "A",
         "variants": [variant, variant],
     }
-    before = (prompt_tree / "de/explainer/prompt.yaml").read_bytes()
+    before = (prompt_tree / "de/explainer/agent.yaml").read_bytes()
 
     response = admin_client.put("/admin/api/prompts/de/explainer", json=body)
 
     assert response.status_code == 422
-    assert (prompt_tree / "de/explainer/prompt.yaml").read_bytes() == before
+    assert (prompt_tree / "de/explainer/agent.yaml").read_bytes() == before
 
 
 def test_the_plan_route_refuses_a_missing_csrf_header(client, login):
@@ -465,9 +505,29 @@ def test_a_fork_creates_the_files_and_repoints_the_project(admin_client, prompt_
     assert response.status_code == 200
     body = response.json()
     assert body["agent"] == "explainer__car-configurator"
-    assert (prompt_tree / "de/explainer__car-configurator/prompt.yaml").is_file()
+    assert (prompt_tree / "de/explainer__car-configurator/agent.yaml").is_file()
     written = config_path.read_text(encoding="utf-8")
-    assert "de/explainer__car-configurator/prompt.yaml" in written
+    assert "de/explainer__car-configurator/agent.yaml" in written
+
+
+def test_a_fork_writes_the_project_agent_file_and_copies_endpoint_and_class(
+    admin_client, prompt_tree, config_path
+):
+    response = admin_client.post(
+        "/admin/api/prompts/de/explainer/fork", json={"project": "Car Configurator"}
+    )
+    assert response.status_code == 200
+    assert response.json()["file"] == "de/explainer__car-configurator/agent.yaml"
+
+    on_disk = tomllib.loads(config_path.read_text(encoding="utf-8"))["testbench-ai-service"]
+    override = on_disk["projects"]["Car Configurator"]["agents"]["explainer"]
+    assert override == {"agent_file": "de/explainer__car-configurator/agent.yaml"}
+
+    forked = yaml.safe_load(
+        (prompt_tree / "de/explainer__car-configurator/agent.yaml").read_text(encoding="utf-8")
+    )
+    assert forked["endpoint_path"] == EXPLAINER_ENDPOINT
+    assert forked["class_path"] == EXPLAINER_CLASS
 
 
 def test_a_fork_naming_a_project_known_only_from_the_testbench_cache_succeeds(
@@ -485,7 +545,7 @@ def test_a_fork_naming_a_project_known_only_from_the_testbench_cache_succeeds(
         headers=csrf(client),
     )
     assert response.status_code == 200
-    assert (prompt_tree / "de/explainer__cache-only/prompt.yaml").is_file()
+    assert (prompt_tree / "de/explainer__cache-only/agent.yaml").is_file()
 
 
 def test_a_fork_naming_an_unknown_project_is_refused_with_404(admin_client, prompt_tree):

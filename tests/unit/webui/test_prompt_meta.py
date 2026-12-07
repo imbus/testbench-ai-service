@@ -21,6 +21,7 @@ from testbench_ai_service.webui.prompts import (
     read_prompt_meta,
     resolve_prompt_file,
 )
+from tests.unit.webui.agent_yaml import REVIEWER_CLASS, REVIEWER_ENDPOINT, agent_yaml
 
 TB_URL = "https://localhost:9443/api/"
 
@@ -57,6 +58,8 @@ variants:
 
 OTHER_PROMPT = """\
 name: "Project override"
+endpoint_path: "/override"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "gpt-5.5"
 default_variant: "Only"
 variants:
@@ -69,13 +72,13 @@ variants:
 
 @pytest.fixture
 def prompts_dir(tmp_path: Path) -> Path:
-    """A prompts tree shaped like the packaged one: <lang>/<agent>/prompt.yaml."""
+    """A prompts tree shaped like the packaged one: <lang>/<agent>/agent.yaml."""
     root = tmp_path / "prompts"
     for lang in ("de", "en"):
         for agent in ("test_case_set_reviewer", "test_case_set_describer", "defect_explainer"):
-            target = root / lang / agent / "prompt.yaml"
+            target = root / lang / agent / "agent.yaml"
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(REVIEWER_PROMPT, encoding="utf-8")
+            target.write_text(agent_yaml(REVIEWER_PROMPT, agent), encoding="utf-8")
     (root / "de" / "test_case_set_reviewer" / "override.yaml").write_text(
         OTHER_PROMPT, encoding="utf-8"
     )
@@ -153,6 +156,22 @@ def test_meta_reports_the_prompt_header(client, signed_in):
     assert body["description"] == "A longer description."
     assert body["default_model"] == "gpt-5.5"
     assert body["default_variant"] == "Thorough"
+
+
+def test_meta_reports_the_endpoint_and_class_of_the_agent_definition(client, signed_in):
+    """Shown read-only in the console: changing them needs code and a restart (ADR 0004)."""
+    signed_in()
+    body = _meta(client).json()
+    assert body["endpoint_path"] == REVIEWER_ENDPOINT
+    assert body["class_path"] == REVIEWER_CLASS
+
+
+def test_meta_reports_the_endpoint_and_class_of_the_named_file(client, signed_in):
+    """A project's fork may name its own endpoint; ``?file=`` reads that file's."""
+    signed_in()
+    body = _meta(client, file="test_case_set_reviewer/override.yaml").json()
+    assert body["endpoint_path"] == "/override"
+    assert body["class_path"] == REVIEWER_CLASS
 
 
 def test_meta_lists_every_variant_in_file_order(client, signed_in):
@@ -248,8 +267,8 @@ def test_the_agent_prompt_file_comes_from_the_config_on_disk(client, signed_in, 
     same place -- otherwise a hand-edited config.toml the process has not taken
     up yet renders against the wrong file."""
     Path(app.state.config_path).write_text(
-        "[testbench-ai-service.agents.test_case_set_reviewer.prompt]\n"
-        'file = "test_case_set_reviewer/override.yaml"\n',
+        "[testbench-ai-service.agents.test_case_set_reviewer]\n"
+        'agent_file = "test_case_set_reviewer/override.yaml"\n',
         encoding="utf-8",
     )
     signed_in()
@@ -261,7 +280,7 @@ def test_the_agent_prompt_file_comes_from_the_config_on_disk(client, signed_in, 
 
 def test_a_missing_prompt_file_is_404_not_500(client, signed_in, prompts_dir):
     """Risk 3: a prompts_dir that moved since boot must give a clean 404."""
-    (prompts_dir / "de" / "test_case_set_reviewer" / "prompt.yaml").unlink()
+    (prompts_dir / "de" / "test_case_set_reviewer" / "agent.yaml").unlink()
     signed_in()
     assert _meta(client).status_code == 404
 
@@ -272,7 +291,7 @@ def test_an_unknown_language_is_404_not_500(client, signed_in):
 
 
 def test_a_prompt_file_that_is_not_valid_yaml_is_not_a_500(client, signed_in, prompts_dir):
-    (prompts_dir / "de" / "test_case_set_reviewer" / "prompt.yaml").write_text(
+    (prompts_dir / "de" / "test_case_set_reviewer" / "agent.yaml").write_text(
         "name: [unterminated\n", encoding="utf-8"
     )
     signed_in()
@@ -282,7 +301,7 @@ def test_a_prompt_file_that_is_not_valid_yaml_is_not_a_500(client, signed_in, pr
 
 
 def test_a_prompt_file_missing_required_metadata_is_not_a_500(client, signed_in, prompts_dir):
-    (prompts_dir / "de" / "test_case_set_reviewer" / "prompt.yaml").write_text(
+    (prompts_dir / "de" / "test_case_set_reviewer" / "agent.yaml").write_text(
         "name: 'No variants here'\n", encoding="utf-8"
     )
     signed_in()
@@ -290,7 +309,7 @@ def test_a_prompt_file_missing_required_metadata_is_not_a_500(client, signed_in,
 
 
 def test_a_directory_where_a_prompt_file_should_be_is_404(client, signed_in, prompts_dir):
-    target = prompts_dir / "de" / "test_case_set_reviewer" / "prompt.yaml"
+    target = prompts_dir / "de" / "test_case_set_reviewer" / "agent.yaml"
     target.unlink()
     target.mkdir()
     signed_in()
@@ -337,13 +356,13 @@ def test_resolve_refuses_a_language_segment_that_climbs_out(prompts_dir):
     """Asserted directly on the resolver as well: the containment check must not
     depend on how many dot segments a client can get past the router."""
     with pytest.raises(HTTPException) as exc:
-        resolve_prompt_file(prompts_dir, "../../etc", "prompt.yaml")
+        resolve_prompt_file(prompts_dir, "../../etc", "agent.yaml")
     assert exc.value.status_code == 400
 
 
 def test_resolve_prefers_the_language_directory(prompts_dir):
-    resolved = resolve_prompt_file(prompts_dir, "de", "test_case_set_reviewer/prompt.yaml")
-    assert resolved == (prompts_dir / "de" / "test_case_set_reviewer" / "prompt.yaml").resolve()
+    resolved = resolve_prompt_file(prompts_dir, "de", "test_case_set_reviewer/agent.yaml")
+    assert resolved == (prompts_dir / "de" / "test_case_set_reviewer" / "agent.yaml").resolve()
 
 
 def test_resolve_falls_back_to_prompts_dir_itself(prompts_dir):
@@ -356,25 +375,25 @@ def test_resolve_falls_back_to_prompts_dir_itself(prompts_dir):
 
 
 def test_resolve_accepts_an_absolute_path_inside_prompts_dir(prompts_dir):
-    target = prompts_dir / "de" / "test_case_set_reviewer" / "prompt.yaml"
+    target = prompts_dir / "de" / "test_case_set_reviewer" / "agent.yaml"
     assert resolve_prompt_file(prompts_dir, "de", str(target)) == target.resolve()
 
 
 def test_declared_prompt_file_falls_back_to_the_running_config(app):
     """A config.toml with no [agents] block at all is the common case, and the
-    built-in's prompt.file is still the right answer for it."""
+    built-in's agent_file is still the right answer for it."""
     running = app.state.config
     assert declared_prompt_file("defect_explainer", {}, running) == Path(
-        "defect_explainer/prompt.yaml"
+        "defect_explainer/agent.yaml"
     )
 
 
 def test_declared_prompt_file_ignores_a_partial_block_that_omits_the_file(app):
-    """The agents merge is per field: overriding only prompt.variant keeps the
-    built-in's prompt.file, and this must resolve the same way."""
-    on_disk = {"agents": {"defect_explainer": {"prompt": {"variant": "Kurz"}}}}
+    """The agents merge is per field: overriding only ``enabled`` keeps the
+    built-in's agent_file, and this must resolve the same way."""
+    on_disk = {"agents": {"defect_explainer": {"enabled": False}}}
     assert declared_prompt_file("defect_explainer", on_disk, app.state.config) == Path(
-        "defect_explainer/prompt.yaml"
+        "defect_explainer/agent.yaml"
     )
 
 
@@ -389,12 +408,11 @@ def test_declared_prompt_file_tolerates_a_malformed_agents_table(app):
     for on_disk in (
         {"agents": "nonsense"},
         {"agents": {"defect_explainer": 5}},
-        {"agents": {"defect_explainer": {"prompt": "nonsense"}}},
-        {"agents": {"defect_explainer": {"prompt": {"file": 5}}}},
-        {"agents": {"defect_explainer": {"prompt": {"file": "  "}}}},
+        {"agents": {"defect_explainer": {"agent_file": 5}}},
+        {"agents": {"defect_explainer": {"agent_file": "  "}}},
     ):
         assert declared_prompt_file("defect_explainer", on_disk, running) == Path(
-            "defect_explainer/prompt.yaml"
+            "defect_explainer/agent.yaml"
         )
 
 
@@ -423,7 +441,7 @@ def test_an_empty_file_parameter_is_refused(client, signed_in):
 
 def test_a_file_parameter_with_a_nul_byte_is_refused(client, signed_in):
     signed_in()
-    assert _meta(client, file="prompt.yaml\x00.png").status_code == 400
+    assert _meta(client, file="agent.yaml\x00.png").status_code == 400
 
 
 def test_a_non_yaml_file_inside_prompts_dir_is_refused(client, signed_in, prompts_dir):
@@ -442,7 +460,7 @@ def test_the_suffix_check_is_applied_to_the_resolved_path(client, signed_in, pro
     stream name, which is why security.resolve_within's docstring says to check
     the resolved path instead."""
     signed_in()
-    assert _meta(client, file="test_case_set_reviewer/prompt.yaml.").status_code == 400
+    assert _meta(client, file="test_case_set_reviewer/agent.yaml.").status_code == 400
 
 
 class TestErrorsDoNotLeakTheFilesystem:

@@ -23,12 +23,12 @@ export interface FieldSpec {
    *
    * Without it a select can only ever move between its options: a variant
    * written into `config.toml` could be changed but never taken back out,
-   * and "no variant" is what makes the prompt's own `default_variant` apply.
+   * and "no variant" is what makes the agent definition's `default_variant` apply.
    */
   allowEmpty?: boolean
   /**
-   * Which setting of an agent this field edits (`enabled`, `prompt.file`,
-   * `prompt.variant`), independent of the scope its `key` addresses.
+   * Which setting of an agent this field edits (`enabled`, `agent_file`,
+   * `variant`), independent of the scope its `key` addresses.
    *
    * Only the agent screens set it, and only so they can read the same setting
    * out of another scope without having to recognise it from the path.

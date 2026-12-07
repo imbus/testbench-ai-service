@@ -53,8 +53,9 @@ exactly what would be removed.
 ## A project's agent variables
 
 **Agent variables** on a project card opens a page with every agent of that
-project: per agent its prompt variables and its agent variables, in the
-project's scope. Each agent folds open with a click; an agent with a
+project: per agent its agent variables (`args`), in the project's scope.
+Prompt variables are not set here; their defaults live in the agent
+definition, and the TestBench plugin sends the values for each run. Each agent folds open with a click; an agent with a
 validation problem or a change that is not applied yet is open from the start.
 The header of each agent counts the variables the project overrides. The
 fields work as on the [agent screen](agents.md#agent-detail) — empty means

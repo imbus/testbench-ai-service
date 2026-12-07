@@ -23,7 +23,7 @@ Clearing a field removes the key, so the setting returns to its default.
 | `port` | Port the service listens on |
 | `debug` | Verbose logging |
 | `language` | Default language for prompts and texts written back to TestBench (`de` or `en`). A project can override it on the [Projects](projects.md) screen |
-| `prompts_dir` | Directory with the prompt YAML files |
+| `prompts_dir` | Directory with the agent definitions (`agent.yaml`) |
 | `templates_dir` | Directory with the write-back templates |
 
 ## TestBench connection

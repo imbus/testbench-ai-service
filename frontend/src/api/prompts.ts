@@ -86,9 +86,7 @@ export function agentContextOf(
 
 function variantOf(block: unknown): string | null {
   if (!isRecord(block)) return null
-  const prompt = block.prompt
-  if (!isRecord(prompt)) return null
-  const variant = prompt.variant
+  const variant = block.variant
   return typeof variant === 'string' && variant.trim() ? variant : null
 }
 
@@ -97,7 +95,9 @@ function variantOf(block: unknown): string | null {
  *
  * The client-side mirror of the server's guard, so the editor can warn before
  * a save is refused with a 409. `disk` is unvalidated TOML: a bad shape must
- * cost a check, not a render.
+ * cost a check, not a render. Only a project override chooses a variant
+ * (`projects.<name>.agents.<key>.variant`, ADR 0004); the global agent block
+ * has none, so every scope returned is a project.
  *
  * Returns `Scope`s rather than pre-built English labels -- the operator-facing
  * console defaults to German, so a caller must be able to localize "the
@@ -111,11 +111,6 @@ export function agentsUsingVariant(
   variant: string,
 ): Scope[] {
   const refs: Scope[] = []
-
-  const agents = disk?.agents
-  if (isRecord(agents) && variantOf(agents[agentKey]) === variant) {
-    refs.push({ kind: 'global' })
-  }
 
   const projects = disk?.projects
   if (isRecord(projects)) {

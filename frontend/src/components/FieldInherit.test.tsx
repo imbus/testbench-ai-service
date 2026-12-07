@@ -29,7 +29,7 @@ const ENABLED: FieldSpec = {
 }
 
 const VARIANT: FieldSpec = {
-  key: 'projects.Alpha.agents.reviewer.prompt.variant',
+  key: 'projects.Alpha.agents.reviewer.variant',
   type: 'text',
   hint: 'Prompt variant',
 }
@@ -176,7 +176,7 @@ describe('taking an override', () => {
     await userEvent.type(screen.getByLabelText('variant'), 'Quick')
 
     expect(screen.getByTestId('edits')).toHaveTextContent(
-      '{"projects.Alpha.agents.reviewer.prompt.variant":"Quick"}',
+      '{"projects.Alpha.agents.reviewer.variant":"Quick"}',
     )
   })
 
@@ -359,14 +359,16 @@ describe('a value that happens to equal the inherited one', () => {
   it('offers a select the way back to no value at all', async () => {
     const user = userEvent.setup()
     const spec: FieldSpec = {
-      key: 'agents.reviewer.prompt.variant',
+      key: 'projects.Alpha.agents.reviewer.variant',
       type: 'select',
       options: ['Thorough', 'Quick'],
       allowEmpty: true,
       hint: 'Prompt variant',
     }
     render(
-      <DraftProvider saved={{ agents: { reviewer: { prompt: { variant: 'Quick' } } } }}>
+      <DraftProvider
+        saved={{ projects: { Alpha: { agents: { reviewer: { variant: 'Quick' } } } } }}
+      >
         <Field spec={spec} saved="Quick" />
         <Edits />
       </DraftProvider>,
@@ -375,7 +377,7 @@ describe('a value that happens to equal the inherited one', () => {
     await chooseOption(user, 'variant', '—')
 
     expect(JSON.parse(screen.getByTestId('edits').textContent!)).toEqual({
-      'agents.reviewer.prompt.variant': null,
+      'projects.Alpha.agents.reviewer.variant': null,
     })
   })
 })

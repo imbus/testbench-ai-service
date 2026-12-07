@@ -1,4 +1,4 @@
-"""Copy a prompt for one project, and point that project at the copy.
+"""Copy an agent definition for one project, and point that project at the copy.
 
 A fork is a sibling agent directory, ``prompts_dir/<lang>/<agent>__<slug>/``,
 beside the prompt it copies. That is the only layout ``build_tree`` (exactly two
@@ -6,7 +6,7 @@ levels) and the ``{lang}/{agent}`` route key already address, so a fork is
 visible in the tree and editable on the first request after it is created --
 with no new addressing code anywhere (design D3).
 
-The ``config.toml`` value carries its language prefix, ``<lang>/<dir>/prompt.yaml``.
+The ``config.toml`` value carries its language prefix, ``<lang>/<dir>/agent.yaml``.
 Both resolvers try ``prompts_dir/<file>`` as their second candidate, so the
 prefixed value is correct under the runtime resolver AND under the boot
 validator whichever language directory the fork lands in -- and a fork then
@@ -48,7 +48,7 @@ class ForkPlan(BaseModel):
     #: The directory's own name -- the ``{agent}`` the new prompt answers to.
     agent_dir: str
     files: dict[Path, str | bytes] = {}
-    #: What ``projects.<name>.agents.<agent>.prompt.file`` becomes.
+    #: What ``projects.<name>.agents.<agent>.agent_file`` becomes.
     config_value: str
 
 
@@ -132,6 +132,9 @@ def build_fork(
         "name": definition.name,
         "summary": definition.summary,
         "description": definition.description,
+        # The fork starts on the agent's endpoint and class; it may name its own (ADR 0004).
+        "endpoint_path": definition.endpoint_path,
+        "class_path": definition.class_path,
         "default_model": definition.default_model,
         "default_variant": definition.default_variant,
         "variants": [],
@@ -155,7 +158,7 @@ def build_fork(
             ]
         document["variants"].append(forked)
 
-    target_prompt = target_dir / "prompt.yaml"
+    target_prompt = target_dir / "agent.yaml"
     files[target_prompt] = document_to_yaml(document, header=schema_header(target_prompt, base))
 
     logger.info("Planned a fork of %s for project %r at %s", prompt_path, project, target_dir)
@@ -163,7 +166,7 @@ def build_fork(
         target_dir=target_dir,
         agent_dir=target_dir.name,
         files=files,
-        config_value=f"{lang}/{target_dir.name}/prompt.yaml",
+        config_value=f"{lang}/{target_dir.name}/agent.yaml",
     )
 
 

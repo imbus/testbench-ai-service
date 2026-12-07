@@ -1,14 +1,14 @@
 """Who points at a prompt variant by name.
 
-A variant is referenced from **two** places, both free strings resolved at
-runtime (design §3.5):
+A variant is referenced from the config in **one** place, a free string resolved
+at runtime (design §3.5, ADR 0004):
 
-- ``agents.<key>.prompt.variant``           -- ``PromptConfig.variant``
-- ``projects.<name>.agents.<key>.prompt.variant`` -- ``ProjectPromptConfig.variant``
+- ``projects.<name>.agents.<key>.variant`` -- ``ProjectAgentConfig.variant``
+- the agent definition's own ``default_variant``, which the editor keeps valid itself
 
 ``get_prompt_variant`` falls back to ``default_variant`` when a name does not
 match, so an orphaned reference is a wrong-output bug with no error anywhere.
-Renaming or removing a variant therefore has to be checked against both tables.
+Renaming or removing a variant therefore has to be checked against the projects.
 
 Reads the **on-disk** config table, for the same reason ``declared_prompt_file``
 does: the console's forms show ``GET /config``'s ``disk``, so a guard resolved
@@ -37,22 +37,13 @@ class VariantRef(BaseModel):
 def _variant_of(agent_block: Any) -> str | None:
     if not isinstance(agent_block, dict):
         return None
-    prompt = agent_block.get("prompt")
-    if not isinstance(prompt, dict):
-        return None
-    variant = prompt.get("variant")
+    variant = agent_block.get("variant")
     return variant if isinstance(variant, str) and variant.strip() else None
 
 
 def variant_references(agent_key: str, on_disk: dict[str, Any]) -> list[VariantRef]:
     """Every config key that names a variant of *agent_key*'s prompt."""
     refs: list[VariantRef] = []
-
-    agents = on_disk.get("agents")
-    if isinstance(agents, dict):
-        variant = _variant_of(agents.get(agent_key))
-        if variant is not None:
-            refs.append(VariantRef(agent=agent_key, project=None, variant=variant))
 
     projects = on_disk.get("projects")
     if isinstance(projects, dict):

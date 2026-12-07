@@ -100,6 +100,8 @@ function normalizeDocument(doc: PromptDocument, lang: string, agent: string): Pr
     name: doc.name ?? '',
     summary: doc.summary ?? null,
     description: doc.description ?? null,
+    endpoint_path: doc.endpoint_path ?? null,
+    class_path: doc.class_path ?? null,
     default_model: doc.default_model ?? '',
     default_variant: doc.default_variant ?? '',
     variants: doc.variants ?? [],
@@ -158,7 +160,11 @@ function variantsWithEmptyEnum(doc: PromptDocument): string[] {
     .map((variant) => variant.name)
 }
 
-/** What `PUT /prompts/{lang}/{agent}` actually accepts -- the draft minus its read-only metadata. */
+/**
+ * What `PUT /prompts/{lang}/{agent}` actually accepts -- the draft minus its
+ * read-only metadata. `endpoint_path` and `class_path` are left out on purpose:
+ * the server keeps the agent definition's own values.
+ */
 function toSaveRequest(doc: PromptDocument) {
   return {
     name: doc.name,
@@ -902,7 +908,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
       setSaveFieldError(null)
       // Until the operator picks a variant, the one worked on is the default
       // one -- changing the default must not swap the open variant (and with
-      // it the open tabs) out from under the prompt.yaml pane.
+      // it the open tabs) out from under the agent.yaml pane.
       if (selectedVariant === null) setSelectedVariant(variantName)
     }
     dispatch({ type: 'setHeader', field, value })
@@ -912,7 +918,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
 
   // The lint result for the open message -- the sidebar's lint block
   // shows exactly this. "Clean" needs the open message checked (or, on the
-  // prompt.yaml / settings pane, every message) AND nothing flagged anywhere:
+  // agent.yaml / settings pane, every message) AND nothing flagged anywhere:
   // a clean open message says nothing while any other message is still
   // flagged.
   const lintState: LintState = {
@@ -1297,7 +1303,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
     if (id === 'meta')
       return {
         id,
-        label: 'prompt.yaml',
+        label: 'agent.yaml',
         dirty: isMetaDirty(original, draft),
         flagged: false,
         preview: isPreview,

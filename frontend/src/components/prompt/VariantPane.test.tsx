@@ -17,7 +17,7 @@ beforeEach(() => i18n.changeLanguage('en'))
 const DOC: PromptDocument = {
   lang: 'de',
   agent: 'explainer',
-  file: 'de/explainer/prompt.yaml',
+  file: 'de/explainer/agent.yaml',
   name: 'Explainer',
   summary: 'Explains defects',
   description: 'The full description',

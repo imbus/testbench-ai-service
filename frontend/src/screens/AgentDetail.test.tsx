@@ -1,6 +1,7 @@
 /**
- * The agent detail screen: scope switching, and a form typed by the prompt's
- * own variable declarations (design §5.4).
+ * The agent detail screen: scope switching, and the agent settings of
+ * ADR 0004 -- `enabled` and `agent_file` globally, plus a `variant` chosen
+ * from the agent definition's variants in a project (design §5.4).
  */
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -33,18 +34,28 @@ const DISK = {
   agents: {
     reviewer: {
       enabled: true,
-      endpoint_path: '/test-case-set-reviews',
-      class_path: 'a.b.Reviewer',
-      prompt: { file: 'reviewer/prompt.yaml', variant: 'Thorough', vars: { tone: 'formal' } },
+      agent_file: 'reviewer/agent.yaml',
     },
   },
   projects: {
     Alpha: { language: 'en', agents: { reviewer: { enabled: false } } },
-    'Release 2.0': { agents: { reviewer: { prompt: { variant: 'Quick' } } } },
+    'Release 2.0': { agents: { reviewer: { variant: 'Quick' } } },
   },
 }
 
-const CONFIG: ConfigResponse = { running: DISK, disk: DISK, config_path: 'C:/svc/config.toml' }
+/** `running` carries what the server injects from the agent definition (ADR 0004). */
+const RUNNING = {
+  ...DISK,
+  agents: {
+    reviewer: {
+      ...DISK.agents.reviewer,
+      endpoint_path: '/test-case-set-reviews',
+      class_path: 'a.b.Reviewer',
+    },
+  },
+}
+
+const CONFIG: ConfigResponse = { running: RUNNING, disk: DISK, config_path: 'C:/svc/config.toml' }
 
 const PROJECTS: ProjectsResponse = {
   projects: [
@@ -66,8 +77,8 @@ const PROJECTS: ProjectsResponse = {
 const FORK_RESPONSE: PromptForkResponse = {
   lang: 'de',
   agent: 'explainer__car-configurator',
-  file: 'explainer__car-configurator/prompt.yaml',
-  created: ['explainer__car-configurator/prompt.yaml'],
+  file: 'explainer__car-configurator/agent.yaml',
+  created: ['explainer__car-configurator/agent.yaml'],
   config_backup: 'config.toml.bak',
   reloaded: true,
   reload_detail: null,
@@ -317,109 +328,44 @@ describe('the form in global scope', () => {
   })
 
   it('shows no inherit note on the agent settings — global inherits from nothing', async () => {
-    // Scoped to the settings block on purpose. A prompt *variable* does
-    // inherit globally -- from the prompt YAML's own `default_value` -- so the
-    // note is correct there and is asserted separately below.
     renderDetail()
     await ready()
     const settings = screen.getByTestId('agent-settings')
     expect(within(settings).queryByTestId('inherit-note')).not.toBeInTheDocument()
   })
 
-  it('says an unset prompt variable falls back to the prompt default', async () => {
+  it('edits agent_file against the global path', async () => {
     renderDetail()
     await ready()
-    const row = screen
-      .getByLabelText('Maximum findings')
-      .closest('[data-testid="field-row"]') as HTMLElement
-    expect(within(row).getByTestId('inherit-note').textContent).toMatch(/prompt default/i)
-    expect(within(row).getByTestId('inherit-note').textContent).toMatch(/10/)
+    const file = screen.getByLabelText('agent_file')
+    expect(file).toHaveValue('reviewer/agent.yaml')
+    await userEvent.clear(file)
+    await userEvent.type(file, 'other/agent.yaml')
+    expect(edits()).toEqual({ 'agents.reviewer.agent_file': 'other/agent.yaml' })
   })
 
-  it('offers the prompt variants as a select', async () => {
+  it('offers no variant — the agent definition’s default_variant applies', async () => {
     renderDetail()
     await ready()
-    const options = await openDropdown(userEvent.setup(), 'variant')
-    expect(
-      within(options).getByRole('option', { name: 'Thorough', hidden: true }),
-    ).toBeInTheDocument()
-    expect(within(options).getByRole('option', { name: 'Quick', hidden: true })).toBeInTheDocument()
+    expect(screen.queryByLabelText('variant')).not.toBeInTheDocument()
   })
 
-  it('renders endpoint_path and class_path read-only, with the restart note', async () => {
+  it('shows neither endpoint_path nor class_path, which live in agent.yaml', async () => {
     renderDetail()
     await ready()
-    const readOnly = screen.getByTestId('agent-readonly')
-    expect(within(readOnly).getByText('/test-case-set-reviews')).toBeInTheDocument()
-    expect(within(readOnly).getByText('a.b.Reviewer')).toBeInTheDocument()
-    expect(readOnly.textContent).toMatch(/restart/i)
+    const detail = screen.getByTestId('agent-detail')
+    expect(detail.textContent).not.toContain('/test-case-set-reviews')
+    expect(detail.textContent).not.toContain('a.b.Reviewer')
+    expect(screen.queryByTestId('agent-readonly')).not.toBeInTheDocument()
   })
 
-  it('gives endpoint_path and class_path no input at all', async () => {
+  it('offers no prompt variable editing', async () => {
+    // Prompt variable defaults live in the agent definition; the TestBench
+    // plugin sends the values per run.
     renderDetail()
     await ready()
-    const readOnly = screen.getByTestId('agent-readonly')
-    expect(within(readOnly).queryByRole('textbox')).not.toBeInTheDocument()
-  })
-})
-
-// --- prompt variables --------------------------------------------------
-
-describe('prompt variables', () => {
-  it('renders one control per declared value_type', async () => {
-    renderDetail()
-    await ready()
-    const vars = screen.getByTestId('agent-vars')
-    // number, enum, boolean, text, string
-    expect(within(vars).getByLabelText('Maximum findings')).toHaveAttribute('type', 'number')
-    // A Dropdown: the label reaches Prime's focus input inside the widget.
-    expect(within(vars).getByLabelText('Tone').closest('.p-dropdown')).not.toBeNull()
-    expect(within(vars).getByRole('switch', { name: 'Verbose' })).toBeInTheDocument()
-    expect(within(vars).getByLabelText('Preamble').tagName).toBe('TEXTAREA')
-    expect(within(vars).getByLabelText('Label')).toHaveAttribute('type', 'text')
-  })
-
-  it('labels each variable with the name the prompt author gave it', async () => {
-    renderDetail()
-    await ready()
-    expect(screen.getByText('How many to report')).toBeInTheDocument()
-  })
-
-  it('offers an enum variable only its declared choices', async () => {
-    renderDetail()
-    await ready()
-    const tone = await openDropdown(userEvent.setup(), 'Tone')
-    expect(within(tone).getByRole('option', { name: 'formal', hidden: true })).toBeInTheDocument()
-    expect(within(tone).getByRole('option', { name: 'casual', hidden: true })).toBeInTheDocument()
-    expect(within(tone).getAllByRole('option', { hidden: true })).toHaveLength(2)
-  })
-
-  it('writes a variable to the prompt vars path', async () => {
-    renderDetail()
-    await ready()
-    await userEvent.type(screen.getByLabelText('Maximum findings'), '5')
-    expect(edits()).toEqual({ 'agents.reviewer.prompt.vars.max_findings': 5 })
-  })
-
-  it('lists the variables of the SELECTED variant, not the default one', async () => {
-    // `Quick` declares none. Showing `Thorough`'s variables against it would
-    // offer the operator variables the prompt will ignore.
-    renderDetail()
-    await ready()
-    await chooseOption(userEvent.setup(), 'variant', 'Quick')
+    expect(screen.queryByTestId('agent-vars')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Maximum findings')).not.toBeInTheDocument()
-  })
-
-  it('still shows a configured variable the selected variant does not declare, flagged', async () => {
-    // `tone` is set in config but `Quick` declares nothing. Hiding it would
-    // leave a value in the file that the operator cannot see or remove.
-    renderDetail()
-    await ready()
-    await chooseOption(userEvent.setup(), 'variant', 'Quick')
-
-    const undeclared = screen.getByTestId('undeclared-tone')
-    expect(undeclared).toBeInTheDocument()
-    expect(undeclared.textContent).toMatch(/not declared/i)
   })
 
   it('says so when the prompt metadata cannot be read', async () => {
@@ -427,14 +373,6 @@ describe('prompt variables', () => {
     renderDetail()
     await ready()
     expect(await screen.findByTestId('meta-unavailable')).toBeInTheDocument()
-  })
-
-  it('leaves the variant editable as free text when metadata is unavailable', async () => {
-    metaBody = null
-    renderDetail()
-    await ready()
-    // The operator has to be able to fix the prompt path that caused the 404.
-    expect(screen.getByLabelText('variant').tagName).toBe('INPUT')
   })
 })
 
@@ -452,6 +390,60 @@ describe('the form in project scope', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'enabled' }))
     // Saved override is false, so one click sets true.
     expect(edits()).toEqual({ 'projects.Alpha.agents.reviewer.enabled': true })
+  })
+
+  it('orders the project fields enabled, variant, agent_file', async () => {
+    await inAlpha()
+    const settings = screen.getByTestId('agent-settings')
+    const text = settings.textContent ?? ''
+    expect(text.indexOf('enabled')).toBeLessThan(text.indexOf('variant'))
+    expect(text.indexOf('variant')).toBeLessThan(text.indexOf('agent_file'))
+  })
+
+  it('offers the agent definition’s variants as a select', async () => {
+    await inAlpha()
+    const options = await openDropdown(userEvent.setup(), 'variant')
+    expect(
+      within(options).getByRole('option', { name: 'Thorough', hidden: true }),
+    ).toBeInTheDocument()
+    expect(within(options).getByRole('option', { name: 'Quick', hidden: true })).toBeInTheDocument()
+  })
+
+  it('writes the variant to the flat project variant key', async () => {
+    renderDetail()
+    await ready()
+    await userEvent.click(screen.getByRole('tab', { name: 'Release 2.0' }))
+    await chooseOption(userEvent.setup(), 'variant', 'Thorough')
+    expect(edits()).toEqual({ 'projects."Release 2.0".agents.reviewer.variant': 'Thorough' })
+  })
+
+  it('falls back to the agent definition’s default_variant when unset', async () => {
+    await inAlpha()
+    const row = screen.getByLabelText('variant').closest('[data-testid="field-row"]') as HTMLElement
+    const note = within(row).getByTestId('inherit-note').textContent
+    expect(note).toMatch(/agent\.yaml default/)
+    expect(note).toMatch(/Thorough/)
+  })
+
+  it('reads the variants of the project’s own agent file once one is set', async () => {
+    await inAlpha()
+    await userEvent.type(screen.getByLabelText('agent_file'), 'reviewer__alpha/agent.yaml')
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some((call) =>
+          String(call[0]).includes(
+            '/prompts/en/reviewer/meta?file=' + encodeURIComponent('reviewer__alpha/agent.yaml'),
+          ),
+        ),
+      ).toBe(true),
+    )
+  })
+
+  it('leaves the variant editable as free text when metadata is unavailable', async () => {
+    metaBody = null
+    await inAlpha()
+    // The operator has to be able to fix the agent file that caused the 404.
+    expect(screen.getByLabelText('variant').tagName).toBe('INPUT')
   })
 
   it('marks an un-overridden setting as inherited from global', async () => {
@@ -494,14 +486,6 @@ describe('the form in project scope', () => {
     // "delete the key", which is exactly "this project inherits everything".
     expect(edits()).toEqual({ 'projects.Alpha.agents.reviewer': null })
   })
-
-  it('keeps endpoint_path pointing at the global table', async () => {
-    // A per-project endpoint_path would be a value that never takes effect:
-    // the router table is built once at startup from the global agents.
-    await inAlpha()
-    const readOnly = screen.getByTestId('agent-readonly')
-    expect(within(readOnly).getByText('/test-case-set-reviews')).toBeInTheDocument()
-  })
 })
 
 // --- unknown agent ------------------------------------------------------
@@ -520,72 +504,7 @@ describe('a non-admin session', () => {
     renderDetail({ isAdmin: false })
     await ready()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
-    expect(screen.getByTestId('agent-detail').textContent).toContain('/test-case-set-reviews')
-  })
-})
-
-// --- vars inherit the way the runtime merges them ------------------------
-
-describe('prompt variables in a project that declares its own', () => {
-  /** merge_prompt_configs replaces `vars` wholesale; it does not merge keys. */
-  const RUNNING = {
-    ...DISK,
-    projects: {
-      ...DISK.projects,
-      Beta: { agents: { reviewer: { prompt: { vars: { max_findings: 3 } } } } },
-    },
-  }
-
-  function renderWithBeta() {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.startsWith('/admin/api/config'))
-        return ok({ running: RUNNING, disk: RUNNING, config_path: 'C:/svc/config.toml' })
-      if (url.startsWith('/admin/api/projects')) return ok(PROJECTS)
-      if (url.includes('/prompts/')) return ok(META)
-      return { ok: false, status: 404, json: async () => ({ detail: 'no' }) } as Response
-    })
-    return render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/admin/agents/reviewer']}>
-          <DraftProvider saved={RUNNING}>
-            <Routes>
-              <Route path="/admin/agents/:agentKey" element={<AgentDetail isAdmin issues={[]} />} />
-            </Routes>
-            <Edits />
-          </DraftProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-  }
-
-  async function inBeta() {
-    renderWithBeta()
-    await waitFor(() => expect(screen.getByTestId('agent-vars')).toBeInTheDocument())
-    await userEvent.click(screen.getByRole('tab', { name: 'Beta' }))
-  }
-
-  it('says the global variables no longer apply', async () => {
-    await inBeta()
-    expect(screen.getByTestId('vars-replaced')).toBeInTheDocument()
-  })
-
-  it('falls back to the prompt default, not to the global value', async () => {
-    await inBeta()
-    // `tone` is 'formal' globally, but Beta declares its own vars table, so
-    // the runtime hands the agent the prompt's own default instead.
-    const notes = screen.getAllByTestId('inherit-note').map((node) => node.textContent)
-    expect(notes.some((text) => text?.includes('formal'))).toBe(false)
-  })
-
-  it('keeps the global variables for a project that declares none', async () => {
-    renderWithBeta()
-    await waitFor(() => expect(screen.getByTestId('agent-vars')).toBeInTheDocument())
-    await userEvent.click(screen.getByRole('tab', { name: 'Alpha' }))
-
-    const notes = screen.getAllByTestId('inherit-note').map((node) => node.textContent)
-    expect(notes.some((text) => text?.includes('formal'))).toBe(true)
-    expect(screen.queryByTestId('vars-replaced')).toBeNull()
+    expect(screen.getByTestId('agent-detail').textContent).toContain('reviewer/agent.yaml')
   })
 })
 

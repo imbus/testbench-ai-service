@@ -93,7 +93,7 @@ These cannot be swapped in a running process:
 | `ssl_cert`, `ssl_key`, `ssl_ca_cert`     | Same — TLS is configured at bind time                        |
 | `trusted_proxies`                            | Fixed when the middleware stack is built                      |
 | `admin_ui.enabled`                           | The console and its static files are mounted once, at startup |
-| An agent's `endpoint_path` or `class_path` | Agent routes are registered once, at startup                  |
+| An agent's `endpoint_path` or `class_path` | Agent routes are registered once, at startup. Both come from the agent definition, so pointing `agent_file` at a definition with another endpoint or class counts too, as does a project fork with an endpoint of its own |
 
 Note that `admin_ui.require_loopback` is hot-swappable — it is read per request,
 unlike its sibling `admin_ui.enabled`.

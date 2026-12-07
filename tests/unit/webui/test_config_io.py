@@ -1,8 +1,11 @@
+import shutil
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
 
+from testbench_ai_service.config import PROMPTS_DIR, AppConfig
 from testbench_ai_service.llm.base import LLMProvider
 from testbench_ai_service.models.config import LLMConfig, ProjectConfig
 from testbench_ai_service.webui.config_io import (
@@ -11,7 +14,9 @@ from testbench_ai_service.webui.config_io import (
     read_config_file,
     redact_credentials,
     redact_toml_text,
+    running_config,
 )
+from tests.unit.webui.agent_yaml import REVIEWER_CLASS, REVIEWER_ENDPOINT
 
 SAMPLE = """
 [testbench-ai-service]
@@ -72,6 +77,64 @@ def test_endpoint_returns_running_config(client, login):
     assert body["running"]["port"] == 8010
     assert body["running"]["llm_config"]["provider"] == "openai"
     assert "test_case_set_reviewer" in body["running"]["agents"]
+
+
+def test_endpoint_reports_each_agents_endpoint_and_class(client, login):
+    """Read from the agent definition, not config.toml, yet shown by the console (ADR 0004)."""
+    login()
+    reviewer = client.get("/admin/api/config").json()["running"]["agents"]["test_case_set_reviewer"]
+    assert reviewer["endpoint_path"] == REVIEWER_ENDPOINT
+    assert reviewer["class_path"] == REVIEWER_CLASS
+
+
+def test_running_config_adds_endpoint_and_class_back_for_agents_and_forks(tmp_path: Path):
+    """``endpoint_path``/``class_path`` are excluded from a dump, so ``running_config``
+    injects them: for every agent, and for a project override only when it is a fork."""
+    prompts_dir = tmp_path / "prompts"
+    source = PROMPTS_DIR / "de" / "test_case_set_reviewer"
+    shutil.copytree(source, prompts_dir / "de" / "test_case_set_reviewer")
+    fork_dir = prompts_dir / "de" / "test_case_set_reviewer__p"
+    shutil.copytree(source, fork_dir)
+    fork_file = fork_dir / "agent.yaml"
+    fork_file.write_text(
+        fork_file.read_text(encoding="utf-8").replace(REVIEWER_ENDPOINT, "/p-reviews"),
+        encoding="utf-8",
+    )
+    with patch("testbench_ai_service.config.validate_tb_server_url"):
+        config = AppConfig(
+            tb_server_url="https://localhost:9443/api/",
+            prompts_dir=prompts_dir,
+            agents={
+                "test_case_set_reviewer": {
+                    "enabled": True,
+                    "agent_file": "test_case_set_reviewer/agent.yaml",
+                }
+            },
+            projects={
+                "P": {
+                    "agents": {
+                        "test_case_set_reviewer": {
+                            "agent_file": "de/test_case_set_reviewer__p/agent.yaml"
+                        }
+                    }
+                },
+                "Q": {"agents": {"test_case_set_reviewer": {"variant": "Compact"}}},
+            },
+        )
+
+    running = running_config(config)
+
+    agent = running["agents"]["test_case_set_reviewer"]
+    assert (agent["endpoint_path"], agent["class_path"]) == (REVIEWER_ENDPOINT, REVIEWER_CLASS)
+    forked = running["projects"]["P"]["agents"]["test_case_set_reviewer"]
+    assert (forked["endpoint_path"], forked["class_path"]) == ("/p-reviews", REVIEWER_CLASS)
+    plain = running["projects"]["Q"]["agents"]["test_case_set_reviewer"]
+    assert "endpoint_path" not in plain
+    assert "class_path" not in plain
+    # The plain dump -- what would be written to config.toml -- still has neither.
+    dumped = config.model_dump(mode="json")
+    assert "endpoint_path" not in dumped["agents"]["test_case_set_reviewer"]
+    assert "endpoint_path" not in dumped["projects"]["P"]["agents"]["test_case_set_reviewer"]
 
 
 def test_endpoint_never_leaks_the_loaded_from_path_field(client, login):

@@ -1,6 +1,6 @@
 ---
 name: developing-testbench-ai-agents
-description: Use when creating, changing, reviewing or debugging an agent of the TestBench AI Service - built-in agents in testbench_ai_service/agents, custom agents registered via class_path, their prompt.yaml (variants, vars, required fields the TestBench client plugin renders as a form), write-back templates or precheck - or when agent code needs TestBench concepts (TOV, cycle, test case set, specification, lock, UID vs key), TestBench REST endpoints and JWT permissions, the TestBench JSON report (cycle_structure.json, test case set/test case files) or protocol.json for importing execution results, or has to write rich-text HTML (description, review comment, execution comment) back into TestBench.
+description: Use when creating, changing, reviewing or debugging an agent of the TestBench AI Service - built-in agents in testbench_ai_service/agents, custom agents, their agent definition agent.yaml (endpoint_path, class_path, variants, vars, required fields the TestBench client plugin renders as a form; formerly prompt.yaml), write-back templates or precheck - or when agent code needs TestBench concepts (TOV, cycle, test case set, specification, lock, UID vs key), TestBench REST endpoints and JWT permissions, the TestBench JSON report (cycle_structure.json, test case set/test case files) or protocol.json for importing execution results, or has to write rich-text HTML (description, review comment, execution comment) back into TestBench.
 ---
 # Developing TestBench AI Service agents
 
@@ -21,7 +21,7 @@ Background you will need, load on demand:
 | JSON report files (structure, test case set, test case), `protocol.json`, execution import | `references/testbench-json-report.md`, real example in `references/examples/` |
 | Auth (JWT scope vs body), config precedence, LLM client/model selection, prompt rendering, HTTP retries, testing | `references/service-internals.md` |
 | Any HTML that ends up in TestBench                                                    | **REQUIRED SUB-SKILL:** `testbench-rich-text-html`                            |
-| `prompt.yaml`: structure, variants, `vars` (plugin form fields), `required`, how the TestBench plugin renders it | `references/prompts-and-plugin.md` (schema: `testbench_ai_service/prompts/prompt.schema.json`) |
+| `agent.yaml` (agent definition): structure, `endpoint_path`/`class_path`, variants, `vars` (plugin form fields), `required`, how the TestBench plugin renders it | `references/prompts-and-plugin.md` (schema: `testbench_ai_service/prompts/agent.schema.json`) |
 
 Source of truth is the code. `docs/agents/custom-agent.md` is partly stale (as of 2026-10):
 `precheck()` has **no** `auth_info` parameter, `build_prompt` lives in
@@ -31,7 +31,7 @@ Source of truth is the code. `docs/agents/custom-agent.md` is partly stale (as o
 ## Lifecycle
 
 Users start agents from the **AI plugin in the TestBench client** (right-click → Export).
-The plugin builds its dialog from the agent's `prompt.yaml` (served by `GET /agents` and
+The plugin builds its dialog from the agent's `agent.yaml` (served by `GET /agents` and
 `GET /agents/{key}/prompt`) and sends the user's choice as `prompt_config.variant`/`vars`. The
 YAML is the agent's UI; see `references/prompts-and-plugin.md`.
 
@@ -105,10 +105,10 @@ class MyAgent(Agent):
 | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `testbench_ai_service/agents/<key>/agent.py`                                                       | `AgentData` subclass + `Agent` subclass                                      |
 | `testbench_ai_service/agents/<key>/utils.py`                                                       | write-back functions (`patch_*_started/result/previous`)                       |
-| `testbench_ai_service/prompts/{en,de}/<key>/prompt.yaml` + `*.jinja`                             | prompt definition; `name`/`summary`/`description` are what TestBench shows |
+| `testbench_ai_service/prompts/{en,de}/<key>/agent.yaml` + `*.jinja`                              | agent definition: `name`/`summary`/`description` (what TestBench shows), `endpoint_path`, `class_path`, variants |
 | `testbench_ai_service/templates/{en,de}/<key>/started.jinja`, `template.jinja`, `failed.jinja` | HTML written to TestBench                                                        |
 | `testbench_ai_service/locales/{en,de}.json`                                                        | precheck and result messages                                                     |
-| `testbench_ai_service/config.py`                                                                   | default `AgentConfig(enabled, endpoint_path, class_path, prompt)`              |
+| `testbench_ai_service/config.py`                                                                   | default `AgentConfig(enabled=True, agent_file=Path("<key>/agent.yaml"))`       |
 | `config_example.toml`                                                                              | the same agent section (what installations copy); must still parse             |
 | `docs/agents/<kebab-key>.md` (e.g. `test-case-set-reviewer.md`)                                    | agent page incl. required permissions, roles, `agent.*` variables              |
 | `tests/unit/agents/<key>/`, `tests/integration/test_<key>.py`, `tests/prompt_engineering/`     | tests                                                                            |
@@ -119,18 +119,29 @@ The config **key** (`<key>` below, snake_case) is the agent's identity everywher
 `/agents/<key>/trigger`, prompt dir `prompts/<lang>/<key>/`, template dir
 `templates/<lang>/<key>/` (via `AGENT_KEY`), config sections. Keep all of them identical.
 
+The endpoint and the class live in the **agent definition**, in every language file, right
+after `description` (ADR 0004; startup refuses languages that disagree):
+
+```yaml
+# testbench_ai_service/prompts/{en,de}/test_case_set_translator/agent.yaml
+# yaml-language-server: $schema=../../agent.schema.json
+name: "Test Case Set Translator"
+summary: "…"
+description: "…"
+endpoint_path: "/test-case-set-translations"   # dedicated POST route, plural noun, kebab-case
+class_path: "testbench_ai_service.agents.test_case_set_translator.agent.TestCaseSetTranslator"
+default_model: "gpt-5.5"
+default_variant: "Full Translation"
+variants: […]
+```
+
 **Built-in agent**: add a default in `testbench_ai_service/config.py` …
 
 ```python
 DEFAULT_AGENTS: dict[str, AgentConfig] = {
     # … existing agents …
     "test_case_set_translator": AgentConfig(
-        enabled=True,
-        endpoint_path="/test-case-set-translations",   # dedicated POST route, plural noun, kebab-case
-        class_path="testbench_ai_service.agents.test_case_set_translator.agent.TestCaseSetTranslator",
-        prompt=PromptConfig(
-            file=Path("test_case_set_translator/prompt.yaml"),  # relative to prompts_dir/<lang>/
-        ),
+        enabled=True, agent_file=Path("test_case_set_translator/agent.yaml")  # rel. to prompts_dir/<lang>/
     ),
 }
 ```
@@ -143,25 +154,26 @@ AGENT_KEY = "test_case_set_translator"
 
 … **and** the section in `config_example.toml`. A `[testbench-ai-service.agents.<key>]` table in
 `config.toml` is **merged onto** the built-in of the same key, recursively: `enabled = false`
-alone switches a built-in off, and `[agents.<key>.prompt] variant = "…"` keeps its `file`.
-Built-ins a `config.toml` does not mention stay active, so a new default shows up in an existing
-installation by itself (an unchanged built-in whose prompt file is missing is dropped with a
-warning). A key that names no built-in (a custom or opt-in agent) has nothing to inherit from
-and must be declared in full (`enabled`, `endpoint_path`, `class_path`, `prompt`):
+alone switches a built-in off; `args` merge key by key. Built-ins a `config.toml` does not
+mention stay active, so a new default shows up in an existing installation by itself (an
+unchanged built-in whose agent definition is missing is dropped with a warning). A key that
+names no built-in (a custom or opt-in agent) has nothing to inherit from and must name
+`enabled` and `agent_file`. An agent block holds only `enabled`, `agent_file`, `args`:
 
 ```toml
 [testbench-ai-service.agents.test_case_set_translator]
 enabled = true
-endpoint_path = "/test-case-set-translations"
-class_path = "testbench_ai_service.agents.test_case_set_translator.agent.TestCaseSetTranslator"
-
-[testbench-ai-service.agents.test_case_set_translator.prompt]
-file = "test_case_set_translator/prompt.yaml"
-# variant = "Full Translation"            # optional: overrides default_variant of the YAML
-# [testbench-ai-service.agents.test_case_set_translator.prompt.vars]
-# target_language = "German"              # optional preset; dropped entirely as soon as the
-#                                         # request sends ANY vars (dict replaced, not merged)
+agent_file = "test_case_set_translator/agent.yaml"
+# [testbench-ai-service.agents.test_case_set_translator.args]   # optional, validated by ARGS_CLASS
 ```
+
+There is no global `variant` and no `vars` in `config.toml`: the default variant is the
+definition's `default_variant`, variable defaults are `default_value` in its `vars`
+declarations (applied to every run whose request does not send the var; the plugin also
+prefills its form with it), per-run values come from the request's `prompt_config` and win. An old config
+(`endpoint_path`/`class_path`/`[…prompt]` in config.toml, `prompt.yaml`) is rewritten once at
+startup by `testbench_ai_service/migration.py` (backup `config.toml.bak-<timestamp>`; read its
+module docstring); it never edits the definitions shipped in the package and stops instead.
 
 The repo-root `config.toml`, `prompts/` and `templates/` are **gitignored** local copies: the
 developer's dev `config.toml` points `prompts_dir`/`templates_dir` at them. They are missing in a
@@ -188,18 +200,20 @@ class ReleaseNotesAgent(Agent):
     ...
 ```
 
+```yaml
+# <prompts_dir>/{en,de}/release_notes/agent.yaml (both languages, same two values)
+endpoint_path: "/release-notes"
+class_path: "my_tb_agents.release_notes.agent.ReleaseNotesAgent"
+```
+
 ```toml
 # Only this agent's section is needed: the built-in agents stay active (merged, see above).
 [testbench-ai-service.agents.release_notes]
 enabled = true
-endpoint_path = "/release-notes"
-class_path = "my_tb_agents.release_notes.agent.ReleaseNotesAgent"
-
-[testbench-ai-service.agents.release_notes.prompt]
-file = "release_notes/prompt.yaml"   # -> <prompts_dir>/en/release_notes/prompt.yaml and …/de/…
+agent_file = "release_notes/agent.yaml"   # -> <prompts_dir>/en/release_notes/agent.yaml and …/de/…
 ```
 
-Place its prompts in `<prompts_dir>/{en,de}/release_notes/` and its write-back templates in
+Place its agent definitions in `<prompts_dir>/{en,de}/release_notes/` and its write-back templates in
 `<templates_dir>/{en,de}/release_notes/` (or pass absolute template paths). Both directories
 default to the installed package's `prompts/`/`templates/`, so set `prompts_dir` and
 `templates_dir` in `config.toml` (`testbench-ai-service init --prompts-dir … --templates-dir …`
@@ -215,7 +229,7 @@ key): an agent may be registered under another key than its own name.
 
 - Entry-point group `testbench_ai_service.agents`: `<name> = "<module>:<Class>"`; optional class
   attribute `DEFAULT_ENDPOINT_PATH`.
-- Prompts in `<module dir>/prompts/{en,de}/prompt.yaml` (+ `.jinja`), templates in
+- Agent definitions in `<module dir>/prompts/{en,de}/agent.yaml` (+ `.jinja`), templates in
   `<module dir>/templates/{en,de}/{started,failed,template}.*`. Registration and
   activation of a new version copy them to `prompts_dir`/`templates_dir/<lang>/<key>/` (custom
   dirs required, else 409; differing existing files give a 409 conflict list until each is decided
@@ -227,27 +241,35 @@ key): an agent may be registered under another key than its own name.
   no route and `/agents/{key}/trigger` answers 503. The manifest lives in `agent_packages.dir`.
 - Package code runs with the service's rights: uploads are off unless `allow_upload = true`.
 
-**Per project** (keyed by project **name**), switch an agent off or change its prompt:
+**Per project** (keyed by project **name**): `enabled`, `variant` (flat key), `agent_file` (a
+fork of the agent definition), `args` (merged key by key). No `vars`.
 
 ```toml
 [testbench-ai-service.projects."Demo Project".agents.release_notes]
 enabled = false
 
-[testbench-ai-service.projects."Demo Project".agents.test_case_set_translator.prompt]
-file = "test_case_set_translator/prompt_demo.yaml"
+[testbench-ai-service.projects."Demo Project".agents.test_case_set_translator]
 variant = "Quick Translation"
+agent_file = "en/test_case_set_translator__demo-project/agent.yaml"   # fork, carries its language
 ```
 
-What happens at startup: `AppConfig` imports every `class_path` (import error → service does
-not start), resolves `prompt.file` under `prompts_dir/<language>/` (missing → does not start),
-validates that YAML against `prompt.schema.json` and checks its `agent.*` variables against
-`AGENT_DATA_CLASS` (mismatch → does not start). This applies to **enabled agents only** (a
-disabled agent is neither imported nor validated), and only to the configured language's
-default prompt: project overrides, the other language and a
-request `prompt_config.file` are checked at trigger time (422) or not at all. An agent with
-`enabled = false` gets no dedicated `endpoint_path` route, and `/agents/<key>/trigger` answers
-`404` (also when disabled only for the project). Verify with `GET /agents` and
-`GET /agents/<key>/prompt`.
+A fork (console "Give this project its own prompt": `<lang>/<key>__<slug>/agent.yaml`) copies `endpoint_path`
+and `class_path` and may change both. Other `class_path` → that class runs for the project
+(resolved per request, no restart). Other `endpoint_path` → an extra route serving only that
+project (404 for others); the global endpoint still serves the project with the fork's class
+and definition. Two agents/forks on one path → no start. Endpoint changes need a restart.
+
+What happens at startup (`AppConfig.validate_agent_definitions`, `validate_config`): reads
+`agent_file` under `prompts_dir/<language>/` (missing → does not start), validates it against
+`agent.schema.json`, takes `endpoint_path`/`class_path` from it, checks every other language
+file names the same two and that no endpoint is used twice, imports every `class_path`
+(import error → does not start) and checks the `agent.*` variables against `AGENT_DATA_CLASS`
+(mismatch → does not start). Project forks of enabled agents are read and checked the same way
+in the project's language. This applies to **enabled agents only** (a disabled agent is
+neither imported nor validated); a request `prompt_config.file` is checked at trigger time
+(422) or not at all. An agent with `enabled = false` gets no dedicated `endpoint_path` route,
+and `/agents/<key>/trigger` answers `404` (also when disabled only for the project). Verify
+with `GET /agents` and `GET /agents/<key>/prompt`.
 
 ## Writing back to TestBench
 
@@ -330,10 +352,10 @@ on a clean checkout into `before.txt`, then `diff before.txt after.txt`. Only ne
 | Write-back | HTML fragment without `<html><body>` | full document; `add_html_body_tags` if needed |
 | Registration | New prompt/template not found when running locally | copy the new dirs into the gitignored repo-root `prompts/`/`templates/` the dev `config.toml` points at |
 | Registration | Edited `config_example.toml` breaks parsing | multi-line comment without `#` on every line; check with `tomllib` |
-| Registration | Only an English prompt/template/locale | every agent needs `en` and `de`: default `language` is `de`, startup only checks the configured language, and `GET /agents?language=<other>` loads every agent's `prompt.yaml`, so one missing file breaks the plugin's whole agent list |
+| Registration | Only an English prompt/template/locale | every agent needs `en` and `de`: default `language` is `de`, startup only checks the configured language, and `GET /agents?language=<other>` loads every agent's `agent.yaml`, so one missing file breaks the plugin's whole agent list |
 | Prompts | `{{ agent.x }}` not in `AGENT_DATA_CLASS` | declare it: the service won't start (default prompt) or the trigger fails with 422 (other prompts). Nested `{{ agent.x.y }}` also fails validation: pass a flat key |
 | Prompts | `llm_config.model` from another provider than the variant's `model` | the client is chosen from the variant's model; keep both in one family |
-| Prompts | Relying on `default_value` for prompt `vars` | it only prefills the plugin form; guard with `{% if vars.x %}` |
+| Prompts | Using a var that has no `default_value` unguarded | a request without it leaves it undefined (empty); guard with `{% if vars.x %}` or give it a `default_value` |
 | Prompts | `{% if vars.flag %}` on a boolean var | values are strings; compare `== "true"` |
 | Context | Expecting `project_key`/`cycle_key` from the request body | with a JWT they come from the token `scope`; the body keys are ignored |
 | Execution | `protocol.json` with UIDs or keys typed by hand | copy `testCaseSetKey`, `executionKey`, `testCaseExecutionKey` from the report; UIDs only in `uniqueID` |

@@ -28,7 +28,7 @@ The server automatically loads environment variables from this file.
 testbench-ai-service init
 ```
 
-This creates a default `config.toml` and copies the built-in prompt YAML files to a `./prompts` directory. For most setups, the only setting you need to verify is `tb_server_url`:
+This creates a default `config.toml` and copies the built-in agent definitions (`agent.yaml` files with their prompts) to a `./prompts` directory. For most setups, the only setting you need to verify is `tb_server_url`:
 
 ```toml
 # config.toml

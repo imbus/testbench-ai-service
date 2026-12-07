@@ -17,28 +17,35 @@ beforeEach(() => i18n.changeLanguage('en'))
 
 const DISK = {
   agents: {
-    reviewer: {
-      enabled: true,
-      endpoint_path: '/test-case-set-reviews',
-      class_path: 'a.b.Reviewer',
-      prompt: { file: 'reviewer/prompt.yaml' },
-    },
-    explainer: {
-      enabled: false,
-      endpoint_path: '/defect-explanations',
-      class_path: 'a.b.Explainer',
-      prompt: { file: 'explainer/prompt.yaml' },
-    },
+    reviewer: { enabled: true, agent_file: 'reviewer/agent.yaml' },
+    explainer: { enabled: false, agent_file: 'explainer/agent.yaml' },
   },
   projects: {
     Alpha: { agents: { reviewer: { enabled: false } } },
-    'Release 2.0': { agents: { reviewer: { prompt: { variant: 'Quick' } } } },
+    'Release 2.0': { agents: { reviewer: { variant: 'Quick' } } },
     Gone: { agents: { explainer: { enabled: true } } },
   },
 }
 
+/** `running` carries what the server injects from the agent definitions (ADR 0004). */
+const RUNNING = {
+  ...DISK,
+  agents: {
+    reviewer: {
+      ...DISK.agents.reviewer,
+      endpoint_path: '/test-case-set-reviews',
+      class_path: 'a.b.Reviewer',
+    },
+    explainer: {
+      ...DISK.agents.explainer,
+      endpoint_path: '/defect-explanations',
+      class_path: 'a.b.Explainer',
+    },
+  },
+}
+
 const CONFIG: ConfigResponse = {
-  running: DISK,
+  running: RUNNING,
   disk: DISK,
   config_path: 'C:/svc/config.toml',
 }
@@ -136,9 +143,15 @@ describe('list view', () => {
     expect(screen.getByText('explainer')).toBeInTheDocument()
   })
 
-  it('shows each agent’s endpoint path', async () => {
+  it('shows each agent’s endpoint path, as the running config reports it', async () => {
     renderAgents()
     await waitFor(() => expect(screen.getByText('/test-case-set-reviews')).toBeInTheDocument())
+  })
+
+  it('shows each agent’s agent_file', async () => {
+    renderAgents()
+    await waitFor(() => expect(screen.getByText('reviewer/agent.yaml')).toBeInTheDocument())
+    expect(screen.getByRole('columnheader', { name: 'agent_file' })).toBeInTheDocument()
   })
 
   it('names each agent from its prompt metadata', async () => {

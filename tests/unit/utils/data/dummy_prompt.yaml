@@ -1,6 +1,8 @@
 name: "TestCaseSetReviewer"
 description: "Dummy test prompt for unit testing."
 default_variant: "ENG"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
 default_model: "o4-mini-2025-04-16"
 variants:
   - name: "ENG"
