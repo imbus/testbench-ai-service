@@ -1,4 +1,4 @@
-"""Tests for the requirement agent's orchestration and write-back sequence."""
+"""Tests for the test idea agent's orchestration and write-back sequence."""
 
 import asyncio
 from pathlib import Path
@@ -10,6 +10,7 @@ import requests
 
 import testbench_ai_service
 from testbench_ai_service.agents.generate_test_ideas import agent as agent_module
+from testbench_ai_service.agents.generate_test_ideas import loading as loading_module
 from testbench_ai_service.agents.generate_test_ideas import utils as utils_module
 from testbench_ai_service.agents.generate_test_ideas.agent import RequirementAgent
 from testbench_ai_service.agents.generate_test_ideas.model import (
@@ -19,6 +20,7 @@ from testbench_ai_service.agents.generate_test_ideas.model import (
     TestIdea,
     TestIdeaResult,
 )
+from testbench_ai_service.agents.generate_test_ideas.utils import ThemeWriteBack, WriteTarget
 from testbench_ai_service.jobs.handle import JobHandle, job_scope
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.models.language import LanguageOption
@@ -54,6 +56,7 @@ def _context(user_key: str = "u1") -> SimpleNamespace:
         llm_config=SimpleNamespace(model="gpt-4.1-mini", model_extra={}),
         prompt_config=SimpleNamespace(file="requirement/prompt.yaml", variant="Default"),
         templates_dir=Path(testbench_ai_service.__file__).parent / "templates",
+        agent_key="requirement",
     )
 
 
@@ -121,9 +124,14 @@ class _Recorder:
         self.failing: set[str] = set()
 
     def hook(self, label: str):
-        async def _patch(*_args, **kwargs):
+        async def _patch(write_back: ThemeWriteBack, **kwargs):
             self.calls.append(label)
-            self.kwargs[label] = kwargs
+            self.kwargs[label] = {
+                "keep_locked": write_back.keep_locked,
+                "previous_description": write_back.previous_description,
+                "agent_key": write_back.target.agent_key,
+                **kwargs,
+            }
             if label in self.failing:
                 raise RuntimeError(f"{label} failed")
 
@@ -236,18 +244,18 @@ def wired(monkeypatch):
     async def _ai(self, llm_client, llm_config, prompt_config, schema, agent_data=None):
         return _answer(state, schema, agent_data)
 
-    monkeypatch.setattr(agent_module, "post_project_tov_structure", _structure)
-    monkeypatch.setattr(utils_module, "get_test_theme_details", _theme_details_of)
+    monkeypatch.setattr(loading_module, "post_project_tov_structure", _structure)
+    monkeypatch.setattr(loading_module, "get_test_theme_details", _theme_details_of)
     monkeypatch.setattr(
-        utils_module,
+        loading_module,
         "get_test_case_set_details",
         lambda _conn, _project_key, key: state.test_case_set_details[key],
     )
     monkeypatch.setattr(agent_module, "load_requirements", _load)
-    monkeypatch.setattr(agent_module, "patch_generation_started", recorder.hook("started"))
-    monkeypatch.setattr(agent_module, "patch_generated_test_ideas", recorder.hook("generated"))
-    monkeypatch.setattr(agent_module, "patch_generation_failed", recorder.hook("failed"))
-    monkeypatch.setattr(agent_module, "patch_previous_description", recorder.hook("restored"))
+    monkeypatch.setattr(ThemeWriteBack, "started", recorder.hook("started"))
+    monkeypatch.setattr(ThemeWriteBack, "ideas", recorder.hook("generated"))
+    monkeypatch.setattr(ThemeWriteBack, "failed", recorder.hook("failed"))
+    monkeypatch.setattr(ThemeWriteBack, "previous", recorder.hook("restored"))
     monkeypatch.setattr(RequirementAgent, "get_structured_ai_response", _ai)
 
     _wire_test_case_sets(monkeypatch, state)
@@ -308,7 +316,7 @@ class TestPrecheck:
                 on_loop.append(False)
             return SimpleNamespace(root=wired.theme, nodes=wired.nodes)
 
-        monkeypatch.setattr(agent_module, "post_project_tov_structure", _structure)
+        monkeypatch.setattr(loading_module, "post_project_tov_structure", _structure)
 
         await RequirementAgent().precheck(_context(), _conn())
 
@@ -348,6 +356,14 @@ class TestHappyPath:
         await _run()
 
         assert wired.recorder.calls == ["started", "generated"]
+
+    async def test_resolves_the_templates_with_the_registered_key(self, wired):
+        context = _context()
+        context.agent_key = "my_test_ideas"
+
+        await _run(context=context)
+
+        assert wired.recorder.kwargs["generated"]["agent_key"] == "my_test_ideas"
 
     async def test_asks_the_chain_once_for_all_requirements(self, wired):
         wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
@@ -580,6 +596,64 @@ class TestNothingToDo:
         assert wired.theme_reads == []
 
 
+class TestTakenSincePrecheck:
+    """Someone took the theme between the 202 and the run: the job fails, nothing is written."""
+
+    @pytest.fixture
+    def job(self, tmp_path):
+        store = JobStore(tmp_path / "usage.sqlite")
+        store.create(
+            "j1",
+            agent_key="requirement",
+            user_key="u1",
+            project_key="10004",
+            project_name="VSR-Dreamcar",
+            root_key="TT-1",
+            item_ids=["TT-1"],
+            warnings=[],
+        )
+        return SimpleNamespace(store=store, handle=JobHandle("j1", store))
+
+    async def _precheck_then_run(self, wired, job, change):
+        agent, context, conn = RequirementAgent(), _context(), _conn()
+        result = await agent.precheck(context, conn)
+        assert result.passed
+        change(wired)
+        with job_scope(job.handle):
+            await agent.run(context, conn, MagicMock(), result.items)
+        return job.store.get("j1", "u1")
+
+    async def test_fails_when_another_user_locked_the_theme(self, wired, job):
+        def _lock(state):
+            state.theme = _theme_node(locker_key="someone-else")
+
+        detail = await self._precheck_then_run(wired, job, _lock)
+
+        assert detail.status == "failed"
+        assert detail.error == "Test theme 'Discounts' is locked by another user."
+        assert wired.recorder.calls == []
+        assert wired.ai_calls == []
+
+    async def test_fails_when_another_user_became_responsible(self, wired, job):
+        def _take(state):
+            state.responsible = SimpleNamespace(key="someone-else", name="Erika Mustermann")
+
+        detail = await self._precheck_then_run(wired, job, _take)
+
+        assert detail.status == "failed"
+        assert "'Erika Mustermann'" in detail.error
+        assert wired.recorder.calls == []
+
+    async def test_keeps_the_lock_the_user_took_in_the_meantime(self, wired, job):
+        def _lock(state):
+            state.theme = _theme_node(locker_key="u1")
+
+        detail = await self._precheck_then_run(wired, job, _lock)
+
+        assert detail.status != "failed"
+        assert wired.recorder.kwargs["generated"]["keep_locked"] is True
+
+
 class TestThemeLock:
     """The theme ends the run locked the way it was before: by the user, or not at all."""
 
@@ -624,39 +698,44 @@ class TestThemeLockPatch:
         monkeypatch.setattr(utils_module, "patch_test_structure_element_spec", _patch)
         return bodies
 
-    @pytest.mark.parametrize(("keep_locked", "locker"), [(True, "u1"), (False, None)])
-    @pytest.mark.parametrize(
-        "patch_name", ["patch_generated_test_ideas", "patch_generation_failed"]
-    )
-    async def test_sets_the_given_locker(self, bodies, patch_name, keep_locked, locker):
-        kwargs = {"test_ideas": "Idea"} if patch_name == "patch_generated_test_ideas" else {}
-
-        await getattr(utils_module, patch_name)(
-            conn=MagicMock(),
-            project_key="10004",
+    @staticmethod
+    def _write_back(keep_locked: bool, previous_description: str = "") -> ThemeWriteBack:
+        context = _context()
+        return ThemeWriteBack(
+            target=WriteTarget(
+                conn=MagicMock(),
+                project_key="10004",
+                user_key="u1",
+                language=LanguageOption.ENGLISH,
+                templates_dir=context.templates_dir,
+                agent_key=context.agent_key,
+            ),
             spec_key="s1",
-            previous_description="",
-            language=LanguageOption.ENGLISH,
-            user_key="u1",
-            templates_dir=_context().templates_dir,
+            previous_description=previous_description,
             keep_locked=keep_locked,
-            **kwargs,
         )
+
+    @pytest.mark.parametrize(("keep_locked", "locker"), [(True, "u1"), (False, None)])
+    @pytest.mark.parametrize("write", ["ideas", "failed"])
+    async def test_sets_the_given_locker(self, bodies, write, keep_locked, locker):
+        kwargs = {"test_ideas": "Idea"} if write == "ideas" else {}
+
+        await getattr(self._write_back(keep_locked), write)(**kwargs)
 
         (body,) = bodies
         assert body["locker"] == {"optional": locker}
         assert body["reviewer"] == {"optional": "u1"}
 
+    @pytest.mark.parametrize("keep_locked", [True, False])
+    async def test_started_always_locks_the_theme(self, bodies, keep_locked):
+        await self._write_back(keep_locked).started()
+
+        (body,) = bodies
+        assert body["locker"] == {"optional": "u1"}
+
     @pytest.mark.parametrize(("keep_locked", "locker"), [(True, "u1"), (False, None)])
     async def test_restores_exactly_the_previous_description(self, bodies, keep_locked, locker):
-        await utils_module.patch_previous_description(
-            conn=MagicMock(),
-            project_key="10004",
-            spec_key="s1",
-            previous_description="<p>Old</p>",
-            user_key="u1",
-            keep_locked=keep_locked,
-        )
+        await self._write_back(keep_locked, "<p>Old</p>").previous()
 
         (body,) = bodies
         assert body["description"]["html"] == "<html><body><p>Old</p></body></html>"

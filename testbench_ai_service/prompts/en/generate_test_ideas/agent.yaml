@@ -7,8 +7,9 @@ description: >
   tests that already exist as context. Its default variant is a step chain: the first step decides
   which requirements belong together, the second derives the ideas for all requirements, reading
   that grouping as steps.grouping.
-  The generated ideas are added to the description of the test theme the requirements
-  are assigned to.
+  From TestBench 5.0 every generated idea becomes a test case set below that test theme;
+  before that, or when this is switched off or not permitted, the ideas are written into
+  the test theme's description.
 endpoint_path: "/requirement-test-ideas"
 class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
 default_model: "gpt-5.5"

@@ -1,22 +1,24 @@
-"""Generates test ideas for the requirements of a test theme and writes them into it.
+"""Generates test ideas for the requirements of a test theme and writes them to TestBench.
 
 The trigger names a test theme -- ``ExecutionContext.root_uid`` in the test structure
-tree. The requirements assigned below that theme are loaded from the TOV (or cycle),
-and the ideas generated for them are written into the theme's description.
+tree. The requirements assigned below that theme are loaded from the TOV (or cycle).
+From TestBench 5.0 every idea becomes a test case set below the theme; before that,
+or when switched off or not permitted, the ideas are written into the theme's
+description.
 
 ``precheck`` refuses a trigger that cannot produce ideas (not a test theme, locked by
 or the responsibility of someone else, no or too many requirements) with a translated
 warning, so the user sees why (409) instead of an accepted run that silently writes
-nothing. What it loaded
-is handed to ``run`` on the instance: ``load_agent`` builds one per request.
+nothing. The requirements it loaded are handed to ``run`` on the instance:
+``load_agent`` builds one per request.
 
-``run`` sends all requirements of the theme to the prompt variant once. The
-variant is a step chain as ``agent.yaml`` defines it -- by default a step that
-works out which requirements belong together, then one that derives the ideas
-from that -- and only the last step's answer is used. It is written to TestBench.
+``run`` reads the theme again and repeats the lock and responsibility checks, since
+someone may have taken the theme between the 202 and the run. It then sends all
+requirements of the theme to the prompt variant once. The variant is a step chain as
+``agent.yaml`` defines it -- by default a step that works out which requirements
+belong together, then one that derives the ideas from that -- and only the last
+step's answer is used.
 """
-
-import asyncio
 
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
@@ -25,6 +27,12 @@ from testbench_ai_service.agents.generate_test_ideas.context import (
     RequirementAgentData,
     assemble_context,
     requirement_identifier,
+)
+from testbench_ai_service.agents.generate_test_ideas.loading import (
+    gather_theme_context,
+    get_theme_spec,
+    load_requirements,
+    load_tree,
 )
 from testbench_ai_service.agents.generate_test_ideas.model import (
     Requirement,
@@ -37,15 +45,10 @@ from testbench_ai_service.agents.generate_test_ideas.utils import (
     CREATE_TEST_CASE_SETS_MIN_VERSION,
     CreatedTestCaseSet,
     TestCaseSetCreationForbiddenError,
+    ThemeWriteBack,
+    WriteTarget,
     create_test_case_sets,
     delete_test_case_sets,
-    get_test_theme,
-    get_theme_spec,
-    load_requirements,
-    patch_generated_test_ideas,
-    patch_generation_failed,
-    patch_generation_started,
-    patch_previous_description,
     render_test_ideas,
 )
 from testbench_ai_service.jobs.handle import PlannedStep, current_job
@@ -65,9 +68,6 @@ from testbench_ai_service.utils.agent import check_min_testbench_version
 from testbench_ai_service.utils.html_utils import strip_html_body_tags
 from testbench_ai_service.utils.i18n import get_translation
 from testbench_ai_service.utils.rm_service import fetch_requirement_details
-from testbench_ai_service.utils.testbench import (
-    post_project_tov_structure,
-)
 
 
 class RequirementAgent(Agent):
@@ -95,16 +95,15 @@ class RequirementAgent(Agent):
 
     def __init__(self, args: RequirementAgentArgs | None = None):
         super().__init__(args)
-        self._tree: TestStructureTree | None = None
-        self._theme: TestThemeNode | None = None
-        self._assignments: list[RequirementAssignment] = []
+        self._theme_name = ""
+        self._assignments: list[RequirementAssignment] | None = None
 
     async def precheck(
         self,
         context: ExecutionContext,
         conn: TBConnection,
     ) -> PrecheckResult:
-        """Check the triggered test theme can take test ideas, and load what ``run`` needs.
+        """Check the triggered test theme can take test ideas, and load its requirements.
 
         Read-only. A TestBench error while loading (e.g. a 403 for a missing
         permission) is raised, so the route answers with TestBench's own status.
@@ -120,19 +119,14 @@ class RequirementAgent(Agent):
         if unsupported_version := check_min_testbench_version(context, conn):
             return unsupported_version
         language = context.language
-        if not context.tov_key or not context.root_uid:
+        tov_key, root_uid = context.tov_key, context.root_uid
+        if not tov_key or not root_uid:
             return _refused(language, "requirement.precheck.not_a_test_theme")
 
-        tree = await asyncio.to_thread(
-            post_project_tov_structure,
-            conn=conn,
-            project_key=context.project_key,
-            tov_key=context.tov_key,
-            root_uid=context.root_uid,
-        )
-        theme = tree.root
-        if refusal := _check_theme(theme, context):
-            return refusal
+        tree = await load_tree(conn, context.project_key, tov_key, root_uid)
+        theme = _theme_or_refusal(tree.root, context)
+        if isinstance(theme, PrecheckResult):
+            return theme
         spec = await get_theme_spec(conn, context.project_key, theme)
         if refusal := _check_responsible(theme.base.name, spec, context):
             return refusal
@@ -140,16 +134,18 @@ class RequirementAgent(Agent):
         assignments = await load_requirements(
             conn,
             context.project_key,
-            context.root_uid,
-            context.tov_key,
+            root_uid,
+            tov_key,
             cycle_key=context.cycle_key,
             filtering=context.filtering,
         )
-        if refusal := self._check_requirements(theme.base.name, assignments, language):
+        if refusal := _check_requirements(
+            theme.base.name, assignments, self.args.max_requirements, language
+        ):
             return refusal
 
-        self._tree, self._theme, self._assignments = tree, theme, assignments
-        return PrecheckResult(passed=True, items=[context.root_uid])
+        self._theme_name, self._assignments = theme.base.name, assignments
+        return PrecheckResult(passed=True, items=[root_uid])
 
     async def run(
         self,
@@ -159,6 +155,9 @@ class RequirementAgent(Agent):
         item_ids: list[str],
     ) -> None:
         """Generate test ideas for the requirements of the triggered test theme.
+
+        The theme is read again first, and the job fails without writing anything
+        if it is now locked by or the responsibility of someone else.
 
         Args:
             context: The resolved execution context; ``root_uid`` names the
@@ -170,24 +169,38 @@ class RequirementAgent(Agent):
         Raises:
             RuntimeError: :meth:`precheck` has not passed on this instance.
         """
-        tree, theme, assignments = self._tree, self._theme, self._assignments
-        if tree is None or theme is None:
+        theme_name, assignments = self._theme_name, self._assignments
+        tov_key, root_uid = context.tov_key, context.root_uid
+        if assignments is None or not tov_key or not root_uid:
             raise RuntimeError("run() needs the data of a passed precheck()")
 
         job = current_job()
         await job.plan(
             [
-                PlannedStep(_job_text(context, "step.load"), theme.base.name),
+                PlannedStep(_job_text(context, "step.load"), theme_name),
                 _job_text(context, "progress.ideas"),
-                PlannedStep(_job_text(context, "step.write"), theme.base.name),
+                PlannedStep(_job_text(context, "step.write"), theme_name),
             ]
         )
         await job.step(_job_text(context, "step.load"))
+        # Read again: someone may have taken the theme since the precheck, and
+        # then their lock or responsibility wins.
+        try:
+            tree = await load_tree(conn, context.project_key, tov_key, root_uid)
+        except Exception as error:
+            await _fail_unreadable(context, theme_name, error)
+            return
+        theme = _theme_or_refusal(tree.root, context)
+        if isinstance(theme, PrecheckResult):
+            await job.fail(theme.warnings[0])
+            return
         try:
             spec = await get_theme_spec(conn, context.project_key, theme)
         except Exception as error:
-            logger.error("Could not read test theme '%s': %r", theme.base.name, error)
-            await _fail_job(context, "theme_unreadable", theme=theme.base.name)
+            await _fail_unreadable(context, theme_name, error)
+            return
+        if refusal := _check_responsible(theme.base.name, spec, context):
+            await job.fail(refusal.warnings[0])
             return
 
         try:
@@ -196,6 +209,7 @@ class RequirementAgent(Agent):
                 theme=theme,
                 spec=spec,
                 assignments=assignments,
+                tov_key=tov_key,
                 context=context,
                 conn=conn,
                 llm_client=llm_client,
@@ -209,40 +223,23 @@ class RequirementAgent(Agent):
             )
             await _fail_job(context, "generation_failed", theme=theme.base.name)
 
-    def _check_requirements(
-        self, theme_name: str, assignments: list[RequirementAssignment], language: LanguageOption
-    ) -> PrecheckResult | None:
-        """A failed result if the theme has no requirements or more than ``max_requirements``."""
-        if not assignments:
-            return _refused(language, "requirement.precheck.no_requirements", theme=theme_name)
-        max_requirements = self.args.max_requirements
-        if max_requirements is not None and len(assignments) > max_requirements:
-            return _refused(
-                language,
-                "requirement.precheck.too_many_requirements",
-                theme=theme_name,
-                count=len(assignments),
-                max=max_requirements,
-            )
-        return None
-
     async def _fetch_requirements(
         self,
         assignments: list[RequirementAssignment],
-        context: ExecutionContext,
+        tov_key: str,
         conn: TBConnection,
     ) -> list[Requirement]:
         """Complete the loaded requirements with their details from the RM service.
 
         Args:
             assignments: The requirements loaded from the TOV.
-            context: The resolved execution context.
+            tov_key: Key of the TOV they were loaded from.
             conn: TestBench connection.
 
         Returns:
             One requirement per assignment, in the same order.
         """
-        details = await fetch_requirement_details(conn, self.args, context.tov_key, assignments)
+        details = await fetch_requirement_details(conn, self.args, tov_key, assignments)
         return [
             Requirement.from_details(assignment, extended)
             for assignment, extended in zip(assignments, details, strict=True)
@@ -255,6 +252,7 @@ class RequirementAgent(Agent):
         theme: TestThemeNode,
         spec: TestThemeSpecification,
         assignments: list[RequirementAssignment],
+        tov_key: str,
         context: ExecutionContext,
         conn: TBConnection,
         llm_client: LLMClient,
@@ -270,6 +268,7 @@ class RequirementAgent(Agent):
             theme: The theme node to write into.
             spec: The theme's specification, read before it is marked as in progress.
             assignments: The requirements loaded from the TOV.
+            tov_key: Key of the TOV the theme belongs to.
             context: The resolved execution context.
             conn: TestBench connection.
             llm_client: Initialised LLM client.
@@ -278,22 +277,25 @@ class RequirementAgent(Agent):
             Exception: Whatever gathering, generation or write-back raised, after the
                 previous description has been restored.
         """
-        previous_description = strip_html_body_tags(spec.description)
-        keep_locked = theme.spec is not None and theme.spec.locker is not None
-        created: list[CreatedTestCaseSet] = []
-
-        await patch_generation_started(
+        target = WriteTarget(
             conn=conn,
             project_key=context.project_key,
-            spec_key=spec.key,
-            previous_description=previous_description,
-            language=context.language,
             user_key=context.user_key,
+            language=context.language,
             templates_dir=context.templates_dir,
+            agent_key=context.agent_key,
         )
+        write_back = ThemeWriteBack(
+            target=target,
+            spec_key=spec.key,
+            previous_description=strip_html_body_tags(spec.description),
+            keep_locked=theme.spec is not None and theme.spec.locker is not None,
+        )
+        created: list[CreatedTestCaseSet] = []
 
+        await write_back.started()
         try:
-            requirements = await self._fetch_requirements(assignments, context, conn)
+            requirements = await self._fetch_requirements(assignments, tov_key, conn)
             current_job().log(
                 "info",
                 _job_text(context, "requirements_loaded", count=str(len(requirements))),
@@ -302,7 +304,7 @@ class RequirementAgent(Agent):
                     for requirement in requirements
                 ],
             )
-            theme_context = await get_test_theme(
+            theme_context = await gather_theme_context(
                 conn=conn,
                 project_key=context.project_key,
                 tree=tree,
@@ -321,45 +323,22 @@ class RequirementAgent(Agent):
                 await self._create_test_case_sets(
                     test_ideas=test_ideas,
                     theme=theme,
+                    tov_key=tov_key,
                     context=context,
-                    conn=conn,
+                    target=target,
                     created=created,
                 )
             if created:
-                await patch_previous_description(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=spec.key,
-                    previous_description=previous_description,
-                    user_key=context.user_key,
-                    keep_locked=keep_locked,
-                )
+                await write_back.previous()
             else:
-                await patch_generated_test_ideas(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=spec.key,
-                    test_ideas=render_test_ideas(test_ideas, requirements, context.language),
-                    previous_description=previous_description,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                    keep_locked=keep_locked,
+                await write_back.ideas(
+                    test_ideas=render_test_ideas(test_ideas, requirements, context.language)
                 )
         except Exception as error:
             if created:
-                await delete_test_case_sets(conn, context.project_key, created, context.user_key)
+                await delete_test_case_sets(target, created)
             try:
-                await patch_generation_failed(
-                    conn=conn,
-                    project_key=context.project_key,
-                    spec_key=spec.key,
-                    previous_description=previous_description,
-                    language=context.language,
-                    user_key=context.user_key,
-                    templates_dir=context.templates_dir,
-                    keep_locked=keep_locked,
-                )
+                await write_back.failed()
             except Exception as rollback_error:
                 logger.error(
                     "Restoring the previous description of theme '%s' also failed: %r",
@@ -380,8 +359,9 @@ class RequirementAgent(Agent):
         *,
         test_ideas: TestIdeaResult,
         theme: TestThemeNode,
+        tov_key: str,
         context: ExecutionContext,
-        conn: TBConnection,
+        target: WriteTarget,
         created: list[CreatedTestCaseSet],
     ) -> None:
         """Create a test case set per idea below the theme, or warn if not permitted.
@@ -393,21 +373,19 @@ class RequirementAgent(Agent):
         Args:
             test_ideas: The ideas after :func:`apply_guardrails`.
             theme: The theme the sets are created under.
+            tov_key: Key of the TOV the theme belongs to.
             context: The resolved execution context.
-            conn: TestBench connection.
+            target: Project, user and templates of the write-back.
             created: Receives every set created, for the rollback.
         """
-        if not test_ideas.ideas or context.tov_key is None:
+        if not test_ideas.ideas:
             return
         try:
             await create_test_case_sets(
-                conn=conn,
-                project_key=context.project_key,
-                tov_key=context.tov_key,
+                target=target,
+                tov_key=tov_key,
                 theme_key=theme.base.key,
                 result=test_ideas,
-                language=context.language,
-                templates_dir=context.templates_dir,
                 created=created,
             )
         except TestCaseSetCreationForbiddenError as error:
@@ -470,9 +448,7 @@ class RequirementAgent(Agent):
             allowed_requirements={
                 requirement_identifier(requirement) for requirement in theme_context.requirements
             },
-            existing_theme_names={
-                path.rsplit("/", 1)[-1] for path in theme_context.existing_subthemes
-            },
+            existing_theme_names=set(theme_context.direct_subtheme_names()),
             max_ideas=self.args.max_ideas_per_theme,
         )
         logger.debug(
@@ -485,18 +461,19 @@ class RequirementAgent(Agent):
         return ideas
 
 
-def _check_theme(theme: object, context: ExecutionContext) -> PrecheckResult | None:
-    """A failed result if the root is no test theme, has no spec, or is locked by someone else."""
+def _theme_or_refusal(root: object, context: ExecutionContext) -> TestThemeNode | PrecheckResult:
+    """The tree root as a test theme, or a failed result if it is none, has no spec,
+    or is locked by someone else."""
     language = context.language
-    if not isinstance(theme, TestThemeNode):
+    if not isinstance(root, TestThemeNode):
         return _refused(language, "requirement.precheck.not_a_test_theme")
-    name = theme.base.name
-    if theme.spec is None:
+    name = root.base.name
+    if root.spec is None:
         return _refused(language, "requirement.precheck.no_specification", theme=name)
-    locker = theme.spec.locker
+    locker = root.spec.locker
     if locker is not None and locker.key != context.user_key:
         return _refused(language, "requirement.precheck.locked", theme=name)
-    return None
+    return root
 
 
 def _check_responsible(
@@ -518,6 +495,26 @@ def _check_responsible(
     )
 
 
+def _check_requirements(
+    theme_name: str,
+    assignments: list[RequirementAssignment],
+    max_requirements: int | None,
+    language: LanguageOption,
+) -> PrecheckResult | None:
+    """A failed result if the theme has no requirements or more than ``max_requirements``."""
+    if not assignments:
+        return _refused(language, "requirement.precheck.no_requirements", theme=theme_name)
+    if max_requirements is not None and len(assignments) > max_requirements:
+        return _refused(
+            language,
+            "requirement.precheck.too_many_requirements",
+            theme=theme_name,
+            count=len(assignments),
+            max=max_requirements,
+        )
+    return None
+
+
 def _refused(language: LanguageOption, key: str, **kwargs: object) -> PrecheckResult:
     """A failed precheck whose only warning is the translation of ``key``."""
     message = get_translation(key, language, **kwargs)
@@ -529,6 +526,12 @@ def _job_text(context: ExecutionContext, key: str, **values: str) -> str:
     """The translation of ``requirement.job.<key>``."""
     text: str = get_translation(f"requirement.job.{key}", context.language, **values)
     return text
+
+
+async def _fail_unreadable(context: ExecutionContext, theme_name: str, error: Exception) -> None:
+    """End the run's job as failed because the theme could not be read again."""
+    logger.error("Could not read test theme '%s': %r", theme_name, error)
+    await _fail_job(context, "theme_unreadable", theme=theme_name)
 
 
 async def _fail_job(context: ExecutionContext, key: str, **values: str) -> None:

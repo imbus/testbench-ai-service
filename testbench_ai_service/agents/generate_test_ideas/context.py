@@ -10,7 +10,11 @@ from collections.abc import Callable
 
 from testbench_ai_service.agents.generate_test_ideas.model import Requirement, ThemeContext
 from testbench_ai_service.models.agent import AgentData
-from testbench_ai_service.utils.html_utils import html_to_structured_text, visible_text
+from testbench_ai_service.utils.html_utils import (
+    html_to_structured_text,
+    strip_html_header,
+    visible_text,
+)
 
 
 class RequirementAgentData(AgentData):
@@ -39,13 +43,6 @@ GENERATED_IDEAS_BLOCK = re.compile(
     r"<div style=[\"']padding-top:\s*5px;?[\"']>\s*<div[^>]*>.*?</div>\s*</div>",
     re.DOTALL | re.IGNORECASE,
 )
-
-HTML_HEADER = re.compile(r"<(head|header)\b[^>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
-
-
-def strip_html_header(html: str) -> str:
-    """Remove every ``<head>`` and ``<header>`` element, content included, from an HTML string."""
-    return HTML_HEADER.sub("", html)
 
 
 def html_text(html: str) -> str:
@@ -83,7 +80,7 @@ def render_requirement(requirement: Requirement, covered_by: list[str] | None = 
     Returns:
         The rendered lines, without a trailing newline.
     """
-    lines = [f"- {requirement.external_ref or requirement.key}: {requirement.title}"]
+    lines = [f"- {requirement_identifier(requirement)}: {requirement.title}"]
     attributes = [
         f"{label}: {value}"
         for label, value_of in DETAIL_ATTRIBUTES
@@ -120,12 +117,44 @@ def render_existing_tests(theme_context: ThemeContext) -> str:
         lines.extend(f"- {path}" for path in theme_context.existing_subthemes)
     if theme_context.existing_test_case_sets:
         lines.append("Test case sets already below this theme:")
-        for test_case_set in theme_context.existing_test_case_sets:
-            entry = f"- {test_case_set.path}"
-            if test_case_set.description_short:
-                entry += f": {test_case_set.description_short}"
-            lines.append(entry)
+        lines.extend(render_existing_test_case_sets(theme_context))
     return "\n".join(lines)
+
+
+def render_existing_test_case_sets(theme_context: ThemeContext) -> list[str]:
+    """One entry per test case set below the theme: its path, short description and links."""
+    identifiers = {
+        requirement.key: requirement_identifier(requirement)
+        for requirement in theme_context.requirements
+    }
+    lines = []
+    for test_case_set in theme_context.existing_test_case_sets:
+        entry = f"- {test_case_set.path}"
+        if test_case_set.description_short:
+            entry += f": {test_case_set.description_short}"
+        lines.append(entry)
+        if linked := render_linked_requirements(test_case_set.requirement_keys, identifiers):
+            lines.append(f"  linked requirements: {linked}")
+    return lines
+
+
+def render_linked_requirements(keys: list[str], identifiers: dict[str, str]) -> str:
+    """Name the requirements a test case set is linked to, as the model knows them.
+
+    Requirements of the theme are named by their identifier; the others are only
+    counted, since the model knows nothing else about them.
+
+    Args:
+        keys: TestBench keys of the requirements the set is linked to.
+        identifiers: Identifier of each requirement of the theme, by its key.
+
+    Returns:
+        E.g. ``ER_1, ER_2, 1 outside this theme``; empty for a set without links.
+    """
+    inside = [identifiers[key] for key in keys if key in identifiers]
+    outside = len(keys) - len(inside)
+    parts = [*inside, f"{outside} outside this theme"] if outside else inside
+    return ", ".join(parts)
 
 
 def requirement_identifier(requirement: Requirement) -> str:

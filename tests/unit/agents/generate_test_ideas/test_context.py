@@ -4,6 +4,7 @@ from testbench_ai_service.agents.generate_test_ideas.context import (
     assemble_context,
     html_text,
     render_existing_tests,
+    render_linked_requirements,
     render_requirement,
     strip_generated_ideas,
 )
@@ -47,8 +48,6 @@ def _test_case_set(
     path: str, requirement_keys: list[str], description: str = ""
 ) -> ExistingTestCaseSet:
     return ExistingTestCaseSet(
-        key=path,
-        title=path.rsplit("/", 1)[-1],
         path=path,
         description_short=description,
         requirement_keys=requirement_keys,
@@ -239,5 +238,41 @@ def test_assemble_context_renders_one_entry_per_requirement_in_order():
     assert agent_data["requirements"][1].splitlines()[-1] == "  existing test case sets: TCS 1"
     assert set(agent_data) == {"requirements", "existing_tests"}
     assert agent_data["existing_tests"] == (
-        "Test theme: Discounts\nTest case sets already below this theme:\n- TCS 1"
+        "Test theme: Discounts\n"
+        "Test case sets already below this theme:\n"
+        "- TCS 1\n"
+        "  linked requirements: ER_2"
     )
+
+
+class TestLinkedRequirements:
+    def test_names_the_themes_requirements_and_counts_the_others(self):
+        assert render_linked_requirements(["1", "9", "2", "8"], {"1": "ER_1", "2": "ER_2"}) == (
+            "ER_1, ER_2, 2 outside this theme"
+        )
+
+    def test_only_counts_when_no_link_is_inside_the_theme(self):
+        assert render_linked_requirements(["9"], {"1": "ER_1"}) == "1 outside this theme"
+
+    def test_is_empty_for_a_set_without_links(self):
+        assert render_linked_requirements([], {"1": "ER_1"}) == ""
+
+    def test_a_set_without_links_gets_no_line(self):
+        rendered = render_existing_tests(
+            ThemeContext(
+                theme=Theme(key="1", title="Discounts"),
+                existing_test_case_sets=[_test_case_set("TCS 1", [], "Checks it")],
+            )
+        )
+
+        assert rendered.splitlines()[-1] == "- TCS 1: Checks it"
+
+
+class TestDirectSubthemeNames:
+    def test_leaves_out_deeper_themes(self):
+        context = ThemeContext(
+            theme=Theme(key="1", title="Discounts"),
+            existing_subthemes=["Rebates", "Rebates/Thresholds", "Vouchers"],
+        )
+
+        assert context.direct_subtheme_names() == ["Rebates", "Vouchers"]

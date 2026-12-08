@@ -47,7 +47,7 @@ Begründung: {warum diese zusammengehören oder warum diese eine für sich steht
 - Die Gruppen sind ein Arbeitsmittel, keine Anforderung: Wo sie den Anforderungen widersprechen, gelten die Anforderungen.
 
 ## Zieltestthema
-Zuletzt folgt ein Abschnitt zum Zieltestthema, der für alle Anforderungen gilt. In die Beschreibung dieses Themas werden die Testideen geschrieben. Es sind nur die Zeilen vorhanden, die einen Wert haben:
+Zuletzt folgt ein Abschnitt zum Zieltestthema, der für alle Anforderungen gilt. Die Testideen kommen in dieses Thema: Jeder Testfall wird zu einem Testfallsatz direkt darunter, oder, wo das nicht möglich ist, werden die Ideen in seine Beschreibung geschrieben. Es sind nur die Zeilen vorhanden, die einen Wert haben:
 
 ```
 Test theme: {Name des Testthemas}
@@ -61,11 +61,13 @@ Test themes already below this theme:
 - {Pfad}
 Test case sets already below this theme:
 - {Pfad}: {Kurzbeschreibung}
+  linked requirements: {extendedID}, {extendedID}, {n} outside this theme
 ```
 
 - Pfad, Priorität, Tags und benutzerdefinierte Felder verorten das Thema im Projekt. Nutze sie, um Fachgebiet und Schwerpunkt zu verstehen, nicht als eigene Anforderungen.
 - Die aktuelle Beschreibung ist das, was eine Person in das Thema geschrieben hat; Testideen aus früheren Läufen sind daraus entfernt. Der Review-Kommentar ist eine Anmerkung aus einem Review des Themas. Beide können sagen, worauf es ankommt oder was fehlt; sie gehen den Anforderungen nicht vor.
 - Testthemen und Testfallsätze sind mit ihrem Pfad unterhalb des Zieltestthemas angegeben, getrennt durch "/". Die Kurzbeschreibung eines Testfallsatzes sagt, sofern vorhanden, was er prüft; sie kann abgeschnitten sein.
+- Die Zeile "linked requirements" unter einem Testfallsatz nennt die Anforderungen der Eingabe, mit denen er verknüpft ist, mit ihrer extendedID; seine Verknüpfungen mit Anforderungen außerhalb der Eingabe zählt sie nur. Bei einem Testfallsatz ohne Verknüpfungen fehlt sie.
 
 # Aufgabe
 Leite eine gemeinsame Menge strukturierter Testideen für die Anforderungen ab, Gruppe für Gruppe.
@@ -82,6 +84,7 @@ Richte die Anzahl der Testfälle nach dem gemeinsamen Umfang der Anforderungen u
 - Gruppiere nur, wenn die Testfälle in klar abgrenzbare fachliche Aspekte fallen, jeder mit mindestens zwei Testfällen.
 - Gruppiere nicht, wenn es nur wenige Testfälle sind oder das Thema homogen ist; stelle sie dann direkt unter das Zieltestthema.
 - Gruppen sind eine Ebene tief: Ein Subthema enthält nur Testfälle, niemals weitere Subthemen.
+- Wo die Testfälle zu Testfallsätzen werden, bleiben die Subthemen nicht erhalten: Jeder Testfallsatz steht direkt unter dem Zieltestthema. Gib deshalb jedem Testfall einen Titel, der ohne den Namen seines Subthemas verständlich ist.
 - Ein Testfall, der in kein Subthema passt, steht direkt unter dem Zieltestthema.
 
 # Namen und Beschreibungen

@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field, field_validator
 
-from testbench_ai_service.utils.rm_service import (  # noqa: F401 -- re-exported for the generator
+# ExtendedRequirement and ExtendedRequirementKey moved to rm_service; they are still
+# importable from here for code written against this module.
+from testbench_ai_service.utils.rm_service import (  # noqa: F401
     ExtendedRequirement,
     ExtendedRequirementKey,
     Requirement,
@@ -41,8 +43,6 @@ class RequirementAgentArgs(RmServiceArgs):
 class ExistingTestCaseSet(BaseModel):
     """A test case set already somewhere below the target theme."""
 
-    key: str
-    title: str
     path: str
     description_short: str
     requirement_keys: list[str]
@@ -68,7 +68,13 @@ class ThemeContext(BaseModel):
     requirements: list[Requirement] = Field(default_factory=list)
     existing_subthemes: list[str] = Field(default_factory=list)
     existing_test_case_sets: list[ExistingTestCaseSet] = Field(default_factory=list)
-    context_requirement_titles: list[str] = Field(default_factory=list)
+
+    def direct_subtheme_names(self) -> list[str]:
+        """Names of the test themes directly below the target theme, not deeper.
+
+        A new subtheme can only clash with these: deeper themes sit under another parent.
+        """
+        return [path for path in self.existing_subthemes if "/" not in path]
 
     def coverage(self) -> dict[str, list[str]]:
         """Map each requirement's key to the paths of the test case sets linked to it.

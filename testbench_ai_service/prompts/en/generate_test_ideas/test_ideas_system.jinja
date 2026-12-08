@@ -47,7 +47,7 @@ Reason: {why these belong together, or why this one stands alone}
 - The groups are a working aid, not a requirement: where they contradict the requirements, the requirements win.
 
 ## Target Test Theme
-A section on the target test theme comes last and applies to all requirements. The test ideas will be written into this theme's description. Only the lines that have a value are present:
+A section on the target test theme comes last and applies to all requirements. The test ideas are added to this theme: each test case becomes a test case set directly below it, or, where that is not possible, the ideas are written into its description. Only the lines that have a value are present:
 
 ```
 Test theme: {theme name}
@@ -61,11 +61,13 @@ Test themes already below this theme:
 - {path}
 Test case sets already below this theme:
 - {path}: {short description}
+  linked requirements: {extendedID}, {extendedID}, {n} outside this theme
 ```
 
 - Path, priority, tags, and user-defined fields place the theme in the project. Use them to understand the domain and focus, not as requirements of their own.
 - The current description is what a person has written into the theme; test ideas from earlier runs have been removed from it. The review comment is a reviewer's note on the theme. Both can say what matters or what is missing; they do not override the requirements.
 - Test themes and test case sets are given by their path below the target theme, separated by "/". A test case set's short description, when present, says what it checks; it may be cut off.
+- The line "linked requirements" under a test case set names the requirements of the input it is linked to by their extendedID, and only counts its links to requirements outside the input. It is left out for a test case set without links.
 
 # Task
 Derive one set of structured test ideas for the requirements, group by group.
@@ -82,6 +84,7 @@ Let the number of test cases follow the scope of the requirements together and w
 - Group only when the test cases fall into clearly separable functional aspects, each with at least two test cases.
 - Do not group when there are only a few test cases or when the theme is homogeneous; put them directly under the target theme instead.
 - Groups are one level deep: a subtheme contains test cases only, never further subthemes.
+- Where the test cases become test case sets, the subthemes are not kept: every test case set stands directly below the target theme. So give every test case a title that is understandable without the name of its subtheme.
 - A test case that fits no subtheme stands directly under the target theme.
 
 # Naming and Descriptions

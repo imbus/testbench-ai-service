@@ -124,6 +124,16 @@ def escape_html(text: str) -> str:
 
 
 HTML_HEADER = re.compile(r"<head\b[^>]*>.*?</head\s*>", re.DOTALL | re.IGNORECASE)
+HTML_HEAD_OR_HEADER = re.compile(r"<(head|header)\b[^>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
+
+
+def strip_html_header(html: str) -> str:
+    """Remove every ``<head>`` and ``<header>`` element, content included, from an HTML string.
+
+    Unlike :func:`visible_text`, which drops only ``<head>``, this also drops a
+    ``<header>``: the title block a write-back template puts above the content.
+    """
+    return HTML_HEAD_OR_HEADER.sub("", html)
 
 
 def visible_text(html: str) -> str:

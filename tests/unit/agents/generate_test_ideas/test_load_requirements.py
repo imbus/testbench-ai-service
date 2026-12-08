@@ -7,11 +7,11 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
+from testbench_ai_service.agents.generate_test_ideas.loading import load_requirements
 from testbench_ai_service.agents.generate_test_ideas.model import (
     ExtendedRequirement,
     RequirementAgentArgs,
 )
-from testbench_ai_service.agents.generate_test_ideas.utils import load_requirements
 from testbench_ai_service.models.testbench import FilteringOptions, RequirementAssignment
 from testbench_ai_service.utils import rm_service as rm_module
 from testbench_ai_service.utils.rm_service import fetch_requirement_details
@@ -61,7 +61,7 @@ class TestLoadRequirements:
     async def test_uses_the_cycle_endpoint_when_a_cycle_is_given(self):
         conn = _conn()
 
-        await load_requirements(conn, PROJECT, ROOT, TOV, CYCLE)
+        await load_requirements(conn, PROJECT, ROOT, TOV, cycle_key=CYCLE)
 
         assert _posted(conn)[0] == f"{SERVER}2/projects/{PROJECT}/cycles/{CYCLE}/requirements"
 

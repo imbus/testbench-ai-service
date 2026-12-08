@@ -6,9 +6,10 @@ description: >
   Dieser Agent leitet Testideen für die Anforderungen des Testthemas ab, auf dem er ausgelöst wurde,
   und nutzt dabei die bereits vorhandenen Tests als Kontext. Seine Standardvariante ist eine
   Schrittkette: Der erste Schritt entscheidet, welche Anforderungen zusammengehören, der zweite
-  leitet die Ideen für alle Anforderungen ab und liest diese Gruppierung als steps.gruppierung. Die erzeugten Ideen
-  werden in die Beschreibung des Testthemas geschrieben, dem die Anforderungen
-  zugeordnet sind.
+  leitet die Ideen für alle Anforderungen ab und liest diese Gruppierung als steps.gruppierung. Ab TestBench 5.0
+  wird jede erzeugte Idee zu einem Testfallsatz unter diesem Testthema; davor, oder wenn das
+  abgeschaltet oder nicht erlaubt ist, werden die Ideen in die Beschreibung des Testthemas
+  geschrieben.
 endpoint_path: "/requirement-test-ideas"
 class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
 default_model: "gpt-5.5"
