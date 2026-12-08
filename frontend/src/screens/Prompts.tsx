@@ -171,14 +171,13 @@ function PromptRowView({
   return (
     <div
       data-testid={`prompt-row-${row.agent}`}
-      className="tb-row"
+      className="tb-row card-row"
       style={{
         display: 'grid',
         gridTemplateColumns: gridColumns,
         gap: 16,
         alignItems: 'start',
         padding: '10px 14px',
-        borderBottom: '1px solid var(--color-divider)',
       }}
     >
       <div style={{ minWidth: 0 }}>

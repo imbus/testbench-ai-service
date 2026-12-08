@@ -3,15 +3,24 @@ import type { FieldSpec } from '../screens/fields'
 import { FIELD_COLUMNS } from './Field'
 
 /** Renders one config value as text. Phase 2 replaces this with real inputs. */
-export function ReadOnlyField({ spec, value }: { spec: FieldSpec; value: unknown }) {
+export function ReadOnlyField({
+  spec,
+  value,
+  testId,
+}: {
+  spec: FieldSpec
+  value: unknown
+  testId?: string
+}) {
   return (
     <div
+      className="card-row"
+      data-testid={testId}
       style={{
         display: 'grid',
         gridTemplateColumns: FIELD_COLUMNS,
         gap: 16,
         padding: '10px 0',
-        borderBottom: '1px solid var(--color-divider)',
       }}
     >
       <div>

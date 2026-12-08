@@ -228,12 +228,12 @@ export function AgentDetail({
           )
         })}
         <div
+          className="card-row"
           style={{
             display: 'grid',
             gridTemplateColumns: FIELD_COLUMNS,
             gap: 16,
             padding: '10px 0',
-            borderBottom: '1px solid var(--color-divider)',
           }}
         >
           <div>

@@ -123,17 +123,19 @@ export function AgentArgsSection({
           />
         ))}
         {undeclared.map((name) => (
-          <div key={name} data-testid={`undeclared-arg-${name}`}>
-            <ReadOnlyField
-              spec={{
-                key: argPath(scope, agentKey, name),
-                type: 'text',
-                label: name,
-                hint: t('argNotDeclared'),
-              }}
-              value={scopedArgs[name]}
-            />
-          </div>
+          // No wrapper: the row is the card's direct row, so the last one
+          // can drop its divider at the card's edge (.card-row).
+          <ReadOnlyField
+            key={name}
+            testId={`undeclared-arg-${name}`}
+            spec={{
+              key: argPath(scope, agentKey, name),
+              type: 'text',
+              label: name,
+              hint: t('argNotDeclared'),
+            }}
+            value={scopedArgs[name]}
+          />
         ))}
       </>
     )

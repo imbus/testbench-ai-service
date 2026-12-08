@@ -280,6 +280,7 @@ export function Field({
     // jump when an admin signs in.
     <div
       data-testid="field-row"
+      className="card-row"
       // Read by the override tests and by the styling below. A row with no
       // `inheritedFrom` is always "overridden": global scope inherits from
       // nothing, so styling it as inherited would be a claim about the config
@@ -290,7 +291,6 @@ export function Field({
         gridTemplateColumns: FIELD_COLUMNS,
         gap: 16,
         padding: '10px 0',
-        borderBottom: '1px solid var(--color-divider)',
         alignItems: 'start',
       }}
     >
