@@ -30,8 +30,9 @@ a reference to an unknown or later step is a configuration error, not a runtime 
 - `generate_test_ideas` loses its per-group fan-out: grouping becomes a text step and one
   final step generates the ideas for all requirements of the theme at once. Its existing limit
   on the number of requirements bounds that single call.
-- An item whose chain fails at any step gets no answer and nothing is written back for it;
-  other items of the same run continue.
+- An item whose chain fails at any step gets no answer: no step output is written back for it,
+  only the agent's usual failure state (e.g. the previous content restored under a "failed"
+  notice). Other items of the same run continue.
 - A variant's `messages` stays valid as a chain of exactly one step, so existing prompt files
   keep working.
 - Each step may name its own model; a chain is more model calls, so cost per item grows with

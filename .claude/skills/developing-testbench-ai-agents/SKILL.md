@@ -119,6 +119,11 @@ The config **key** (`<key>` below, snake_case) is the agent's identity everywher
 `/agents/<key>/trigger`, prompt dir `prompts/<lang>/<key>/`, template dir
 `templates/<lang>/<key>/` (via `AGENT_KEY`), config sections. Keep all of them identical.
 
+One built-in breaks this rule for historical reasons: the test idea generator has the key
+`requirement` (config section, `templates/<lang>/requirement/`, `requirement.*` messages), but
+its module, prompt dir and tests are named `generate_test_ideas`. Keep the key: existing
+configurations use it. Do not copy the split into a new agent.
+
 The endpoint and the class live in the **agent definition**, in every language file, right
 after `description` (ADR 0004; startup refuses languages that disagree):
 
@@ -221,8 +226,11 @@ copies the defaults there). `get_translation` only reads the service's own `loca
 and returns the bare key for unknown keys; a custom agent brings its own texts per
 `context.language`.
 
-Always resolve write-back templates with `agent_key=context.agent_key` (never a hard-coded
-key): an agent may be registered under another key than its own name.
+Which key resolves the write-back templates depends on where they live. A custom or packaged
+agent resolves with `agent_key=context.agent_key`: its templates are copied to the key it is
+registered under, which may differ from its own name. A **built-in** agent resolves with its
+`AGENT_KEY` constant (see "Registering the agent"): it ships its templates only in that folder,
+so `context.agent_key` would miss them as soon as an admin registers it under another key.
 
 **Agent package** (a wheel an admin uploads in the console, `agent_packages/`; docs:
 `docs/agents/agent-packages.md`, example: `examples/agent_package/`). Contract:
@@ -285,6 +293,10 @@ Copy the three-state pattern of `agents/test_case_set_reviewer/utils.py`:
 | started                               | `started.jinja`  | `OptionalUser(optional=user_key)`   | "AI … started" + previous content     |
 | result                                | `template.jinja` | `OptionalUser(optional=None)`       | result + disclaimer + previous content |
 | failed (in `except`, then re-raise) | `failed.jinja`   | `OptionalUser(optional=None)`       | "AI … failed" + previous content      |
+
+If the triggering user held the lock before the run, give it back instead of releasing it: the
+built-ins pass `keep_locked` and write `OptionalUser(optional=user_key if keep_locked else None)`
+in the result and failed states.
 
 `locker`/`reviewer` are `OptionalUser` wrappers and the PATCH is sent with `exclude_unset`: a bare
 `OptionalUser()` serialises to `{}` and does **not** release the lock.

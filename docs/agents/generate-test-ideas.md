@@ -100,6 +100,12 @@ the TestBench API cannot do either. Link the requirements named under
 *Covers* and specify the steps yourself, or delete the sets you do not want.
 The theme's own description is left exactly as it was.
 
+**No new ideas.** If the model finds nothing left to test, or the
+[guardrails](#guardrails) drop every idea it proposed, no test case set is
+created. The theme's description then gets an *AI Test Ideas* block with
+*No new test ideas were generated.* (German: *Es wurden keine neuen Testideen
+erzeugt.*). The job still succeeds: all requirements may simply be covered.
+
 **Before TestBench 5.0**, or with `create_test_case_sets = false`, the ideas
 are written as one text block into the theme's description instead, grouped
 into proposed subthemes (see [Output](#output)). Create the test case sets from
@@ -123,6 +129,8 @@ old ideas as existing tests.
 | *Test theme … has N requirements, more than the M allowed.*                 | The theme is larger than `max_requirements`.                                         | Start it on a subtheme, or ask your administrator to raise the limit.            |
 | *Test theme … is locked by another user.*                                   | Another user has the theme locked.                                                   | Ask them to release the lock.                                                    |
 | *… because '…' is entered as the responsible person.*                       | Someone else is the responsible person of the theme's specification.                 | Clear the responsible person, enter yourself, or let that person start it.       |
+| *… because someone else is entered as the responsible person.*              | Another user is the responsible person, but TestBench did not return their name.     | As above; look up the responsible person in TestBench.                           |
+| The job failed with *… is locked by another user* or *… responsible person* | Someone took the theme after you started the agent: the run checks it again first.   | Nothing was written. Clarify with them, then start the agent again.              |
 | *Test theme … has no specification to write the test ideas into.*          | TestBench returned no specification for the theme.                                  | Check the theme in TestBench; the agent needs its specification to write into.   |
 | The ideas are in the description, not as test case sets, and the job shows a warning | The API token lacks `ModifyTestStructureElements`.                          | Ask your administrator to grant it (see [Authorization](#authorization)).        |
 | The ideas are shallow or only paraphrase the titles                         | No RM service is configured, or it does not know the requirements.                   | Configure `rm_service_url` (see [Agent arguments](#agent-arguments)); the job log shows when a requirement fell back to its TOV data. |
@@ -163,17 +171,18 @@ To create the test case sets (TestBench 5.0 and later), the token also needs `Mo
    - The theme is not locked by another user.
    - No other user is entered as **responsible** for the theme's specification. A theme without a responsible person, or with the triggering user as responsible, is processed.
    - At least one requirement is assigned below the theme, and no more than `max_requirements` (if set).
-3. The theme is marked as in progress: its description is replaced by a *"generation started"* marker (the previous description is kept below it), and the triggering user is set as locker and reviewer.
-4. The service collects the context for the prompt:
+3. When the run starts in the background, the service reads the theme again and repeats the lock and responsibility checks from step 2: someone may have taken the theme since. If so, the job fails with the same message and nothing is written.
+4. The theme is marked as in progress: its description is replaced by a *"generation started"* marker (the previous description is kept below it), and the triggering user is set as locker and reviewer.
+5. The service collects the context for the prompt:
    - **Requirement details.** If an `rm_service_url` is configured, each requirement's description, status, priority, owner and documents are fetched from the RM service. Every baseline of the requirement's repository in the TOV is tried, and the first one that knows the requirement wins. TestBench lists a TOV's baselines only on its legacy API, which a JWT cannot use, so with a JWT (or if that lookup fails) the service searches the RM service's own baselines instead: those of the projects in `rm_projects`, in that order, or of every RM project if it is unset. Within a project the `CURRENT` baseline is tried first. The match is on the requirement's ID and version, so a baseline other than the one the TOV references may answer. If the RM service is not configured, cannot be reached, or does not know a requirement, that requirement falls back to its TOV data (without a description). This never makes the run fail.
-   - **Existing tests.** The theme's own attributes (path, priority, tags, user-defined fields, description, review comment), the subthemes below it, and every test case set below it with a short description and the requirements it is linked to.
-5. The model is asked through the prompt's step chain (see [Steps](#steps)). The shipped prompt has two steps:
+   - **Existing tests.** The theme's own attributes (path, priority, tags, user-defined fields, description, review comment), the subthemes below it, and every test case set below it with a short description and the requirements it is linked to. A linked requirement of the theme is named by its identifier; links to requirements outside the theme are only counted.
+6. The model is asked through the prompt's step chain (see [Steps](#steps)). The shipped prompt has two steps:
    - **Grouping.** The model reads all requirements of the theme and answers in plain text which of them have to be looked at together.
    - **Ideas.** The model reads the requirements, the existing tests and the grouping, and answers the test ideas for all requirements at once. This answer is JSON, which is validated against a schema. If it is invalid, the model is asked once more to repair it.
-6. The ideas are normalised deterministically (see [Guardrails](#guardrails)). Nothing is written to TestBench before the last step has answered.
-7. **TestBench 5.0 and later** (unless `create_test_case_sets = false`): one test case set is created per idea, directly below the triggered theme, in the order of the ideas. See [Test case sets](#test-case-sets).
-8. The ideas are rendered as plain text and written into the theme's description below the previous description. If test case sets were created in step 7, nothing is added to the theme: its description is set back to exactly what it was before the run. The theme's lock is restored: a theme the triggering user had locked stays locked for them, any other theme is unlocked.
-9. If anything fails after step 3, the test case sets created so far are deleted again, the previous description is restored with a *"generation failed"* notice and the theme's lock is restored as in step 8.
+7. The ideas are normalised deterministically (see [Guardrails](#guardrails)). Nothing is written to TestBench before the last step has answered.
+8. **TestBench 5.0 and later** (unless `create_test_case_sets = false`): one test case set is created per idea, directly below the triggered theme, in the order of the ideas. See [Test case sets](#test-case-sets).
+9. The ideas are rendered as plain text and written into the theme's description below the previous description. If test case sets were created in step 8, nothing is added to the theme: its description is set back to exactly what it was before the run. The theme's lock is restored: a theme the triggering user had locked stays locked for them, any other theme is unlocked.
+10. If anything fails after step 4, the test case sets created so far are deleted again, the previous description is restored with a *"generation failed"* notice and the theme's lock is restored as in step 9.
 
 :::note
 If a check from step 1 or 2 fails, the endpoint answers `409 Conflict` and the reason is shown to the user; nothing is written to TestBench. Otherwise it answers `202 Accepted` and the rest runs in the background.
@@ -183,7 +192,7 @@ If a check from step 1 or 2 fails, the endpoint answers `409 Conflict` and the r
 
 The steps are defined by the prompt, not by the agent: you can change, add, remove or reorder them in the agent definition (`agent.yaml`) or in the web console (see [Multi-step variants](../prompts.md#multi-step-variants)). Every step sees the same `{{ agent.requirements }}` and `{{ agent.existing_tests }}`, and the ideas step reads the grouping as `{{ steps.grouping }}` (`{{ steps.gruppierung }}` in the German prompt). Only the last step has to answer the ideas JSON.
 
-If any step fails, the run fails as described in step 9. The job's progress shows the model request as one phase, and the job log lists each step's request.
+If any step fails, the run fails as described in step 10. The job's progress shows the model request as one phase, and the job log lists each step's request.
 
 ### Guardrails
 
@@ -193,7 +202,7 @@ Whatever the model returns, the service enforces these rules before writing:
 - Ideas without a title, and ideas that repeat an earlier title, are dropped.
 - Subthemes with the same name are merged. At most `max_ideas_per_theme` ideas are kept (if set), counted in the order of the answer.
 - A subtheme with fewer than two ideas is dissolved, and its ideas move directly under the theme.
-- A subtheme name that already exists below the theme gets a numeric suffix, e.g. `Discount thresholds (2)`.
+- A subtheme name that already exists directly below the theme gets a numeric suffix, e.g. `Discount thresholds (2)`. Themes deeper down do not count: they sit under another parent.
 - Subthemes are one level deep. Ideas directly under the theme come last.
 
 ### Output
@@ -222,7 +231,7 @@ REQ-12: Discount for large orders
 From TestBench 5.0, the service also creates a test case set for every idea via `POST /api/2/projects/{projectKey}/tovs/{tovKey}/testCaseSets`:
 
 - **Flat below the triggered theme.** TestBench's API cannot create test themes, so the subthemes the model proposes are not created. Because the theme's description then stays as it was, the proposed grouping is not kept.
-- **Name:** the idea's title. Characters TestBench does not allow in names (`/ . , ' < ; > &`) are replaced by spaces, and the name is cut to 255 characters. If a sibling already has the name, TestBench adds a numeric suffix.
+- **Name:** the idea's title. Characters TestBench does not allow in names (`/ . , ' < ; > &`) are replaced by spaces, and the name is cut to 255 characters. If nothing is left of the title, the set is named *Test case &lt;n&gt;* (German: *Testfall &lt;n&gt;*), numbered by the idea's position. If a sibling already has the name, TestBench adds a numeric suffix.
 - **Description:** the idea's description and the requirements it covers, headed **AI Test Idea - &lt;timestamp&gt;**, with the AI disclaimer (template `test_case_set.jinja`). The requirements are only named in the text: the API cannot link requirements to a test case set.
 - **All or nothing:** if creating a set or writing the theme's description fails, the sets created in this run are deleted again (`DELETE /api/2/projects/{projectKey}/testCaseSets/{testCaseSetKey}`). A set that cannot be deleted is logged and left in place.
 - If TestBench answers the first creation with `403` (e.g. a token without `ModifyTestStructureElements`), no set is created, the ideas are written into the theme as text instead, and the job shows a warning.
@@ -257,6 +266,8 @@ The agent definition (`generate_test_ideas/agent.yaml`) sets `endpoint_path: "/r
 
 The write-back templates (`started.jinja`, `template.jinja`, `failed.jinja`, `test_case_set.jinja`) are read from `templates/<language>/requirement/`, whatever agent key you choose.
 
+The agent's key is `requirement`: the config section, the template folder and its messages use it. Its code and agent definition live in folders named `generate_test_ideas`. The two names differ for historical reasons; keep `requirement` as the config key, so existing configurations and the TestBench client keep working.
+
 ### Agent arguments
 
 The agent accepts the following options in its `args` table. They are validated when the service starts.
@@ -269,6 +280,7 @@ The agent accepts the following options in its `args` table. They are validated 
 | `rm_service_url`      | String  | unset    | Base URL of the RM service to fetch requirement details from. If unset, only the TOV requirement data is used. |
 | `rm_username`         | String  | unset    | User name for HTTP basic auth against the RM service. Required if `rm_service_url` is set.                   |
 | `rm_password`         | String  | unset    | Password for HTTP basic auth against the RM service. Required if `rm_service_url` is set.                    |
+| `max_parallel_groups` | Integer | `4`      | **Deprecated, ignored.** The ideas are generated in one request through the prompt's step chain. Still accepted, so an older configuration loads, with a deprecation warning. |
 | `rm_projects`         | List of strings | all projects | RM projects searched, in this order, when TestBench cannot name the TOV's baselines (e.g. with a JWT). Must not be empty. Unset means every project the RM service lists. |
 
 For every requirement, the RM service is called with `POST {rm_service_url}projects/{project}/baselines/{baseline}/extended-requirement`. The request body is `{"id": ..., "version": ...}`. When the RM service's baselines are searched, they are listed once per run with `GET {rm_service_url}projects` (skipped if `rm_projects` is set) and `GET {rm_service_url}projects/{project}/baselines`.
@@ -280,7 +292,7 @@ The following variables are generated by the agent and are accessible in prompt 
 | Variable                 | Type            | Description                                                                                                                                                                                      |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `agent.requirements`   | List of strings | One rendered block per requirement of the theme: identifier and title, attributes (version, status, priority, owner), full description, and the test case sets below the theme that are already linked to it. |
-| `agent.existing_tests` | String          | The target theme: name, path, priority, tags, user-defined fields, current description (without earlier test ideas), review comment, and the subthemes and test case sets already below it.     |
+| `agent.existing_tests` | String          | The target theme: name, path, priority, tags, user-defined fields, current description (without earlier test ideas), review comment, and the subthemes and test case sets already below it, each set with its short description and linked requirements. |
 
 ### Project-specific override
 
