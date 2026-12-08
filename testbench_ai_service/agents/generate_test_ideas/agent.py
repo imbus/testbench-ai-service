@@ -42,6 +42,7 @@ from testbench_ai_service.agents.generate_test_ideas.model import (
     apply_guardrails,
 )
 from testbench_ai_service.agents.generate_test_ideas.utils import (
+    AGENT_KEY,
     CREATE_TEST_CASE_SETS_MIN_VERSION,
     CreatedTestCaseSet,
     TestCaseSetCreationForbiddenError,
@@ -283,7 +284,7 @@ class RequirementAgent(Agent):
             user_key=context.user_key,
             language=context.language,
             templates_dir=context.templates_dir,
-            agent_key=context.agent_key,
+            agent_key=AGENT_KEY,
         )
         write_back = ThemeWriteBack(
             target=target,

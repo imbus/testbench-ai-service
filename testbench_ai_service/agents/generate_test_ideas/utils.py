@@ -1,8 +1,4 @@
-"""What the agent writes to TestBench: the theme's description and the test case sets.
-
-Write-back templates are resolved with the key the agent is registered under
-(``ExecutionContext.agent_key``), never a hard-coded one.
-"""
+"""What the agent writes to TestBench: the theme's description and the test case sets."""
 
 import asyncio
 import re
@@ -40,6 +36,11 @@ from testbench_ai_service.utils.testbench import (
 )
 from testbench_ai_service.utils.time_utils import current_time
 
+#: Folder of the write-back templates below ``templates/<language>/``. A built-in
+#: agent ships its templates there, so they are found whatever key the agent is
+#: registered under; ``ExecutionContext.agent_key`` would only fit an agent package,
+#: whose templates are copied to its key.
+AGENT_KEY = "requirement"
 CREATE_TEST_CASE_SETS_MIN_VERSION = [5, 0]
 FORBIDDEN_NAME_CHARS = re.compile(r"[/.,'<;>&]")
 NAME_MAX_CHARS = 255

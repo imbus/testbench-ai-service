@@ -357,13 +357,14 @@ class TestHappyPath:
 
         assert wired.recorder.calls == ["started", "generated"]
 
-    async def test_resolves_the_templates_with_the_registered_key(self, wired):
+    async def test_finds_its_templates_under_any_registered_key(self, wired):
+        # A built-in ships its templates in templates/<lang>/requirement/ only.
         context = _context()
         context.agent_key = "my_test_ideas"
 
         await _run(context=context)
 
-        assert wired.recorder.kwargs["generated"]["agent_key"] == "my_test_ideas"
+        assert wired.recorder.kwargs["generated"]["agent_key"] == "requirement"
 
     async def test_asks_the_chain_once_for_all_requirements(self, wired):
         wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
