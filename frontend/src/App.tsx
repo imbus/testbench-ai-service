@@ -116,7 +116,7 @@ export function App() {
             isAdmin={session.is_admin}
             overrideCount={status.data?.agents?.project_overrides ?? 0}
           />
-          <main style={{ flex: 1, minWidth: 0 }}>
+          <main style={{ flex: 1, minWidth: 0, background: 'var(--color-page)' }}>
             <Routes>
               <Route path="/admin" element={<Navigate to="/admin/status" replace />} />
               <Route path="/" element={<Navigate to="/admin/status" replace />} />

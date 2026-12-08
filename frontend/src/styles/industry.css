@@ -3,9 +3,12 @@
 :root {
   --color-bg: #ffffff;
   --color-surface: #f6f6f7;
-  /* A card's own ground. White in the light theme, so a card is set off by its
-     hairline frame and the inputs inside it (--color-surface) stand out from
-     it, instead of grey inputs on a grey card. */
+  /* The ground of the content area beside the nav rail: a faint grey, so the
+     white cards on it stand out. Top bar, nav rail, footer, dialogs and
+     menus stay on --color-bg. */
+  --color-page: #f6f6f7;
+  /* A card's own ground: white on the grey page, and the grey inputs inside
+     it (--color-surface) stand out from it. */
   --color-card: #ffffff;
   --color-text: #1d1f20;
   --color-accent: #5980a6;
@@ -84,6 +87,7 @@
 }
 
 [data-theme='dark'] {
+  --color-page: var(--color-bg);
   --color-card: var(--color-surface);
   --color-success: #5fcf9a;
   --color-warning: #e3b341;
@@ -649,7 +653,7 @@ textarea.input {
   padding: var(--space-3) calc(var(--space-3) * 1.4);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-md);
-  background: var(--color-surface);
+  background: var(--color-card);
 }
 .var-card-head {
   display: flex;

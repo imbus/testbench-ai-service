@@ -1450,6 +1450,8 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
         flexDirection: 'column',
         height: `calc(100vh - 52px - ${FOOTER_HEIGHT}px)`,
         minHeight: 600,
+        // A workspace, not cards on a page: it keeps the white ground.
+        background: 'var(--color-bg)',
       }}
     >
       {/* Blocked, not merely flagged: design §6 has the form enforce both

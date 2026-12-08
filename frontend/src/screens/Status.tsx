@@ -122,7 +122,7 @@ function ActivityPanel({ isAdmin }: { isAdmin: boolean }) {
       <div
         className="blueprint"
         style={{
-          background: 'var(--color-surface)',
+          background: 'var(--color-card)',
           padding: '10px 14px',
           fontFamily: 'var(--font-code)',
           fontSize: 12,

@@ -91,7 +91,7 @@ export function Raw() {
             padding: '16px 20px',
             fontSize: 12.5,
             lineHeight: 1.55,
-            background: 'var(--color-surface)',
+            background: 'var(--color-card)',
             overflow: 'auto',
             fontFamily: 'var(--font-code)',
           }}

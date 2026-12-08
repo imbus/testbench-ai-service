@@ -206,7 +206,11 @@ export function ConfigSection({
         </TabView>
       )}
 
-      <div>
+      <div className="blueprint card-surface" style={{ padding: '4px 14px' }}>
+        <i className="corner tl" />
+        <i className="corner tr" />
+        <i className="corner bl" />
+        <i className="corner br" />
         {fields.map((spec) => {
           const issue = issues.find((entry) => issueMatchesField(entry.path, spec.key))?.message
           // In project scope the saved value comes from `disk` ONLY. `running`
