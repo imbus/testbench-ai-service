@@ -53,9 +53,12 @@ screen.
 **Agent variables** on a project card opens a page with every agent of that
 project: per agent its agent variables (`args`), in the project's scope.
 Prompt variables are not set here; their defaults live in the agent
-definition, and the TestBench plugin sends the values for each run. Each agent folds open with a click; an agent with a
-validation problem or a change that is not applied yet is open from the start.
-The header of each agent counts the variables the project overrides. The
+definition, and the TestBench plugin sends the values for each run. The agents
+are listed as a table like the [Agents](agents.md) list, one row per agent with
+the variables the project overrides and whether the agent is enabled in it. The
+arrow at the start of a row folds the agent's variables open below it; an agent
+with a validation problem or a change that is not applied yet is open from the
+start, and **Expand all** opens every agent at once. The
 fields work as on the [agent screen](agents.md#agent-detail) — empty means
 inherited from the global configuration — and changes are applied from the
 pending-changes strip like any other.
