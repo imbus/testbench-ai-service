@@ -193,6 +193,22 @@ a:hover {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
+/* Not from the artboard: a button that reads as a link, for an action that
+   opens something in place (the footer's legal notice) rather than navigating. */
+.tb-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.tb-link-button:focus-visible {
+  outline: 2px solid var(--color-accent-fg);
+  outline-offset: 2px;
+}
 /* Toggle chips (jobs status filter). --chip-color tints a status chip; All uses the accent. */
 .tb-chip {
   --chip-color: var(--color-accent-fg, var(--color-accent));

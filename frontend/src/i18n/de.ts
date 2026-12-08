@@ -90,6 +90,11 @@ export const de = {
   login: 'Anmelden',
   consoleSubtitle: 'Konfigurationskonsole',
   footerVersion: 'Version {{version}}',
+  imprint: 'Impressum',
+  imprintCountry: 'Deutschland',
+  imprintWeb: 'Web',
+  imprintEmail: 'E-Mail',
+  imprintRights: 'Alle Rechte vorbehalten.',
   help: 'Hilfe (öffnet die Dokumentation in einem neuen Tab)',
   loginHint:
     'Das JWT wird gegen die TestBench-REST-API geprüft. Admin: Vollzugriff · Testmanager: nur lesend.',

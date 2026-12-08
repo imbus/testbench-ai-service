@@ -89,6 +89,11 @@ export const en = {
   login: 'Sign in',
   consoleSubtitle: 'Configuration console',
   footerVersion: 'Version {{version}}',
+  imprint: 'Legal notice',
+  imprintCountry: 'Germany',
+  imprintWeb: 'Web',
+  imprintEmail: 'Email',
+  imprintRights: 'All rights reserved.',
   help: 'Help (opens the documentation in a new tab)',
   loginHint:
     'The JWT is validated against the TestBench REST API. Admin: full access · Test manager: read-only.',
