@@ -158,7 +158,17 @@ export function JobDetailView({ job }: { job: JobDetail }) {
           </ul>
         </div>
       )}
-      <Report job={job} />
+      {!!job.report && (
+        // The report in the card every table of the console sits in, as the
+        // steps above it are.
+        <div className="blueprint card-surface" style={{ padding: 14 }}>
+          <i className="corner tl" />
+          <i className="corner tr" />
+          <i className="corner bl" />
+          <i className="corner br" />
+          <Report job={job} />
+        </div>
+      )}
     </div>
   )
 }

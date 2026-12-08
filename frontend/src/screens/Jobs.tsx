@@ -63,10 +63,11 @@ export function Jobs() {
   return (
     <div
       style={{
-        padding: 'var(--space-4, 16px)',
+        // The page margin of every other screen.
+        padding: '28px 32px',
         display: 'flex',
         flexDirection: 'column',
-        gap: 12,
+        gap: 16,
       }}
     >
       {jobId ? (
@@ -102,8 +103,12 @@ function JobList({
   return (
     <>
       <div>
-        <h2 style={{ margin: 0 }}>{t('jobs')}</h2>
-        <div className="text-muted">{t('jobsSub')}</div>
+        <h2 className="page-title" style={{ margin: 0, fontSize: 30 }}>
+          {t('jobs')}
+        </h2>
+        <div className="text-muted" style={{ fontSize: 12 }}>
+          {t('jobsSub')}
+        </div>
       </div>
       <div
         style={{
@@ -130,39 +135,48 @@ function JobList({
         </div>
       )}
       {rows.length > 0 && (
-        <DataTable value={rows} dataKey="job_id" size="small" rowClassName={() => 'tb-link-row'}>
-          {/* A real link, stretched over the row by .tb-row-link, so the row
+        // The card every other table of the console sits in.
+        <div className="blueprint card-surface" style={{ padding: '4px 14px' }}>
+          <i className="corner tl" />
+          <i className="corner tr" />
+          <i className="corner bl" />
+          <i className="corner br" />
+          <DataTable value={rows} dataKey="job_id" size="small" rowClassName={() => 'tb-link-row'}>
+            {/* A real link, stretched over the row by .tb-row-link, so the row
               opens like any link: middle-click, Ctrl-click, copy link. */}
-          <Column
-            header={t('jobFilterAgent')}
-            body={(job: JobSummary) => (
-              <Link className="tb-row-link" to={`/admin/jobs/${job.job_id}${search}`}>
-                {job.agent_key}
-              </Link>
-            )}
-          />
-          <Column header={t('jobItem')} body={(job: JobSummary) => itemLabel(job) ?? ''} />
-          <Column header={t('jobProject')} field="project_name" />
-          <Column
-            header={t('jobStarted')}
-            body={(job: JobSummary) => formatActivityTime(job.created_at, undefined, LOCALES[lang])}
-          />
-          <Column
-            header={t('jobFilterStatus')}
-            body={(job: JobSummary) => (
-              <div>
-                <StatusLabel job={job} />
-                <Progress job={job} />
-              </div>
-            )}
-          />
-          <Column
-            header={t('jobDuration')}
-            align="right"
-            style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
-            body={(job: JobSummary) => <Duration job={job} />}
-          />
-        </DataTable>
+            <Column
+              header={t('jobFilterAgent')}
+              body={(job: JobSummary) => (
+                <Link className="tb-row-link" to={`/admin/jobs/${job.job_id}${search}`}>
+                  {job.agent_key}
+                </Link>
+              )}
+            />
+            <Column header={t('jobItem')} body={(job: JobSummary) => itemLabel(job) ?? ''} />
+            <Column header={t('jobProject')} field="project_name" />
+            <Column
+              header={t('jobStarted')}
+              body={(job: JobSummary) =>
+                formatActivityTime(job.created_at, undefined, LOCALES[lang])
+              }
+            />
+            <Column
+              header={t('jobFilterStatus')}
+              body={(job: JobSummary) => (
+                <div>
+                  <StatusLabel job={job} />
+                  <Progress job={job} />
+                </div>
+              )}
+            />
+            <Column
+              header={t('jobDuration')}
+              align="right"
+              style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+              body={(job: JobSummary) => <Duration job={job} />}
+            />
+          </DataTable>
+        </div>
       )}
     </>
   )
