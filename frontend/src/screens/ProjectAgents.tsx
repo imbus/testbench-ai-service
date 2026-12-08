@@ -7,6 +7,7 @@ import { agentKeys, effectiveAgent, projectAgentPath, projectPath, type Scope } 
 import { useConfig } from '../api/queries'
 import type { ConfigIssue } from '../api/types'
 import { AgentArgsSection } from '../components/AgentArgsSection'
+import { useScopedPrompt } from './AgentDetail'
 import { useDraft } from '../state/draft'
 import { valueAt } from './fields'
 
@@ -132,7 +133,7 @@ export function ProjectAgents({
             key={agentKey}
             className="blueprint card-surface"
             data-testid={`project-agent-${agentKey}`}
-            style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}
+            style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}
           >
             <i className="corner tl" />
             <i className="corner tr" />
@@ -154,20 +155,24 @@ export function ProjectAgents({
                   minWidth: 0,
                 }}
               >
-                <span aria-hidden="true" style={{ width: 12 }}>
-                  {expanded ? '▾' : '▸'}
+                <span aria-hidden="true" className="tb-expander">
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    style={{ transform: expanded ? 'rotate(90deg)' : undefined }}
+                  >
+                    <path
+                      d="M6 4l4 4-4 4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
                 </span>
-                <h3
-                  className="card-title"
-                  style={{
-                    margin: 0,
-                    fontSize: 17,
-                    fontFamily: 'var(--font-code)',
-                    overflowWrap: 'anywhere',
-                  }}
-                >
-                  {agentKey}
-                </h3>
+                <AgentHeading running={running} agentKey={agentKey} project={project} />
               </button>
               {!enabled && <Tag severity="secondary" value={t('agentOff')} />}
               {pending && <Tag severity="warning" value={t('pendingChanges')} />}
@@ -183,7 +188,13 @@ export function ProjectAgents({
             {expanded && (
               <div
                 id={`project-agent-body-${agentKey}`}
-                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  borderTop: '1px solid var(--color-divider)',
+                  marginTop: 6,
+                  paddingTop: 2,
+                }}
               >
                 <AgentArgsSection
                   scope={scope}
@@ -192,6 +203,7 @@ export function ProjectAgents({
                   running={running}
                   issues={issues}
                   isAdmin={isAdmin}
+                  framed={false}
                 />
               </div>
             )}
@@ -199,5 +211,50 @@ export function ProjectAgents({
         )
       })}
     </div>
+  )
+}
+
+/**
+ * An agent's name as the Agents list shows it: the agent definition's name in
+ * the project's language, with the key under it. The key alone when the
+ * definition cannot be read, rather than the key twice.
+ */
+function AgentHeading({
+  running,
+  agentKey,
+  project,
+}: {
+  running: Record<string, unknown>
+  agentKey: string
+  project: string
+}) {
+  const { meta } = useScopedPrompt(running, agentKey, { kind: 'project', project })
+  const name = meta.data?.name
+  return (
+    <h3 style={{ margin: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
+      <span
+        style={{
+          display: 'block',
+          fontFamily: 'var(--font-heading)',
+          fontWeight: 600,
+          fontSize: 17,
+        }}
+      >
+        {name ?? agentKey}
+      </span>
+      {name && (
+        <span
+          className="text-muted"
+          style={{
+            display: 'block',
+            fontSize: 11,
+            fontWeight: 400,
+            fontFamily: 'var(--font-code)',
+          }}
+        >
+          {agentKey}
+        </span>
+      )}
+    </h3>
   )
 }

@@ -44,7 +44,7 @@ function issueFor(issues: ConfigIssue[], key: string): string | undefined {
  * A hook, and safe to call before `running` has loaded: every value is
  * derived defensively, so callers can keep it above their early returns.
  */
-function useScopedPrompt(running: Record<string, unknown>, agentKey: string, scope: Scope) {
+export function useScopedPrompt(running: Record<string, unknown>, agentKey: string, scope: Scope) {
   const draft = useDraft()
   const project = scope.kind === 'global' ? null : scope.project
   const scopedAgent = effectiveAgent(running, agentKey, project)

@@ -39,6 +39,7 @@ export function AgentArgsSection({
   running,
   issues,
   isAdmin,
+  framed = true,
 }: {
   scope: Scope
   agentKey: string
@@ -46,6 +47,12 @@ export function AgentArgsSection({
   running: Record<string, unknown>
   issues: ConfigIssue[]
   isAdmin: boolean
+  /**
+   * Off where the section is already the body of an agent's card (a project's
+   * agent variables screen): no frame and no heading of its own, so the
+   * fields do not sit in a card inside a card.
+   */
+  framed?: boolean
 }) {
   const { t } = useTranslation()
   const schemas = useAgentArgs()
@@ -129,6 +136,18 @@ export function AgentArgsSection({
           </div>
         ))}
       </>
+    )
+  }
+
+  if (!framed) {
+    return (
+      <section
+        data-testid={`agent-args-${agentKey}`}
+        aria-label={t('agentArgs')}
+        style={{ display: 'flex', flexDirection: 'column' }}
+      >
+        {body()}
+      </section>
     )
   }
 
