@@ -111,6 +111,7 @@ function JobList({
         </div>
       </div>
       <div
+        className="tb-filters"
         style={{
           display: 'flex',
           gap: 12,
