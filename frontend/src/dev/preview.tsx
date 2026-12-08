@@ -700,9 +700,20 @@ const PROJECT_DISK = {
   'Dream Car': { agents: { test_case_set_reviewer: { variant: 'Quick Review' } } },
 }
 const CONFIG_BASE = {
+  tb_server_url: 'https://tb.example.com:9443/api/',
   host: '127.0.0.1',
   port: 8010,
   language: 'en',
+  prompts_dir: 'C:/ProgramData/TestBench/prompts',
+  templates_dir: 'C:/ProgramData/TestBench/templates',
+  logging: {
+    console: { log_level: 'INFO', log_format: '%(asctime)s - %(levelname)s: %(message)s' },
+    file: {
+      file_name: 'testbench-ai-service.log',
+      log_level: 'INFO',
+      log_format: '%(asctime)s - %(levelname)8s - %(name)s - %(message)s',
+    },
+  },
   llm_config: {
     extra_models: {
       'gpt-5.5': { provider: 'openai', routing: 'reasoning' },
