@@ -334,6 +334,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   default, prompt), an own value is bold. Clicking it opens a searchable list per provider that
   marks providers without an API key and offers **Inherit** first.
 
+### Removed
+
+- **`max_parallel_groups` of the test idea generator**: the option has had no effect since the
+  ideas are generated in one request through the prompt's step chain, and is no longer accepted.
+  A configuration that still sets it in `[testbench-ai-service.agents.<key>.args]` fails at
+  startup with an unknown-key error: delete the line.
+
 ### Fixed
 
 - Write-back templates and prompt message templates are now rendered in a sandboxed Jinja

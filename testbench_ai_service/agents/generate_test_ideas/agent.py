@@ -26,7 +26,6 @@ from testbench_ai_service.agents.base import Agent
 from testbench_ai_service.agents.generate_test_ideas.context import (
     RequirementAgentData,
     assemble_context,
-    requirement_identifier,
 )
 from testbench_ai_service.agents.generate_test_ideas.loading import (
     gather_theme_context,
@@ -204,15 +203,23 @@ class RequirementAgent(Agent):
             await job.fail(refusal.warnings[0])
             return
 
+        target = WriteTarget(
+            conn=conn,
+            project_key=context.project_key,
+            tov_key=tov_key,
+            user_key=context.user_key,
+            language=context.language,
+            templates_dir=context.templates_dir,
+            agent_key=AGENT_KEY,
+        )
         try:
             await self._generate_for_theme(
                 tree=tree,
                 theme=theme,
                 spec=spec,
                 assignments=assignments,
-                tov_key=tov_key,
+                target=target,
                 context=context,
-                conn=conn,
                 llm_client=llm_client,
             )
         except Exception as error:
@@ -253,9 +260,8 @@ class RequirementAgent(Agent):
         theme: TestThemeNode,
         spec: TestThemeSpecification,
         assignments: list[RequirementAssignment],
-        tov_key: str,
+        target: WriteTarget,
         context: ExecutionContext,
-        conn: TBConnection,
         llm_client: LLMClient,
     ) -> None:
         """Mark the theme as in progress, then gather, generate and write, rolling back on failure.
@@ -269,23 +275,15 @@ class RequirementAgent(Agent):
             theme: The theme node to write into.
             spec: The theme's specification, read before it is marked as in progress.
             assignments: The requirements loaded from the TOV.
-            tov_key: Key of the TOV the theme belongs to.
+            target: Connection, project, TOV, user and templates of the write-back.
             context: The resolved execution context.
-            conn: TestBench connection.
             llm_client: Initialised LLM client.
 
         Raises:
             Exception: Whatever gathering, generation or write-back raised, after the
                 previous description has been restored.
         """
-        target = WriteTarget(
-            conn=conn,
-            project_key=context.project_key,
-            user_key=context.user_key,
-            language=context.language,
-            templates_dir=context.templates_dir,
-            agent_key=AGENT_KEY,
-        )
+        conn = target.conn
         write_back = ThemeWriteBack(
             target=target,
             spec_key=spec.key,
@@ -296,13 +294,12 @@ class RequirementAgent(Agent):
 
         await write_back.started()
         try:
-            requirements = await self._fetch_requirements(assignments, tov_key, conn)
+            requirements = await self._fetch_requirements(assignments, target.tov_key, conn)
             current_job().log(
                 "info",
                 _job_text(context, "requirements_loaded", count=str(len(requirements))),
                 details=[
-                    f"{requirement_identifier(requirement)} {requirement.title}"
-                    for requirement in requirements
+                    f"{requirement.identifier} {requirement.title}" for requirement in requirements
                 ],
             )
             theme_context = await gather_theme_context(
@@ -324,7 +321,6 @@ class RequirementAgent(Agent):
                 await self._create_test_case_sets(
                     test_ideas=test_ideas,
                     theme=theme,
-                    tov_key=tov_key,
                     context=context,
                     target=target,
                     created=created,
@@ -360,7 +356,6 @@ class RequirementAgent(Agent):
         *,
         test_ideas: TestIdeaResult,
         theme: TestThemeNode,
-        tov_key: str,
         context: ExecutionContext,
         target: WriteTarget,
         created: list[CreatedTestCaseSet],
@@ -374,7 +369,6 @@ class RequirementAgent(Agent):
         Args:
             test_ideas: The ideas after :func:`apply_guardrails`.
             theme: The theme the sets are created under.
-            tov_key: Key of the TOV the theme belongs to.
             context: The resolved execution context.
             target: Project, user and templates of the write-back.
             created: Receives every set created, for the rollback.
@@ -384,7 +378,6 @@ class RequirementAgent(Agent):
         try:
             await create_test_case_sets(
                 target=target,
-                tov_key=tov_key,
                 theme_key=theme.base.key,
                 result=test_ideas,
                 created=created,
@@ -447,7 +440,7 @@ class RequirementAgent(Agent):
         ideas = apply_guardrails(
             answer,
             allowed_requirements={
-                requirement_identifier(requirement) for requirement in theme_context.requirements
+                requirement.identifier for requirement in theme_context.requirements
             },
             existing_theme_names=set(theme_context.direct_subtheme_names()),
             max_ideas=self.args.max_ideas_per_theme,

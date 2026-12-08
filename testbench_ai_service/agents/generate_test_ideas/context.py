@@ -80,7 +80,7 @@ def render_requirement(requirement: Requirement, covered_by: list[str] | None = 
     Returns:
         The rendered lines, without a trailing newline.
     """
-    lines = [f"- {requirement_identifier(requirement)}: {requirement.title}"]
+    lines = [f"- {requirement.identifier}: {requirement.title}"]
     attributes = [
         f"{label}: {value}"
         for label, value_of in DETAIL_ATTRIBUTES
@@ -124,8 +124,7 @@ def render_existing_tests(theme_context: ThemeContext) -> str:
 def render_existing_test_case_sets(theme_context: ThemeContext) -> list[str]:
     """One entry per test case set below the theme: its path, short description and links."""
     identifiers = {
-        requirement.key: requirement_identifier(requirement)
-        for requirement in theme_context.requirements
+        requirement.key: requirement.identifier for requirement in theme_context.requirements
     }
     lines = []
     for test_case_set in theme_context.existing_test_case_sets:
@@ -155,11 +154,6 @@ def render_linked_requirements(keys: list[str], identifiers: dict[str, str]) -> 
     outside = len(keys) - len(inside)
     parts = [*inside, f"{outside} outside this theme"] if outside else inside
     return ", ".join(parts)
-
-
-def requirement_identifier(requirement: Requirement) -> str:
-    """The identifier a requirement is shown to the model with, and named by in its answers."""
-    return requirement.external_ref or requirement.key
 
 
 def assemble_context(theme_context: ThemeContext) -> RequirementAgentData:

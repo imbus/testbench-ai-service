@@ -99,6 +99,12 @@ class Requirement(BaseModel):
     documents: list[str]
     external_ref: str | None
 
+    @property
+    def identifier(self) -> str:
+        """The identifier the requirement is shown to the model with, and named by in its
+        answers: its extended ID, or its TestBench key if it has none."""
+        return self.external_ref or self.key
+
     @classmethod
     def from_details(
         cls, assignment: RequirementAssignment, extended: "ExtendedRequirement"

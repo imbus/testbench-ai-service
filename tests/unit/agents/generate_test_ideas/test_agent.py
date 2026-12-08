@@ -20,7 +20,11 @@ from testbench_ai_service.agents.generate_test_ideas.model import (
     TestIdea,
     TestIdeaResult,
 )
-from testbench_ai_service.agents.generate_test_ideas.utils import ThemeWriteBack, WriteTarget
+from testbench_ai_service.agents.generate_test_ideas.utils import (
+    AGENT_KEY,
+    ThemeWriteBack,
+    WriteTarget,
+)
 from testbench_ai_service.jobs.handle import JobHandle, job_scope
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.models.language import LanguageOption
@@ -706,10 +710,11 @@ class TestThemeLockPatch:
             target=WriteTarget(
                 conn=MagicMock(),
                 project_key="10004",
+                tov_key="42",
                 user_key="u1",
                 language=LanguageOption.ENGLISH,
                 templates_dir=context.templates_dir,
-                agent_key=context.agent_key,
+                agent_key=AGENT_KEY,
             ),
             spec_key="s1",
             previous_description=previous_description,
@@ -907,10 +912,6 @@ class TestProgress:
         detail = job.store.get("j1", "u1")
 
         assert (detail.progress.done, detail.progress.total) == (1, 1)
-
-    def test_an_older_config_with_max_parallel_groups_still_loads(self):
-        with pytest.warns(DeprecationWarning, match="deprecated"):
-            assert RequirementAgentArgs(max_parallel_groups=2).max_parallel_groups == 2
 
 
 TB_5 = [5, 0]

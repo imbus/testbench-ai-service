@@ -29,15 +29,6 @@ class RequirementAgentArgs(RmServiceArgs):
             "From TestBench 5.0, also create a test case set below the theme for every idea."
         ),
     )
-    max_parallel_groups: int = Field(
-        default=4,
-        gt=0,
-        deprecated=True,
-        description=(
-            "No longer used: the ideas are generated in one request through the "
-            "prompt's step chain. Still accepted, so an older configuration loads."
-        ),
-    )
 
 
 class ExistingTestCaseSet(BaseModel):

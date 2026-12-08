@@ -9,7 +9,6 @@ from pathlib import Path
 from requests import HTTPError
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
-from testbench_ai_service.agents.generate_test_ideas.context import requirement_identifier
 from testbench_ai_service.agents.generate_test_ideas.model import (
     Requirement,
     TestIdea,
@@ -48,10 +47,11 @@ NAME_MAX_CHARS = 255
 
 @dataclass(frozen=True)
 class WriteTarget:
-    """Where write-back goes and on whose behalf: the project, the user, the templates."""
+    """Where write-back goes and on whose behalf: the project and TOV, the user, the templates."""
 
     conn: TBConnection
     project_key: str
+    tov_key: str
     user_key: str
     language: LanguageOption
     templates_dir: Path
@@ -74,8 +74,8 @@ class ThemeWriteBack:
 
     Every write records the triggering user as reviewer. :meth:`started` locks the
     theme; the other writes leave it locked the way it was before the run: by the
-    user when ``keep_locked``, otherwise not at all. That deviates on purpose from
-    the plain three-state pattern, which always unlocks.
+    user when ``keep_locked``, otherwise not at all -- the ``keep_locked`` variant of
+    the three-state pattern.
 
     Attributes:
         target: Project, user and templates.
@@ -182,10 +182,7 @@ def render_test_ideas(
         return lines
 
     header = [get_translation("requirement.run.ideas_for", language)]
-    header.extend(
-        f"{requirement_identifier(requirement)}: {requirement.title}"
-        for requirement in requirements
-    )
+    header.extend(f"{requirement.identifier}: {requirement.title}" for requirement in requirements)
     entries: list[list[str]] = []
     number = 0
     for group in result.groups:
@@ -256,7 +253,6 @@ def render_test_case_set_description(idea: TestIdea, target: WriteTarget) -> str
 
 async def create_test_case_sets(
     target: WriteTarget,
-    tov_key: str,
     theme_key: str,
     result: TestIdeaResult,
     created: list[CreatedTestCaseSet],
@@ -269,8 +265,7 @@ async def create_test_case_sets(
     caller can roll back what exists when a later step fails.
 
     Args:
-        target: Project, language and templates of the write-back.
-        tov_key: Key of the TOV the theme belongs to.
+        target: Project, TOV, language and templates of the write-back.
         theme_key: Element key of the theme the sets are created under.
         result: The ideas after :func:`apply_guardrails`.
         created: Receives every set created, in order.
@@ -286,7 +281,7 @@ async def create_test_case_sets(
                 create_test_case_set,
                 target.conn,
                 target.project_key,
-                tov_key,
+                target.tov_key,
                 theme_key,
                 name,
                 keep_locked=True,
