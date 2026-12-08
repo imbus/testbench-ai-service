@@ -179,6 +179,11 @@
 .p-datatable .p-datatable-tbody > tr > td {
   border-color: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
+/* A table in a card ends at the card's own edge: a divider under its last
+   row drew a second line just above it (as .card-row does for settings). */
+.card-surface .p-datatable:not(.p-datatable-gridlines) .p-datatable-tbody > tr:last-child > td {
+  border-bottom: none;
+}
 .p-datatable .p-datatable-tbody > tr:hover {
   background: color-mix(in srgb, var(--color-text) 4%, transparent);
 }

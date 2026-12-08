@@ -1,5 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { Button } from 'primereact/button'
+import { Column } from 'primereact/column'
+import { DataTable } from 'primereact/datatable'
 import { Tag } from 'primereact/tag'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -80,6 +82,15 @@ export function ProjectAgents({
     open[agentKey] ?? (hasIssue(agentKey) || hasPending(agentKey))
   const allOpen = keys.length > 0 && keys.every(isOpen)
 
+  const rows = keys.map((agentKey) => ({
+    agentKey,
+    overrides: leafCount(table(valueAt(disk, projectAgentPath(project, agentKey))).args),
+    enabled: effectiveAgent(running, agentKey, project).enabled === true,
+    pending: hasPending(agentKey),
+    expanded: isOpen(agentKey),
+  }))
+  type Row = (typeof rows)[number]
+
   return (
     <div
       data-testid="project-agents"
@@ -122,46 +133,67 @@ export function ProjectAgents({
         </div>
       )}
 
-      {keys.map((agentKey) => {
-        const override = table(valueAt(disk, projectAgentPath(project, agentKey)))
-        const overrides = leafCount(override.args)
-        const enabled = effectiveAgent(running, agentKey, project).enabled === true
-        const pending = hasPending(agentKey)
-        const expanded = isOpen(agentKey)
-        return (
-          <section
-            key={agentKey}
-            className="blueprint card-surface"
-            data-testid={`project-agent-${agentKey}`}
-            style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}
-          >
-            <i className="corner tl" />
-            <i className="corner tr" />
-            <i className="corner bl" />
-            <i className="corner br" />
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                aria-expanded={expanded}
-                aria-controls={`project-agent-body-${agentKey}`}
-                onClick={() => setOpen((current) => ({ ...current, [agentKey]: !expanded }))}
-                style={{
-                  all: 'unset',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  flex: 1,
-                  minWidth: 0,
-                }}
+      {keys.length > 0 && (
+        <div className="blueprint card-surface" style={{ padding: '4px 14px' }}>
+          <i className="corner tl" />
+          <i className="corner tr" />
+          <i className="corner bl" />
+          <i className="corner br" />
+          <DataTable
+            value={rows}
+            dataKey="agentKey"
+            size="small"
+            // Cells read the draft and the expansion state through their
+            // closures; Prime's cell memo would keep showing the old values.
+            cellMemo={false}
+            expandedRows={Object.fromEntries(
+              rows.filter((row) => row.expanded).map((row) => [row.agentKey, true]),
+            )}
+            rowExpansionTemplate={(row: Row) => (
+              <div
+                id={`project-agent-body-${row.agentKey}`}
+                style={{ padding: '0 0 4px 44px', display: 'flex', flexDirection: 'column' }}
               >
-                <span aria-hidden="true" className="tb-expander">
-                  <svg
-                    viewBox="0 0 16 16"
-                    width="14"
-                    height="14"
-                    style={{ transform: expanded ? 'rotate(90deg)' : undefined }}
-                  >
+                <AgentArgsSection
+                  scope={scope}
+                  agentKey={row.agentKey}
+                  disk={disk}
+                  running={running}
+                  issues={issues}
+                  isAdmin={isAdmin}
+                  framed={false}
+                />
+              </div>
+            )}
+            pt={{
+              bodyRow: (options) => {
+                // Prime passes the row's index in `context` at runtime; its
+                // typings only declare `scrollable` there.
+                const index = (options?.context as { index?: number } | undefined)?.index
+                const row = index === undefined ? undefined : rows[index]
+                const props = {
+                  'data-testid': `project-agent-${row?.agentKey}`,
+                  // A disabled agent dims as a whole row, as on the Agents list.
+                  style: { opacity: row?.enabled === false ? 0.6 : 1 },
+                }
+                return props
+              },
+            }}
+          >
+            <Column
+              style={{ width: 32 }}
+              body={(row: Row) => (
+                <button
+                  type="button"
+                  className="tb-expander"
+                  aria-expanded={row.expanded}
+                  aria-controls={`project-agent-body-${row.agentKey}`}
+                  aria-label={`${row.agentKey} · ${t('agentArgs')}`}
+                  onClick={() =>
+                    setOpen((current) => ({ ...current, [row.agentKey]: !row.expanded }))
+                  }
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                     <path
                       d="M6 4l4 4-4 4"
                       fill="none"
@@ -171,45 +203,55 @@ export function ProjectAgents({
                       strokeLinejoin="round"
                     />
                   </svg>
-                </span>
-                <AgentHeading running={running} agentKey={agentKey} project={project} />
-              </button>
-              {!enabled && <Tag severity="secondary" value={t('agentOff')} />}
-              {pending && <Tag severity="warning" value={t('pendingChanges')} />}
-              {overrides > 0 ? (
-                <Tag value={t('overrideCount', { count: overrides })} />
-              ) : (
-                <Tag severity="secondary" value={t('inheritsGlobal')} />
+                </button>
               )}
-              <Link to={`/admin/agents/${encodeURIComponent(agentKey)}`} style={{ fontSize: 12 }}>
-                {t('openAgent')}
-              </Link>
-            </div>
-            {expanded && (
-              <div
-                id={`project-agent-body-${agentKey}`}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  borderTop: '1px solid var(--color-divider)',
-                  marginTop: 6,
-                  paddingTop: 2,
-                }}
-              >
-                <AgentArgsSection
-                  scope={scope}
-                  agentKey={agentKey}
-                  disk={disk}
-                  running={running}
-                  issues={issues}
-                  isAdmin={isAdmin}
-                  framed={false}
-                />
-              </div>
-            )}
-          </section>
-        )
-      })}
+            />
+            <Column
+              header="Agent"
+              body={(row: Row) => (
+                <AgentHeading running={running} agentKey={row.agentKey} project={project} />
+              )}
+            />
+            <Column
+              header={t('agentArgs')}
+              body={(row: Row) => (
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {row.overrides > 0 ? (
+                    <Tag value={t('overrideCount', { count: row.overrides })} />
+                  ) : (
+                    <Tag severity="secondary" value={t('inheritsGlobal')} />
+                  )}
+                  {row.pending && <Tag severity="warning" value={t('pendingChanges')} />}
+                </span>
+              )}
+            />
+            <Column
+              header={t('agentsOn')}
+              style={{ width: 120 }}
+              body={(row: Row) =>
+                row.enabled ? (
+                  <span className="text-muted" style={{ fontSize: 12 }}>
+                    {t('agentsOn')}
+                  </span>
+                ) : (
+                  <Tag severity="secondary" value={t('agentOff')} />
+                )
+              }
+            />
+            <Column
+              style={{ width: 120, textAlign: 'right' }}
+              body={(row: Row) => (
+                <Link
+                  to={`/admin/agents/${encodeURIComponent(row.agentKey)}`}
+                  style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+                >
+                  {t('openAgent')}
+                </Link>
+              )}
+            />
+          </DataTable>
+        </div>
+      )}
     </div>
   )
 }
