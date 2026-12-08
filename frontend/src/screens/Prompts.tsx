@@ -114,7 +114,7 @@ export function Prompts() {
           {t('noPromptTree')}
         </div>
       ) : (
-        <div className="blueprint" style={{ overflowX: 'auto' }}>
+        <div className="blueprint card-surface" style={{ overflowX: 'auto' }}>
           <i className="corner tl" />
           <i className="corner tr" />
           <i className="corner bl" />

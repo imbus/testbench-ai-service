@@ -110,11 +110,20 @@ export function Agents({ isAdmin }: { isAdmin: boolean }) {
         />
       </div>
 
-      {view === 'list' ? (
-        <AgentList keys={keys} disk={disk} running={running} isAdmin={isAdmin} />
-      ) : (
-        <Matrix keys={keys} disk={disk} running={running} isAdmin={isAdmin} />
-      )}
+      <div
+        className="blueprint card-surface"
+        style={{ padding: view === 'list' ? '4px 14px' : 14 }}
+      >
+        <i className="corner tl" />
+        <i className="corner tr" />
+        <i className="corner bl" />
+        <i className="corner br" />
+        {view === 'list' ? (
+          <AgentList keys={keys} disk={disk} running={running} isAdmin={isAdmin} />
+        ) : (
+          <Matrix keys={keys} disk={disk} running={running} isAdmin={isAdmin} />
+        )}
+      </div>
     </div>
   )
 }
