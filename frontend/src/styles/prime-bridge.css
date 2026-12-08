@@ -340,6 +340,11 @@
   border-radius: 12px;
   box-shadow: none;
 }
+/* A card sits on its own ground (white in the light theme), not on the
+   grey its inputs use. */
+.p-card {
+  background: var(--color-card);
+}
 .p-card .p-card-body {
   padding: 13.6px;
 }

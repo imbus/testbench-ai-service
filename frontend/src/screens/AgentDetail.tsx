@@ -16,7 +16,7 @@ import { useForkPrompt } from '../api/mutations'
 import { useConfig, useProjects, usePromptMeta } from '../api/queries'
 import type { ConfigIssue, PromptForkResponse } from '../api/types'
 import { AgentArgsSection } from '../components/AgentArgsSection'
-import { Field } from '../components/Field'
+import { FIELD_COLUMNS, Field } from '../components/Field'
 import { Modal } from '../components/Modal'
 import { ReadOnlyField } from '../components/ReadOnlyField'
 import { ScopeTabs, scopeAddLabels } from '../components/ScopeTabs'
@@ -193,7 +193,11 @@ export function AgentDetail({
         />
       )}
 
-      <div className="blueprint card-surface" data-testid="agent-settings" style={{ padding: '4px 14px' }}>
+      <div
+        className="blueprint card-surface"
+        data-testid="agent-settings"
+        style={{ padding: '4px 14px' }}
+      >
         <i className="corner tl" />
         <i className="corner tr" />
         <i className="corner bl" />
@@ -226,7 +230,7 @@ export function AgentDetail({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(180px, 260px) 1fr',
+            gridTemplateColumns: FIELD_COLUMNS,
             gap: 16,
             padding: '10px 0',
             borderBottom: '1px solid var(--color-divider)',
@@ -236,9 +240,7 @@ export function AgentDetail({
             <div style={{ fontSize: 13, fontFamily: 'var(--font-code)' }}>
               llm_config.agent_models
             </div>
-            <div className="text-muted" style={{ fontSize: 11 }}>
-              {t('agentModelHint')}
-            </div>
+            <div className="field-hint">{t('agentModelHint')}</div>
           </div>
           <div>
             <AgentModelPicker

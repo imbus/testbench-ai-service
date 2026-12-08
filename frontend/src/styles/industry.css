@@ -3,6 +3,10 @@
 :root {
   --color-bg: #ffffff;
   --color-surface: #f6f6f7;
+  /* A card's own ground. White in the light theme, so a card is set off by its
+     hairline frame and the inputs inside it (--color-surface) stand out from
+     it, instead of grey inputs on a grey card. */
+  --color-card: #ffffff;
   --color-text: #1d1f20;
   --color-accent: #5980a6;
   --color-accent-2: #728fab;
@@ -80,6 +84,7 @@
 }
 
 [data-theme='dark'] {
+  --color-card: var(--color-surface);
   --color-success: #5fcf9a;
   --color-warning: #e3b341;
   --color-danger: #f2867e;
@@ -110,10 +115,9 @@ h4 {
    (overflow:hidden); a blueprint wrapper draws its registration marks
    outside the box, so when both classes share a wrapper the frame must
    win. */
-/* A blueprint frame that is a card: raise it off the page background, which
-   in the light theme is the same white as a bare frame. */
+/* A blueprint frame that is a card. */
 .blueprint.card-surface {
-  background: var(--color-surface);
+  background: var(--color-card);
 }
 .blueprint.halftone,
 .blueprint.plate,
@@ -245,6 +249,16 @@ figcaption {
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 .text-muted {
+  color: color-mix(in srgb, var(--color-text) 55%, transparent);
+}
+/* The one-line explanation under a settings label. A block with its own
+   line height: inline at 11px inside the 14px body it took the body's line
+   box, so a wrapped hint read as double-spaced. */
+.field-hint {
+  display: block;
+  font-size: 11px;
+  line-height: 1.35;
+  margin-top: 2px;
   color: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 :focus {

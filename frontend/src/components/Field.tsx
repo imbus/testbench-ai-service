@@ -17,6 +17,14 @@ function asText(value: unknown): string {
   return String(value)
 }
 
+/**
+ * The label column and the control column of every settings row (Field,
+ * ReadOnlyField and the agent screen's model row share it). The label column
+ * grows with the page, so a field's hint fits on one line on a normal screen
+ * instead of wrapping inside a fixed 260px column.
+ */
+export const FIELD_COLUMNS = 'minmax(200px, 2fr) minmax(0, 3fr)'
+
 /** What `GET /config` sends in place of a credential's value. */
 export const REDACTED = '***REDACTED***'
 
@@ -279,7 +287,7 @@ export function Field({
       data-overridden={inheritedFrom === undefined ? 'true' : String(overridden)}
       style={{
         display: 'grid',
-        gridTemplateColumns: 'minmax(180px, 260px) 1fr',
+        gridTemplateColumns: FIELD_COLUMNS,
         gap: 16,
         padding: '10px 0',
         borderBottom: '1px solid var(--color-divider)',
@@ -298,9 +306,7 @@ export function Field({
         >
           {spec.label ?? lastSegment(spec.key)}
         </label>
-        <span className="text-muted" style={{ fontSize: 11 }}>
-          {spec.hint}
-        </span>
+        <span className="field-hint">{spec.hint}</span>
       </div>
       <div
         style={{
