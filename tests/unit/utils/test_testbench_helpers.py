@@ -186,12 +186,34 @@ class TestParameterCombinationsAsStr:
         tcs = _make_param_combo_tcs({"tc1": tc})
         assert "MY-TC" in parameter_combinations_as_str(tcs)
 
-    def test_empty_test_cases_returns_header_and_separator_only(self):
+    def test_multiple_test_cases_produce_one_row_each(self):
+        tc1 = _make_param_tc("TC1", [_make_param("A", value="1"), _make_param("B", value="2")])
+        tc2 = _make_param_tc("TC2", [_make_param("A", value="3"), _make_param("B", value="4")])
+        result = parameter_combinations_as_str(_make_param_combo_tcs({"tc1": tc1, "tc2": tc2}))
+        assert "| uniqueID | ${A} | ${B} |" in result
+        assert "| TC1 | 1 | 2 |" in result
+        assert "| TC2 | 3 | 4 |" in result
+
+    def test_missing_param_in_some_test_cases_produces_empty_cell(self):
+        tc1 = _make_param_tc("TC1", [_make_param("A", value="1")])
+        tc2 = _make_param_tc("TC2", [_make_param("B", value="2")])
+        result = parameter_combinations_as_str(_make_param_combo_tcs({"tc1": tc1, "tc2": tc2}))
+        assert "| TC1 | 1 |  |" in result
+        assert "| TC2 |  | 2 |" in result
+
+    def test_parameters_whose_values_are_all_none_still_produce_a_table(self):
+        tc = _make_param_tc("TC1", [_make_param("X", value=None)])
+        result = parameter_combinations_as_str(_make_param_combo_tcs({"tc1": tc}))
+        assert "| TC1 |  |" in result
+
+    def test_no_test_cases_returns_empty_string(self):
         tcs = _make_param_combo_tcs({})
-        result = parameter_combinations_as_str(tcs)
-        lines = result.splitlines()
-        # Only header and separator when no rows
-        assert len(lines) == 2
+        assert parameter_combinations_as_str(tcs) == ""
+
+    def test_test_cases_without_parameters_return_empty_string(self):
+        tc = _make_param_tc("TC1", [])
+        tcs = _make_param_combo_tcs({"tc1": tc})
+        assert parameter_combinations_as_str(tcs) == ""
 
     def test_none_param_value_becomes_empty_string(self):
         p = _make_param("X", value=None)

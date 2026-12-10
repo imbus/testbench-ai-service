@@ -127,7 +127,9 @@ tcs.test_cases     # dict[TC-UID, TestCaseDetails] = <TC-UID>.json
 ```
 
 The models are in `testbench2robotframework.json_reader` / `.model`. `test_case_set_as_str`
-and `parameter_combinations_as_str` (`utils/testbench_helpers.py`) turn them into prompt text.
+and `parameter_combinations_as_str` (`utils/testbench_helpers.py`) turn them into prompt text;
+`parameter_combinations_as_str` returns `""` when no test case has a parameter, so a template's
+`{% if agent.parameter_combinations %}` takes its else branch.
 The report is a snapshot: read the **current** spec right before writing it
 (`get_test_case_set_details`), not from the report.
 

@@ -10,61 +10,6 @@ from testbench_ai_service.agents.test_case_set_describer.utils import (
 )
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.testbench import SpecificationDetailsForUpdate
-from testbench_ai_service.utils.testbench_helpers import parameter_combinations_as_str
-
-
-class _DummyParameter:
-    def __init__(self, name: str, value: str):
-        self.name = name
-        self.value = value
-
-
-class _DummyTestCase:
-    def __init__(self, unique_id: str, parameters: list):
-        self.uniqueID = unique_id
-        self.parameters = parameters
-
-
-class _DummyTestCaseSet:
-    def __init__(self, test_cases: dict):
-        self.test_cases = test_cases
-
-
-class TestParameterCombinationsAsStr:
-    """Tests for ``parameter_combinations_as_str``."""
-
-    def test_single_test_case_single_param_produces_correct_headers_and_row(self):
-        tc = _DummyTestCase("TC1", [_DummyParameter("ParamA", "ValueA")])
-        result = parameter_combinations_as_str(_DummyTestCaseSet({"tc1": tc}))
-        assert "| uniqueID | ${ParamA} |" in result
-        assert "| TC1 | ValueA |" in result
-
-    def test_multiple_test_cases_multiple_params(self):
-        tc1 = _DummyTestCase("TC1", [_DummyParameter("A", "1"), _DummyParameter("B", "2")])
-        tc2 = _DummyTestCase("TC2", [_DummyParameter("A", "3"), _DummyParameter("B", "4")])
-        result = parameter_combinations_as_str(_DummyTestCaseSet({"tc1": tc1, "tc2": tc2}))
-        assert "| uniqueID | ${A} | ${B} |" in result
-        assert "| TC1 | 1 | 2 |" in result
-        assert "| TC2 | 3 | 4 |" in result
-
-    def test_missing_param_in_some_test_cases_produces_empty_cell(self):
-        tc1 = _DummyTestCase("TC1", [_DummyParameter("A", "1")])
-        tc2 = _DummyTestCase("TC2", [_DummyParameter("B", "2")])
-        result = parameter_combinations_as_str(_DummyTestCaseSet({"tc1": tc1, "tc2": tc2}))
-        assert "| uniqueID | ${A} | ${B} |" in result
-        assert "| TC1 | 1 |  |" in result
-        assert "| TC2 |  | 2 |" in result
-
-    def test_no_test_cases_returns_header_and_separator_only(self):
-        result = parameter_combinations_as_str(_DummyTestCaseSet({}))
-        assert result.startswith("| uniqueID |")
-        assert len(result.strip().splitlines()) == 2  # header + separator
-
-    def test_empty_parameters_produces_id_only_columns(self):
-        tc = _DummyTestCase("TC1", [])
-        result = parameter_combinations_as_str(_DummyTestCaseSet({"tc1": tc}))
-        assert "| uniqueID |" in result
-        assert "| TC1 |" in result
 
 
 class TestPatchDescriptionGenerationStarted:
