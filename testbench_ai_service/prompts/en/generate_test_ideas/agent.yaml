@@ -18,6 +18,12 @@ variants:
   - name: "Test Ideas"
     description: "Derives test ideas from the requirements and their context, structured like a TestBench test structure: test cases, grouped under test themes where they share a topic, each with a telling name and a detailed, structured description: objective, preconditions, approach, checks, expected result, existing coverage, and open assumptions."
     model: "gpt-5.5"
+    vars:
+      test_case_template:
+        name: "Test case description template"
+        description: "Optional template for the description of each generated test case: its sections, their labels and order, and a hint per section on what goes there. When set, it replaces the built-in structure (objective, preconditions, approach, checks, expected result, existing coverage, assumptions)."
+        value_type: "text"
+        required: false
     steps:
       - name: "grouping"
         messages:

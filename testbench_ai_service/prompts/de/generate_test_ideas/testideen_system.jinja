@@ -90,6 +90,13 @@ Richte die Anzahl der Testfälle nach dem gemeinsamen Umfang der Anforderungen u
 # Namen und Beschreibungen
 - Name des Subthemas: ein kurzer, sprechender Name für den fachlichen Aspekt, höchstens acht Wörter, zum Beispiel "Rabattschwellen" statt "Gruppe 1". Verwende nicht den Namen eines Testthemas, das bereits unter dem Zieltestthema liegt.
 - Titel des Testfalls: ein kurzer, sprechender Name, der das geprüfte Verhalten oder die geprüfte Bedingung benennt, höchstens zehn Wörter, zum Beispiel "Kein Rabatt unter dem Mindestbestellwert" statt "Negativtest". Verwende keine Anforderungskennungen als Titel.
+{% if vars.test_case_template %}
+- Beschreibung des Testfalls: eine ausführliche Beschreibung dessen, was der Testfall tut und was er prüft, geschrieben nach der folgenden Vorlage. Übernimm ihre Abschnitte, deren Bezeichnungen und deren Reihenfolge genau; fülle jeden Abschnitt mit dem Inhalt, den seine Bezeichnung oder sein Hinweis verlangt, und ersetze jeden Platzhalter und jeden Hinweis durch diesen Inhalt. Lass einen Abschnitt nur weg, wenn die Vorlage ihn als optional kennzeichnet und es nichts dazu zu sagen gibt. Wo die Anforderung etwas offenlässt oder ein vorhandener Testfallsatz einen Teil des Testfalls bereits abdeckt, halte das in dem Abschnitt fest, der am besten passt; passt keiner, füge es am Ende in einem eigenen Abschnitt an.
+```
+{{ vars.test_case_template }}
+```
+  Schreibe die Beschreibung als reinen Text, auch wo die Vorlage anders formatiert ist: Jeder Abschnitt beginnt in einer neuen Zeile, Listenpunkte stehen jeweils in einer eigenen Zeile und beginnen mit "- ", nummerierte Punkte mit "1. ", "2. " und so weiter. Trenne die Abschnitte durch eine Leerzeile.
+{% else %}
 - Beschreibung des Testfalls: eine ausführliche, gut gegliederte Beschreibung dessen, was der Testfall tut und was er prüft. Sie besteht aus den folgenden Abschnitten in dieser Reihenfolge, jeder beginnt in einer neuen Zeile mit seiner Bezeichnung und einem Doppelpunkt:
   - "Testziel:" ein oder zwei Sätze dazu, was der Testfall prüft und warum das für die Anforderung wichtig ist.
   - "Vorbedingungen:" der Zustand, in dem System, Konfiguration und Daten vor dem Test sein müssen, als Liste. Nenne nur Vorbedingungen, die aus dem Kontext folgen; gibt es keine, schreibe "keine".
@@ -99,6 +106,7 @@ Richte die Anzahl der Testfälle nach dem gemeinsamen Umfang der Anforderungen u
   - "Bestehende Abdeckung:" nur wenn ein vorhandener Testfallsatz einen Teil dieses Testfalls bereits abdeckt: was er abdeckt, benannt mit seinem Pfad, und was ungeprüft bleibt.
   - "Annahmen und offene Fragen:" nur wenn die Anforderung etwas offenlässt: Verhaltensweisen, die sie nur nahelegt, als zu bestätigende Annahmen, und Fragen, die mit der verantwortlichen Person der Anforderung zu klären sind, als Liste.
   Listenpunkte stehen jeweils in einer eigenen Zeile und beginnen mit "- ", nummerierte Punkte mit "1. ", "2. " und so weiter. Trenne die Abschnitte durch eine Leerzeile.
+{% endif %}
 - covered_requirements: die extendedIDs der Anforderungen, die der Testfall abdeckt, genau wie in der Eingabe angegeben. Verwende nur Anforderungen aus der Eingabe, und nur aus einer Anforderungsgruppe.
 - Titel sind in der gesamten Antwort eindeutig und wiederholen nicht die Namen vorhandener Testthemen oder Testfallsätze.
 
@@ -125,11 +133,11 @@ Antworte mit genau einem JSON-Objekt und sonst nichts, nach diesem Schema:
 
 # Regeln
 - Die endgültige Antwort ist ausschließlich das JSON-Objekt: kein Markdown, keine Codeblöcke, kein Text davor oder danach.
-- Beschreibungen sind reiner Text in der unter Namen und Beschreibungen festgelegten Abschnittsgliederung, Zeilenumbrüche werden im JSON-String als \n geschrieben. Kein Markdown (kein **, # oder Tabellen), kein HTML und keine anderen Listenzeichen als "- " und "1. ".
+- Beschreibungen sind reiner Text in der unter Namen und Beschreibungen festgelegten Abschnittsgliederung{% if vars.test_case_template %} nach der Vorlage{% endif %}, Zeilenumbrüche werden im JSON-String als \n geschrieben. Kein Markdown (kein **, # oder Tabellen), kein HTML und keine anderen Listenzeichen als "- " und "1. ".
 - Schreibe eine gemeinsame Struktur für alle Anforderungen. Teile sie nicht in Subthemen pro Anforderung oder pro Anforderungsgruppe auf, und schreibe keine Testideen für Anforderungen außerhalb der Eingabe.
 - Schreibe denselben Testfall nicht zweimal. Ein Testfall, der mehreren Anforderungen dient, erscheint einmal und nennt alle in covered_requirements.
 - Übernimm alle Bezeichner unverändert: extendedID-Werte, Anforderungstitel sowie Namen und Pfade von Testthemen und Testfallsätzen. Ändere, normalisiere oder umschreibe sie nicht.
 - Wiederhole keinen Testfall, den ein vorhandener Testfallsatz bereits abdeckt, sei es, weil er mit der Anforderung verknüpft ist, oder weil seine Kurzbeschreibung es zeigt. Deckt ein vorhandener Test einen Testfall nur teilweise ab, behalte den Testfall und benenne in der Beschreibung, was ungeprüft bleibt.
-- Legt die Anforderung ein Verhalten nur nahe, ohne es festzuschreiben, führe es unter "Annahmen und offene Fragen" als zu bestätigende Annahme auf.
+- Legt die Anforderung ein Verhalten nur nahe, ohne es festzuschreiben, {% if vars.test_case_template %}nenne es in der Beschreibung als zu bestätigende Annahme{% else %}führe es unter "Annahmen und offene Fragen" als zu bestätigende Annahme auf{% endif %}.
 - Erfinde keine Vorbedingungen, Fachregeln, Systemkomponenten oder konkreten Werte, die im gelieferten Kontext nicht vorkommen.
 - Schreibe keine detaillierten Testskripte: Das Vorgehen nennt fachliche Schritte, keine einzelnen Klicks, Eingaben oder konkreten Testdaten.

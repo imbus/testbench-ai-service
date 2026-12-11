@@ -92,3 +92,44 @@ def test_the_ideas_step_reads_the_grouping(language):
     assert "<requirement_groups>\nGroup 1: REQ-42, REQ-43\n</requirement_groups>" in (
         prompt.messages[1].content
     )
+
+
+#: The built-in description section each language's ideas step names first.
+FIRST_SECTION = {"en": '"Objective:"', "de": '"Testziel:"'}
+TEMPLATE = "Purpose:\n<what is tested>\n\nSteps:\n<numbered actions>"
+
+
+def _ideas_system_message(language: str, variables: dict[str, str] | None = None) -> str:
+    prompt = build_prompt(
+        PromptConfig(file=_prompt(language), vars=variables),
+        SAMPLE,
+        step=_chain(language)[-1],
+        step_outputs={GROUPING[language]: "Group 1: REQ-42, REQ-43"},
+    )
+    return prompt.messages[0].content
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_the_ideas_step_offers_an_optional_test_case_template(language):
+    variant = get_prompt_variant(get_prompt_definition(_prompt(language)), None)
+
+    variable = variant.vars["test_case_template"]
+    assert variable.value_type == "text"
+    assert not variable.required
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_without_a_template_the_description_keeps_the_built_in_sections(language):
+    content = _ideas_system_message(language)
+
+    assert FIRST_SECTION[language] in content
+    assert "\n\n\n" not in content
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_a_template_replaces_the_built_in_sections(language):
+    content = _ideas_system_message(language, {"test_case_template": TEMPLATE})
+
+    assert TEMPLATE in content
+    assert FIRST_SECTION[language] not in content
+    assert "\n\n\n" not in content

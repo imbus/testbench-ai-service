@@ -18,6 +18,12 @@ variants:
   - name: "Testideen"
     description: "Leitet Testideen aus den Anforderungen und ihrem Kontext ab, strukturiert wie eine Teststruktur in TestBench: Testfälle, bei gemeinsamem Thema unter Testthemen gruppiert, jeweils mit sprechendem Namen und einer ausführlichen, gegliederten Beschreibung: Testziel, Vorbedingungen, Vorgehen, Prüfpunkte, erwartetes Ergebnis, bestehende Abdeckung und offene Annahmen."
     model: "gpt-5.5"
+    vars:
+      test_case_template:
+        name: "Vorlage für die Testfallbeschreibung"
+        description: "Optionale Vorlage für die Beschreibung jedes erzeugten Testfalls: ihre Abschnitte, deren Bezeichnungen und Reihenfolge und je Abschnitt ein Hinweis, was hineingehört. Ist sie gesetzt, ersetzt sie die eingebaute Gliederung (Testziel, Vorbedingungen, Vorgehen, Prüfpunkte, erwartetes Ergebnis, bestehende Abdeckung, Annahmen)."
+        value_type: "text"
+        required: false
     steps:
       - name: "gruppierung"
         messages:

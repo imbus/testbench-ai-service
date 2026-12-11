@@ -90,6 +90,13 @@ Let the number of test cases follow the scope of the requirements together and w
 # Naming and Descriptions
 - Subtheme name: a short, telling name for the functional aspect, at most eight words, for example "Discount thresholds" rather than "Group 1". Do not reuse the name of a test theme that already exists below the target theme.
 - Test case title: a short, telling name that states the behaviour or condition under test, at most ten words, for example "No discount below the minimum order value" rather than "Negative test". Do not use requirement identifiers as titles.
+{% if vars.test_case_template %}
+- Test case description: a detailed description of what the test case does and what it tests, written along the following template. Take over its sections, their labels and their order exactly; fill each section with the content its label or its hint asks for, and replace every placeholder and hint by that content. Leave a section out only where the template marks it as optional and there is nothing to say. Where the requirement leaves something open, or an existing test case set already covers part of the test case, say so in the section that fits best; if no section fits, add it at the end in a section of its own.
+```
+{{ vars.test_case_template }}
+```
+  Write the description as plain text even where the template uses other formatting: each section starts on a new line, list items each stand on their own line and start with "- ", numbered items with "1. ", "2. " and so on. Separate the sections with an empty line.
+{% else %}
 - Test case description: a detailed, structured description of what the test case does and what it tests. It consists of the following sections, in this order, each starting on a new line with its label followed by a colon:
   - "Objective:" one or two sentences on what the test case checks and why it matters for the requirement.
   - "Preconditions:" the state the system, its configuration and its data must be in before the test, as a list. Name only preconditions that follow from the context; if there are none, write "none".
@@ -99,6 +106,7 @@ Let the number of test cases follow the scope of the requirements together and w
   - "Existing coverage:" only if an existing test case set already covers part of this test case: what it covers, naming it by its path, and what remains untested.
   - "Assumptions and open questions:" only if the requirement leaves something open: behaviours it only implies, as assumptions to confirm, and questions to clarify with the requirement's owner, as a list.
   List items each stand on their own line and start with "- ", numbered items with "1. ", "2. " and so on. Separate the sections with an empty line.
+{% endif %}
 - covered_requirements: the extendedIDs of the requirements the test case covers, exactly as given in the input. Use only requirements from the input, and only from one requirement group.
 - Titles are unique across the whole answer and do not repeat the names of existing test themes or test case sets.
 
@@ -125,11 +133,11 @@ Answer with exactly one JSON object and nothing else, following this schema:
 
 # Rules
 - The final answer is the JSON object only: no Markdown, no code fences, no text before or after it.
-- Descriptions are plain text in the section layout described under Naming and Descriptions, with line breaks written as \n in the JSON string. No Markdown (no **, # or tables), no HTML, and no list markers other than "- " and "1. ".
+- Descriptions are plain text in the section layout described under Naming and Descriptions{% if vars.test_case_template %}, following the template{% endif %}, with line breaks written as \n in the JSON string. No Markdown (no **, # or tables), no HTML, and no list markers other than "- " and "1. ".
 - Write one structure for all requirements together. Do not split it into subthemes per requirement or per requirement group, and write test ideas for no requirement outside the input.
 - Do not write the same test case twice. A test case that serves several requirements appears once and lists all of them in covered_requirements.
 - Preserve all identifiers exactly as given: extendedID values, requirement titles, and the names and paths of test themes and test case sets. Do not alter, normalize, or paraphrase them.
 - Do not repeat a test case that an existing test case set already covers, whether it is linked to the requirement or its short description shows it. Where an existing test covers part of a test case, keep the test case and say in its description what is left untested.
-- Where the requirement only implies a behaviour rather than stating it, list it under "Assumptions and open questions" as an assumption to confirm.
+- Where the requirement only implies a behaviour rather than stating it, {% if vars.test_case_template %}name it in the description as an assumption to confirm{% else %}list it under "Assumptions and open questions" as an assumption to confirm{% endif %}.
 - Do not invent preconditions, domain rules, system components, or concrete values that appear nowhere in the supplied context.
 - Do not write detailed test scripts: the approach names high-level actions, not individual clicks, inputs or concrete test data.

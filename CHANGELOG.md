@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- **Test case description template** for the test idea generator (`requirement`): the
+  `Test Ideas` variant takes an optional prompt variable `test_case_template`. When it is set,
+  every generated test case description follows its sections, labels and order instead of the
+  built-in structure. Documented in `docs/agents/generate-test-ideas.md`.
 - **Agent variables in the console**: an agent's `args` table (for example `max_requirements`
   or `rm_service_url`) can be edited on the agent screen, globally and per project, with a
   control per key typed from the agent's `ARGS_CLASS`. **Agent variables** on a project card
