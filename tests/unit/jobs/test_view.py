@@ -72,7 +72,7 @@ def store(app):
 def _create(store, job_id: str, user_key: str) -> None:
     store.create(
         job_id,
-        agent_key="coverage_checker",
+        agent_key="requirement",
         user_key=user_key,
         project_key="p",
         project_name="P",
@@ -158,7 +158,7 @@ def test_ticket_requires_auth(app, store):
 
 def test_ticket_opens_page_and_data(client, store):
     _create(store, "j1", "1")
-    store.set_report("j1", "coverage_checker", {"aspects": [{"aspect": "a", "status": "covered"}]})
+    store.set_report("j1", "requirement", {"aspects": [{"aspect": "a", "status": "covered"}]})
     ticket = _ticket(client, "j1")["view_token"]
 
     redirect = client.get("/jobs/j1/view", params={"view_token": ticket}, follow_redirects=False)

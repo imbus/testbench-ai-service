@@ -11,7 +11,7 @@ const fetchMock = vi.mocked(apiFetch)
 
 const summary = (status: JobStatus): JobSummary => ({
   job_id: 'j1',
-  agent_key: 'coverage_checker',
+  agent_key: 'requirement',
   project_key: 'p-1',
   project_name: 'Shop',
   root_key: null,

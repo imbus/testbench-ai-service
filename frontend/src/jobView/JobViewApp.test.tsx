@@ -7,7 +7,7 @@ import { i18n } from '../i18n'
 
 const JOB: JobDetail = {
   job_id: 'j1',
-  agent_key: 'coverage_checker',
+  agent_key: 'requirement',
   project_key: 'p-1',
   project_name: 'Shop',
   root_key: 'REQ-1',
@@ -51,7 +51,7 @@ afterEach(() => {
 test('shows the job as the console does, under the console header', async () => {
   respond(200, JOB)
   renderPage({ dataUrl: '/jobs/j1/view/data' })
-  expect(await screen.findByRole('heading', { name: 'coverage_checker' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'requirement' })).toBeInTheDocument()
   expect(screen.getByText('TestBench unreachable')).toBeInTheDocument()
   expect(screen.getByText('AI Service')).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledWith('/jobs/j1/view/data', expect.anything())
@@ -149,6 +149,6 @@ test('a failed sign-in stays on the page and says why', async () => {
 test('offers no sign-in when the console is switched off', async () => {
   respond(200, JOB)
   renderPage({ dataUrl: '/jobs/j1/view/data' })
-  await screen.findByRole('heading', { name: 'coverage_checker' })
+  await screen.findByRole('heading', { name: 'requirement' })
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
 })

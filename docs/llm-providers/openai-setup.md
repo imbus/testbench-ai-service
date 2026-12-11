@@ -28,7 +28,7 @@ The service only sends requests to two OpenAI endpoints, so a key with **Restric
 
 | Permission | Value | Endpoint | Needed by |
 |---|---|---|---|
-| **Responses API** | Write | `POST /v1/responses` | Test Case Set Reviewer, Test Case Set Describer, Defect Explainer, Test Idea Generator, Link Finder, Coverage Checker, and prompt test runs in the web console |
+| **Responses API** | Write | `POST /v1/responses` | Test Case Set Reviewer, Test Case Set Describer, Defect Explainer, Test Idea Generator, and prompt test runs in the web console |
 | **Model capabilities** | Request | `POST /v1/embeddings` | Test Planner, only with embedding provider `openai` |
 
 The service does not list models, upload files, use vector stores, assistants or batches, and does not store responses at OpenAI (`store=false`). The Test Planner with embedding provider `local` or `azure_openai` makes no calls with this key.

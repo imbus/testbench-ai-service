@@ -148,8 +148,6 @@ Opt-in (not part of the default agents, enable it in the `config.toml`):
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | [`requirement`](generate-test-ideas.md) | AI-generated test ideas for the requirements assigned below a test theme. Results are added to the description of the test theme; from TestBench 5.0 every idea also becomes a test case set. |
 | [`test_planner`](test-planner.md)     | Plans the most diverse test selection of a cycle via embeddings: sets the selected test cases to Planned and logs the result. |
-| [`coverage_checker`](coverage-checker.md) | Checks whether the tests linked to a requirement prove all its aspects. Results are added to the review comment of every linked test case set. |
-| [`link_finder`](link-finder.md) | Finds test case sets that test a requirement but are not linked to it. Every candidate gets a hint in its review comment; links are never set. |
 | [`link_checker`](link-checker.md) | Checks whether a test case set tests the requirements linked to it. Findings and suggestions are written to the set's review comment; links are never changed. |
 
 ---
@@ -274,14 +272,14 @@ The request needs the same `Authorization` header as the agent endpoints. Exampl
 ```json
 {
   "job_id": "7f3a9c1e5b2d4e8f9a0b1c2d3e4f5a6b",
-  "agent_key": "coverage_checker",
+  "agent_key": "requirement",
   "project_key": "PRJ-1",
   "project_name": "Dream Car",
-  "root_key": "REQ-12",
-  "root_uid": "iTB-RQ-1234",
+  "root_key": "TS-12",
+  "root_uid": "iTB-TS-1234",
   "item_ids": [],
   "status": "running",
-  "progress": {"done": 3, "total": 7, "text": "Interpreting test case sets"},
+  "progress": {"done": 1, "total": 3, "text": "Generating test ideas"},
   "error": null,
   "warnings": [],
   "report_type": null,
@@ -295,17 +293,17 @@ The request needs the same `Authorization` header as the agent endpoints. Exampl
       "done": null,
       "total": null,
       "lines": [
-        {"at": "2026-10-22T09:14:03Z", "level": "info", "message": "Agent started | agent='coverage_checker' | project='Dream Car'"}
+        {"at": "2026-10-22T09:14:03Z", "level": "info", "message": "Agent started | agent='requirement' | project='Dream Car'"}
       ],
       "dropped": 0
     },
     {
-      "name": "Interpreting test case sets",
+      "name": "Generating test ideas",
       "status": "running",
       "started_at": "2026-10-22T09:14:09Z",
       "finished_at": null,
-      "done": 3,
-      "total": 7,
+      "done": 1,
+      "total": 3,
       "lines": [],
       "dropped": 0
     }
@@ -337,7 +335,7 @@ Poll every 2 to 3 seconds until `status` is `succeeded` or `failed`.
 
 ### Steps
 
-A job is divided into steps, like a CI run. Every job starts with **Prepare** and **Run agent**; after that, each new progress `text` of the agent starts a new step, so the steps are the agent's phases (for the coverage checker: splitting the requirement into aspects, interpreting test case sets, explaining gaps). A new step ends the previous one as `succeeded`.
+A job is divided into steps, like a CI run. Every job starts with **Prepare** and **Run agent**; after that, each new progress `text` of the agent starts a new step, so the steps are the agent's phases (for the test idea generator: loading requirements, generating test ideas, writing back). A new step ends the previous one as `succeeded`.
 
 | Field                        | Description                                                                                              |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -370,7 +368,7 @@ It then opens `<service URL>{view_path}?view_token={view_token}` in the browser.
 
 - The ticket works **once** and only within `expires_in` seconds (2 minutes). A ticket presented for another job is used up as well.
 - Redeeming it opens a view session for this job and user, kept for 8 hours in an HttpOnly cookie that is only sent to the job's view path. The browser is then redirected to the same path without the ticket, so it does not stay in the address bar or the browser history.
-- The page shows the job as the web console's job page does: status, the [steps](#steps) (each folds open to its log; the toggle is orange while the step runs, red when it failed and green when it succeeded; running and failed steps are open from the start; the logs can be searched), error, warnings and the report, the coverage checker's and link finder's reports in their own views and any other report [laid out from its shape](#reports-without-a-view). It updates itself every 3 seconds while the job runs.
+- The page shows the job as the web console's job page does: status, the [steps](#steps) (each folds open to its log; the toggle is orange while the step runs, red when it failed and green when it succeeded; running and failed steps are open from the start; the logs can be searched), error, warnings and the report, [laid out from its shape](#reports-without-a-view). It updates itself every 3 seconds while the job runs.
 - With the web console enabled, *Sign in* in the top bar signs in to the console and opens the same job there. A user already signed in to the console goes straight to it.
 - The JWT never reaches the browser. Tickets and view sessions live in memory, so a service restart ends them; a new click in the plugin opens a new link.
 
@@ -380,20 +378,13 @@ An expired or reused link shows a page asking to open the job again from TestBen
 
 `report_type` names the schema of `report`; the service stores the report as JSON and returns it unchanged. The plugin renders it; the [job page](#job-page-in-the-browser) shows it as the web console does.
 
-| `report_type`      | `report`                                                                                                  |
-| ------------------ | --------------------------------------------------------------------------------------------------------- |
-| `coverage_checker` | The [Coverage Checker](coverage-checker.md#report)'s `CoverageResult`.                                    |
-| `link_finder`      | The [Link Finder](link-finder.md#report)'s `LinkFinderResult`; not yet agreed on with the plugin.          |
-
-:::caution
-The report schemas are a contract with the plugin. A change to one, for example to `CoverageResult`, is a breaking change.
-:::
+None of the built-in agents writes a report at the moment. A report schema is a contract with the plugin: once one is in use, a change to it is a breaking change.
 
 Agents without a report type still have a job with status and progress, but `report_type` and `report` stay `null`.
 
 #### Reports without a view
 
-The web console and the job page have a view of their own for the report types above. Any other report, for example a [custom agent](custom-agent.md)'s, is laid out from the shape of its JSON; no schema is required:
+The web console and the job page lay out every report, for example a [custom agent](custom-agent.md)'s, from the shape of its JSON; no schema is required:
 
 | In the report                                   | Shown as                                                                                   |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -422,8 +413,6 @@ Allowed project roles and required API token permissions differ per agent. See e
 - [Defect Explainer](defect-explainer.md#authorization)
 - [Test Idea Generator](generate-test-ideas.md#authorization)
 - [Test Planner](test-planner.md#authorization)
-- [Link Finder](link-finder.md#authorization)
-- [Coverage Checker](coverage-checker.md#authorization)
 
 The permissions an OpenAI API key needs per agent are listed in [OpenAI Setup](../llm-providers/openai-setup.md#restrict-the-keys-permissions).
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from pydantic import BaseModel, Field
 
-from testbench_ai_service.agents.link_finder.model import LinkFinderArgs
+from testbench_ai_service.agents.generate_test_ideas.model import RequirementAgentArgs
 from testbench_ai_service.agents.test_planner.model import TestPlannerArgs
 from testbench_ai_service.models.agent import AgentArgs
 from testbench_ai_service.models.config import AgentConfig, PromptConfig
@@ -98,7 +98,7 @@ class TestDescribeArgsSchema:
         assert fields["cluster_threshold"].type == "number"
 
     def test_fields_keep_schema_order(self):
-        names = [field.name for field in describe_args_schema(LinkFinderArgs.model_json_schema())]
+        names = [field.name for field in describe_args_schema(RequirementAgentArgs.model_json_schema())]
 
         assert names[:4] == ["rm_service_url", "rm_username", "rm_password", "rm_projects"]
 
@@ -118,11 +118,11 @@ def _agent(class_path: str) -> AgentConfig:
 class TestDescribeAgentArgs:
     def test_a_built_in_agent_with_args(self):
         schema = describe_agent_args(
-            _agent("testbench_ai_service.agents.link_finder.agent.LinkFinder")
+            _agent("testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent")
         )
 
         assert schema.available is True
-        assert "max_candidates" in _by_name(schema.fields)
+        assert "max_requirements" in _by_name(schema.fields)
 
     def test_an_agent_that_declares_no_args_has_no_fields(self):
         schema = describe_agent_args(
@@ -156,11 +156,11 @@ class TestRoute:
 
         app = make_app(
             agents={
-                "link_finder": {
+                "requirement": {
                     "enabled": False,
-                    "endpoint_path": "/link-candidates",
-                    "class_path": "testbench_ai_service.agents.link_finder.agent.LinkFinder",
-                    "prompt": {"file": "link_finder/prompt.yaml"},
+                    "endpoint_path": "/requirement-test-ideas",
+                    "class_path": "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent",
+                    "prompt": {"file": "generate_test_ideas/prompt.yaml"},
                 }
             }
         )
@@ -169,9 +169,9 @@ class TestRoute:
                 client.post("/admin/api/session", json={"username": "a", "password": "pw"})
             body = client.get("/admin/api/agents/args").json()
 
-        fields = _by_name_dicts(body["agents"]["link_finder"]["fields"])
-        assert fields["max_candidates"]["type"] == "integer"
-        assert fields["max_candidates"]["default"] == 15
+        fields = _by_name_dicts(body["agents"]["requirement"]["fields"])
+        assert fields["create_test_case_sets"]["type"] == "boolean"
+        assert fields["create_test_case_sets"]["default"] is True
         assert fields["rm_password"]["secret"] is True
 
 

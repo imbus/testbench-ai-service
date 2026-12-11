@@ -298,55 +298,18 @@ const JOBS = [
   {
     ...JOB_BASE,
     job_id: 'j1',
-    agent_key: 'coverage_checker',
+    agent_key: 'requirement',
     item_ids: ['REQ-42'],
     status: 'succeeded',
-    warnings: ['Testfallset „Login › Passwort vergessen“ ist nicht freigegeben.'],
-    report_type: 'coverage_checker',
+    warnings: ['Testthema „Login › Passwort vergessen“ ist gesperrt.'],
     created_at: '2026-09-10T10:41:57+00:00',
     updated_at: '2026-09-10T10:42:38+00:00',
     finished_at: '2026-09-10T10:42:38+00:00',
-    report: {
-      requirement_key: 'REQ-42',
-      aspects: [
-        ['a1', 'covered', 'Ein falsches Passwort erhöht den Fehlerzähler.', 'TS-7', 'TC-12'],
-        ['a2', 'covered', 'Nach dem dritten Fehlversuch wird das Konto gesperrt.', 'TS-8', 'TC-14'],
-        [
-          'a3',
-          'weak',
-          'Ein gesperrter Nutzer sieht einen Hinweis mit der Wartezeit.',
-          'TS-8',
-          'TC-15',
-        ],
-        ['a4', 'missing', 'Die Sperre hebt sich nach 15 Minuten von selbst auf.', null, null],
-      ].map(([id, status, statement, set, tc]) => ({
-        aspect: { id, statement, kind: 'happy_path', source_quote: statement },
-        status,
-        weak_reason: status === 'weak' ? 'only_partial' : null,
-        evidence: set
-          ? [{ set_key: set, test_case_key: tc, strength: 'full', evidence: 'Prüft genau das.' }]
-          : [],
-        gap_reason: status === 'missing' ? 'Kein Testfall prüft die Entsperrung.' : null,
-        suggested_test:
-          status === 'missing'
-            ? { title: 'Entsperrung nach 15 Minuten', description: 'Sperren, warten, anmelden.' }
-            : null,
-      })),
-      sets_without_evidence: [{ set_key: 'TS-9', reason: 'no_matching_aspect' }],
-      skipped_comments: ['TS-9'],
-      reduced_mode: false,
-      incomplete: false,
-      set_paths: {
-        'TS-7': 'Login / Anmeldung',
-        'TS-8': 'Login / Sperre',
-        'TS-9': 'Login / Passwort',
-      },
-    },
   },
   {
     ...JOB_BASE,
     job_id: 'j2',
-    agent_key: 'coverage_checker',
+    agent_key: 'requirement',
     item_ids: ['REQ-17'],
     status: 'running',
     progress: { done: 3, total: 7, text: 'Testfallset 2 von 3' },

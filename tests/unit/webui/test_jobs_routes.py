@@ -7,7 +7,7 @@ def store(client):
     return client.app.state.job_store
 
 
-def _create(store, job_id, user_key, agent_key="coverage_checker"):
+def _create(store, job_id, user_key, agent_key="requirement"):
     store.create(
         job_id,
         agent_key=agent_key,
@@ -65,7 +65,7 @@ def test_limit_is_bounded(client, login, store):
 def test_list_has_no_report_but_detail_includes_it(client, login, store):
     login()
     _create(store, "j1", "u-1")
-    store.set_report("j1", "coverage_checker", {"a": 1})
+    store.set_report("j1", "requirement", {"a": 1})
     assert "report" not in client.get("/admin/api/jobs").json()[0]
     detail = client.get("/admin/api/jobs/j1")
     assert detail.status_code == 200

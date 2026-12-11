@@ -103,12 +103,12 @@ def test_progress_report_warning_finish_roundtrip(store):
     _create(store, "j1", "u1")
     store.progress("j1", 3, 7, "Set Login")
     store.add_warning("j1", "w2")
-    store.set_report("j1", "coverage_checker", {"a": 1})
+    store.set_report("j1", "requirement", {"a": 1})
     store.finish("j1", "succeeded")
     job = store.get("j1", "u1")
     assert job.progress == JobProgress(done=3, total=7, text="Set Login")
     assert job.warnings == ["w", "w2"]
-    assert (job.report_type, job.report) == ("coverage_checker", {"a": 1})
+    assert (job.report_type, job.report) == ("requirement", {"a": 1})
     assert job.status == "succeeded"
     assert job.finished_at is not None
 

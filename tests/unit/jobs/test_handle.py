@@ -24,7 +24,7 @@ async def test_handle_writes_through_to_store(store: JobStore):  # noqa: F811
     with job_scope(handle):
         assert current_job() is handle
         await current_job().progress(1, 4, "t")
-        await current_job().set_report("coverage_checker", SomeModel(a=1))
+        await current_job().set_report("requirement", SomeModel(a=1))
         await current_job().warn("careful")
     job = store.get("j1", "u1")
     assert job.report == {"a": 1}

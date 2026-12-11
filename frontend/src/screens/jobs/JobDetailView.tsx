@@ -1,20 +1,12 @@
 import { useEffect, useState } from 'react'
 import { ProgressBar } from 'primereact/progressbar'
 import { useTranslation } from 'react-i18next'
-import type {
-  CoverageResult,
-  JobDetail,
-  JobStatus,
-  JobSummary,
-  LinkFinderResult,
-} from '../../api/types'
+import type { JobDetail, JobStatus, JobSummary } from '../../api/types'
 import { type Translations, useLang } from '../../i18n'
 import { formatActivityTime } from '../Status'
-import { CoverageReport } from './CoverageReport'
 import { formatDuration, LOCALES, STATUS_COLORS } from './jobFormat'
 import { JobSteps } from './JobSteps'
 import { GenericReport } from './GenericReport'
-import { LinkFinderReport } from './LinkFinderReport'
 
 export { formatDuration, LOCALES, STATUS_COLORS }
 
@@ -98,12 +90,6 @@ export function Progress({ job }: { job: JobSummary }) {
 }
 
 function Report({ job }: { job: JobDetail }) {
-  if (job.report_type === 'coverage_checker' && job.report) {
-    return <CoverageReport report={job.report as CoverageResult} />
-  }
-  if (job.report_type === 'link_finder' && job.report) {
-    return <LinkFinderReport report={job.report as LinkFinderResult} />
-  }
   // A report type this UI has no view for is laid out from its shape.
   if (job.report) return <GenericReport report={job.report} json={job.report_json} />
   return null

@@ -79,47 +79,6 @@ agent_file = "defect_explainer/agent.yaml"
 # rm_password = "rm-password"
 # rm_projects = ["Dream Car"]                   # searched with a JWT; unset: every RM project
 
-# Coverage checker (opt-in): checks whether the tests linked to a requirement prove all its
-# aspects and adds the result to the review comment of every linked test case set.
-# TestBench must offer the plugin on requirements (register it as a requirement plugin).
-# [testbench-ai-service.agents.coverage_checker]
-# enabled = true
-# agent_file = "coverage_checker/agent.yaml"
-
-# [testbench-ai-service.agents.coverage_checker.args]
-# rm_service_url = "https://rm.example.com/api/"   # unset: aspects from the requirement title only
-# rm_username = "rm-user"
-# rm_password = "rm-password"
-# rm_projects = ["Dream Car"]                   # searched with a JWT; unset: every RM project
-# max_aspects = 12
-# counting_spec_status = ["InReview", "Released"]
-# work_spec_status = ["Planned", "InProgress", "InReview", "Released"]
-# write_review_comments = true
-# max_parallel_sets = 4
-# max_test_cases_per_call = 20
-
-# Link finder (opt-in): searches every unlinked test case set of the TOV for sets that test a
-# requirement and adds a hint to the review comment of each likely candidate. Never sets links.
-# TestBench must offer the plugin on requirements (register it as a requirement plugin).
-# [testbench-ai-service.agents.link_finder]
-# enabled = true
-# agent_file = "link_finder/agent.yaml"
-
-# [testbench-ai-service.agents.link_finder.args]
-# rm_service_url = "https://rm.example.com/api/"   # unset: aspects from the requirement title only
-# rm_username = "rm-user"
-# rm_password = "rm-password"
-# rm_projects = ["Dream Car"]                   # searched with a JWT; unset: every RM project
-# max_aspects = 12
-# max_sets_searched = 1000          # refuse a requirement with more unlinked sets (prefilter cost)
-# prefilter_batch_size = 40          # sets per prefilter call
-# max_candidates = 15                # sets whose test steps are read
-# high_confidence_ratio = 0.5        # share of aspects a candidate must touch for "high"
-# min_confidence_for_comment = "low"
-# write_review_comments = true
-# max_parallel_sets = 4
-# max_test_cases_per_call = 20
-
 # Link checker (opt-in): checks whether a test case set tests the requirements linked to it and
 # writes the findings with a suggestion into the set's review comment. Runs on a test case set
 # or on a test theme (every set below it). Never changes links or test elements.

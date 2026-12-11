@@ -8,7 +8,7 @@ An asynchronous REST API service that connects [imbus TestBench](https://www.tes
 
 ## Features
 
-- **Multiple Agents:** test case set reviews, description generation and defect explanations, plus opt-in agents for test ideas, test planning, requirement coverage checks and missing-link suggestions, each configurable independently
+- **Multiple Agents:** test case set reviews, description generation and defect explanations, plus opt-in agents for test ideas, test planning and checking a test case set against its linked requirements, each configurable independently
 - **Pluggable LLM providers:** ships with OpenAI, Azure OpenAI, and Anthropic support; implement a custom `LLMClient` to bring your own
 - **Automatic provider routing:** model names starting with `gpt-*` and o-series (`o1`, `o3`, `o4-mini`, …) are routed to OpenAI, `claude-*` to Anthropic — regardless of the global provider setting
 - **Configurable prompts:** YAML-based templates with Jinja2 variables and per-project overrides

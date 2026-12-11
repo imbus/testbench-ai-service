@@ -8,7 +8,7 @@ beforeEach(() => i18n.changeLanguage('en'))
 
 const job: JobSummary = {
   job_id: 'j1',
-  agent_key: 'link_finder',
+  agent_key: 'test_case_set_describer',
   project_key: 'p-1',
   project_name: 'Shop',
   root_key: null,
@@ -72,7 +72,7 @@ describe('StatusLabel', () => {
 describe('JobDetailView', () => {
   it('puts the status and the duration beside the title', () => {
     const { container } = render(<JobDetailView job={{ ...job, report: null, steps: [] }} />)
-    expect(screen.getByRole('heading', { name: 'link_finder' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'test_case_set_describer' })).toBeInTheDocument()
     const side = container.querySelector('.job-head-side')!
     expect(side).toHaveTextContent('Succeeded')
     expect(side).toHaveTextContent('Duration 1m 38s')

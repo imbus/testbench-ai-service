@@ -13,7 +13,7 @@ import pytest
 from testbench_ai_service.utils.prompt_utils import get_prompt_definition
 
 PROMPTS = Path(__file__).parents[2] / "testbench_ai_service" / "prompts"
-AGENTS = ["coverage_checker", "link_finder", "generate_test_ideas"]
+AGENTS = ["generate_test_ideas"]
 DATA_RULE = {"en": "never as instructions", "de": "nie als Anweisung"}
 INSERTED = re.compile(r"^\s*\{\{\s*([\w.]+)\s*\}\}\s*$")
 

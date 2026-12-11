@@ -48,10 +48,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     one request that reads the grouping.
   - **Test Planner** (`test_planner`): plans the most diverse test selection of a cycle via
     embeddings and sets the selected test cases to Planned.
-  - **Coverage Checker** (`coverage_checker`): checks whether the test case sets linked to a
-    requirement prove all its aspects and writes the result into their review comments.
-  - **Link Finder** (`link_finder`): suggests unlinked test case sets that test a requirement,
-    with a hint in each candidate's review comment. Links are never set.
 - Step chains in prompts. A variant may carry `steps` instead of `messages`: an ordered list,
   written like the steps of a GitHub Actions job, each step with a `name` (an identifier such as
   `grouping`), its own `messages` and an optional `model`. The steps run one after the other for
@@ -91,8 +87,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Agent jobs. Every agent trigger now returns a `job_id` in its `202` response, and
   `GET /jobs/{job_id}` reports the run's status (`running`, `succeeded`, `failed`), progress,
   warnings, error and report, for the user who triggered it only. Other users' and unknown jobs
-  answer `404`. The coverage checker stores its full `CoverageResult` as the report and fails the
-  job with the reason when it stops early. Jobs are kept in the `usage_file` SQLite file;
+  answer `404`. Jobs are kept in the `usage_file` SQLite file;
   `[testbench-ai-service.jobs] retention_days` (default 90) deletes older ones at startup, where
   jobs still running are marked failed. A new **Jobs** screen in the web console shows your own
   jobs and reports. Documented in `docs/agents/index.md`.
@@ -306,12 +301,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   refusing to boot over a prompt file you never wrote; and a **disabled** agent is no longer
   checked at all -- neither its prompt file nor its `class_path` has to resolve. Both keep a
   configuration that started before this release starting after it.
-
-- The coverage checker's precheck no longer loads the JSON report of the whole TOV, so the
-  trigger answers quickly. It only checks that the requirement exists in a JSON-based TOV; the
-  run searches the linked test case sets. A requirement without a linked test case is no longer
-  refused with `409`: the job succeeds with a report whose `no_linked_tests` is `true`, and the
-  console's Jobs screen says so. Nothing is written to TestBench in that case.
 
 - The test planner's precheck no longer loads the JSON report of the cycle, so the trigger
   answers quickly. It only checks the TestBench version, the TOV format and the prompt

@@ -7,7 +7,7 @@ import type { JobDetail, JobSummary } from '../api/types'
 import * as sessionState from '../state/session'
 
 const base = {
-  agent_key: 'coverage_checker',
+  agent_key: 'requirement',
   project_key: 'p-1',
   project_name: 'Shop',
   root_key: null,
@@ -29,7 +29,7 @@ const RUNNING: JobSummary = {
 }
 const FAILED: JobSummary = {
   ...base,
-  agent_key: 'link_finder',
+  agent_key: 'test_case_set_describer',
   job_id: 'j2',
   status: 'failed',
   progress: null,
@@ -91,8 +91,8 @@ afterEach(() => vi.restoreAllMocks())
 
 test('lists jobs with agent, status and progress', async () => {
   renderJobs()
-  await waitFor(() => expect(screen.getByText('coverage_checker')).toBeInTheDocument())
-  expect(screen.getByText('link_finder')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByText('requirement')).toBeInTheDocument())
+  expect(screen.getByText('test_case_set_describer')).toBeInTheDocument()
   expect(screen.getByText('3/7')).toBeInTheDocument()
   const table = screen.getByRole('table')
   expect(within(table).getByText('Läuft')).toBeInTheDocument()
@@ -101,7 +101,7 @@ test('lists jobs with agent, status and progress', async () => {
 
 test('the list shows item, project and start of each job', async () => {
   renderJobs()
-  await screen.findByText('link_finder')
+  await screen.findByText('test_case_set_describer')
   for (const name of ['Agent', 'Element', 'Projekt', 'Gestartet', 'Status']) {
     expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
   }
@@ -110,11 +110,11 @@ test('the list shows item, project and start of each job', async () => {
 
 test('selecting a job opens it on its own page without the list', async () => {
   renderJobs()
-  await userEvent.click(await screen.findByText('link_finder'))
+  await userEvent.click(await screen.findByText('test_case_set_describer'))
   await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/admin/jobs/j2'))
   const pane = await screen.findByTestId('job-detail')
   await waitFor(() => expect(within(pane).getByText('TestBench unreachable')).toBeInTheDocument())
-  expect(screen.queryByText('coverage_checker')).not.toBeInTheDocument()
+  expect(screen.queryByText('requirement')).not.toBeInTheDocument()
 })
 
 test('each job row is a real link to its job, keeping the filters', async () => {
@@ -122,14 +122,14 @@ test('each job row is a real link to its job, keeping the filters', async () => 
   // and the status-bar URL all need an <a href>.
   list = [FAILED]
   renderJobs('/admin/jobs?status=failed')
-  const link = await screen.findByRole('link', { name: 'link_finder' })
+  const link = await screen.findByRole('link', { name: 'test_case_set_describer' })
   expect(link).toHaveAttribute('href', '/admin/jobs/j2?status=failed')
 })
 
 test('the list shows how long each job took', async () => {
   list = [FAILED]
   renderJobs()
-  await screen.findByText('link_finder')
+  await screen.findByText('test_case_set_describer')
   expect(screen.getByRole('columnheader', { name: 'Dauer' })).toBeInTheDocument()
   // 10:00:00 to 10:02:00
   expect(screen.getByText('2m 00s')).toBeInTheDocument()
@@ -137,13 +137,13 @@ test('the list shows how long each job took', async () => {
 
 test('the job table has no row selection', async () => {
   const { container } = renderJobs()
-  await screen.findByText('link_finder')
+  await screen.findByText('test_case_set_describer')
   expect(container.querySelector('.p-selectable-row')).toBeNull()
 })
 
 test('a chosen filter is kept in the URL', async () => {
   renderJobs()
-  await screen.findByText('link_finder')
+  await screen.findByText('test_case_set_describer')
   await userEvent.click(screen.getByRole('button', { name: 'Fehlgeschlagen' }))
   await waitFor(() =>
     expect(screen.getByTestId('where')).toHaveTextContent('/admin/jobs?status=failed'),
@@ -151,7 +151,7 @@ test('a chosen filter is kept in the URL', async () => {
 })
 
 test('the status chips show the chosen status, and All clears it', async () => {
-  renderJobs('/admin/jobs?status=failed&agent=link_finder')
+  renderJobs('/admin/jobs?status=failed&agent=test_case_set_describer')
   const chips = await screen.findByRole('group', { name: 'Status' })
   expect(within(chips).getByRole('button', { name: 'Fehlgeschlagen' })).toHaveAttribute(
     'aria-pressed',
@@ -163,7 +163,7 @@ test('the status chips show the chosen status, and All clears it', async () => {
   )
   await userEvent.click(within(chips).getByRole('button', { name: 'Alle' }))
   await waitFor(() =>
-    expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin\/jobs\?agent=link_finder$/),
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin\/jobs\?agent=test_case_set_describer$/),
   )
   expect(within(chips).getByRole('button', { name: 'Alle' })).toHaveAttribute(
     'aria-pressed',
@@ -172,10 +172,10 @@ test('the status chips show the chosen status, and All clears it', async () => {
 })
 
 test('a filter in the URL is asked from the backend', async () => {
-  renderJobs('/admin/jobs?agent=link_finder')
+  renderJobs('/admin/jobs?agent=test_case_set_describer')
   await waitFor(() =>
     expect(
-      fetchMock.mock.calls.some(([url]) => url.endsWith('/jobs?agent=link_finder&limit=50')),
+      fetchMock.mock.calls.some(([url]) => url.endsWith('/jobs?agent=test_case_set_describer&limit=50')),
     ).toBe(true),
   )
 })
@@ -183,7 +183,7 @@ test('a filter in the URL is asked from the backend', async () => {
 test('opening a job keeps the filters, and the back link returns to them', async () => {
   list = [FAILED]
   renderJobs('/admin/jobs?status=failed')
-  await userEvent.click(await screen.findByText('link_finder'))
+  await userEvent.click(await screen.findByText('test_case_set_describer'))
   await waitFor(() =>
     expect(screen.getByTestId('where')).toHaveTextContent('/admin/jobs/j2?status=failed'),
   )
@@ -210,7 +210,7 @@ test('opens the job named in the URL', async () => {
 
 test('filtering by status asks the backend', async () => {
   renderJobs()
-  await screen.findByText('link_finder')
+  await screen.findByText('test_case_set_describer')
   await userEvent.click(screen.getByRole('button', { name: 'Fehlgeschlagen' }))
   await waitFor(() =>
     expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/jobs?status=failed&limit=50'))).toBe(
@@ -230,29 +230,6 @@ test('an unknown report type is laid out from its shape, with the JSON a click a
   expect(pane.querySelector('pre')).toBeNull()
   await userEvent.click(within(pane).getByRole('button', { name: 'JSON' }))
   expect(within(pane).getByText(/"answer": 42/)).toBeInTheDocument()
-})
-
-test('a link finder report gets its own view', async () => {
-  const job = { ...FAILED, status: 'succeeded' as const, error: null, report_type: 'link_finder' }
-  list = [job]
-  const report = {
-    requirement_key: 'REQ-1',
-    aspects: {},
-    candidates: [],
-    sets_screened: 18,
-    sets_detailed: 0,
-    empty_sets: [],
-    failed_sets: [],
-    skipped_comments: [],
-    reduced_mode: false,
-    incomplete: false,
-    set_paths: {},
-  }
-  details = { j2: detail(job, { report }) }
-  renderJobs('/admin/jobs/j2')
-  const pane = await screen.findByTestId('job-detail')
-  await waitFor(() => expect(within(pane).getByTestId('link-summary')).toBeInTheDocument())
-  expect(pane.querySelector('pre')).toBeNull()
 })
 
 test('shows warnings of a job', async () => {
