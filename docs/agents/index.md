@@ -146,7 +146,7 @@ Opt-in (not part of the default agents, enable it in the `config.toml`):
 
 | Agent key                             | Description                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| [`requirement`](generate-test-ideas.md) | AI-generated test ideas for the requirements assigned below a test theme. Results are added to the description of the test theme; from TestBench 5.0 every idea also becomes a test case set. |
+| [`generate_test_ideas`](generate-test-ideas.md) | AI-generated test ideas for the requirements assigned below a test theme. Results are added to the description of the test theme; from TestBench 5.0 every idea also becomes a test case set. |
 | [`test_planner`](test-planner.md)     | Plans the most diverse test selection of a cycle via embeddings: sets the selected test cases to Planned and logs the result. |
 | [`link_checker`](link-checker.md) | Checks whether a test case set tests the requirements linked to it. Findings and suggestions are written to the set's review comment; links are never changed. |
 
@@ -272,7 +272,7 @@ The request needs the same `Authorization` header as the agent endpoints. Exampl
 ```json
 {
   "job_id": "7f3a9c1e5b2d4e8f9a0b1c2d3e4f5a6b",
-  "agent_key": "requirement",
+  "agent_key": "generate_test_ideas",
   "project_key": "PRJ-1",
   "project_name": "Dream Car",
   "root_key": "TS-12",
@@ -293,7 +293,7 @@ The request needs the same `Authorization` header as the agent endpoints. Exampl
       "done": null,
       "total": null,
       "lines": [
-        {"at": "2026-10-22T09:14:03Z", "level": "info", "message": "Agent started | agent='requirement' | project='Dream Car'"}
+        {"at": "2026-10-22T09:14:03Z", "level": "info", "message": "Agent started | agent='generate_test_ideas' | project='Dream Car'"}
       ],
       "dropped": 0
     },

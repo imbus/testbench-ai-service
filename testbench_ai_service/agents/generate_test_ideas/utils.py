@@ -39,7 +39,7 @@ from testbench_ai_service.utils.time_utils import current_time
 #: agent ships its templates there, so they are found whatever key the agent is
 #: registered under; ``ExecutionContext.agent_key`` would only fit an agent package,
 #: whose templates are copied to its key.
-AGENT_KEY = "requirement"
+AGENT_KEY = "generate_test_ideas"
 CREATE_TEST_CASE_SETS_MIN_VERSION = [5, 0]
 FORBIDDEN_NAME_CHARS = re.compile(r"[/.,'<;>&]")
 NAME_MAX_CHARS = 255
@@ -148,7 +148,7 @@ def render_idea_body(idea: TestIdea, language: LanguageOption) -> list[str]:
     """An idea's description lines, followed by the requirements it covers, if any."""
     lines = idea.description.splitlines()
     if idea.covered_requirements:
-        covers = get_translation("requirement.run.covers", language)
+        covers = get_translation("generate_test_ideas.run.covers", language)
         lines.append(f"{covers}: {', '.join(idea.covered_requirements)}")
     return lines
 
@@ -170,8 +170,8 @@ def render_test_ideas(
     Returns:
         The rendered text, unescaped.
     """
-    test_theme = get_translation("requirement.run.test_theme", language)
-    test_case = get_translation("requirement.run.test_case", language)
+    test_theme = get_translation("generate_test_ideas.run.test_theme", language)
+    test_case = get_translation("generate_test_ideas.run.test_case", language)
 
     def _idea(number: str, idea: TestIdea, indent: str) -> list[str]:
         lines = [f"{indent}{number} {test_case}: {idea.title}"]
@@ -181,7 +181,7 @@ def render_test_ideas(
         )
         return lines
 
-    header = [get_translation("requirement.run.ideas_for", language)]
+    header = [get_translation("generate_test_ideas.run.ideas_for", language)]
     header.extend(f"{requirement.identifier}: {requirement.title}" for requirement in requirements)
     entries: list[list[str]] = []
     number = 0
@@ -198,7 +198,7 @@ def render_test_ideas(
             entry.extend(_idea(f"{number}.{index}", idea, "   "))
         entries.append(entry)
     if not entries:
-        entries.append([get_translation("requirement.run.no_ideas", language)])
+        entries.append([get_translation("generate_test_ideas.run.no_ideas", language)])
 
     return "\n\n".join("\n".join(block) for block in [header, *entries])
 
@@ -234,7 +234,7 @@ def test_case_set_name(title: str, number: int, language: LanguageOption) -> str
         A non-empty name of at most :data:`NAME_MAX_CHARS` characters.
     """
     name = " ".join(FORBIDDEN_NAME_CHARS.sub(" ", title).split())[:NAME_MAX_CHARS].rstrip()
-    return name or f"{get_translation('requirement.run.test_case', language)} {number}"
+    return name or f"{get_translation('generate_test_ideas.run.test_case', language)} {number}"
 
 
 def render_test_case_set_description(idea: TestIdea, target: WriteTarget) -> str:

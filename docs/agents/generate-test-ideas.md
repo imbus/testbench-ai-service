@@ -280,11 +280,11 @@ When the agent runs again on the same theme, earlier test idea blocks are remove
 
 ```toml
 # config.toml
-[testbench-ai-service.agents.requirement]
+[testbench-ai-service.agents.generate_test_ideas]
 enabled = true
 agent_file = "generate_test_ideas/agent.yaml"
 
-[testbench-ai-service.agents.requirement.args]
+[testbench-ai-service.agents.generate_test_ideas.args]
 max_requirements = 20
 max_ideas_per_theme = 30
 # create_test_case_sets = false
@@ -296,9 +296,9 @@ max_ideas_per_theme = 30
 
 The agent definition (`generate_test_ideas/agent.yaml`) sets `endpoint_path: "/generate-test-ideas"` and `class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"`.
 
-The write-back templates (`started.jinja`, `template.jinja`, `failed.jinja`, `test_case_set.jinja`) are read from `templates/<language>/requirement/`, whatever agent key you choose.
+The write-back templates (`started.jinja`, `template.jinja`, `failed.jinja`, `test_case_set.jinja`) are read from `templates/<language>/generate_test_ideas/`, whatever agent key you choose.
 
-The agent's key is `requirement`: the config section, the template folder and its messages use it. Its code and agent definition live in folders named `generate_test_ideas`. The two names differ for historical reasons; keep `requirement` as the config key, so existing configurations and the TestBench client keep working.
+The agent's key is `generate_test_ideas`, the same name as its code, agent definition and template folders.
 
 ### Agent arguments
 
@@ -362,7 +362,7 @@ The `args` of a project are merged over the global ones, key by key:
 
 ```toml
 # config.toml
-[testbench-ai-service.projects."My Project".agents.requirement.args]
+[testbench-ai-service.projects."My Project".agents.generate_test_ideas.args]
 max_ideas_per_theme = 10
 rm_service_url = "https://rm-other.example.com/api/"
 rm_username = "other-user"

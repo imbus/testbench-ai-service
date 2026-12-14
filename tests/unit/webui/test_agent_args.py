@@ -156,7 +156,7 @@ class TestRoute:
 
         app = make_app(
             agents={
-                "requirement": {
+                "generate_test_ideas": {
                     "enabled": False,
                     "endpoint_path": "/generate-test-ideas",
                     "class_path": "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent",
@@ -169,7 +169,7 @@ class TestRoute:
                 client.post("/admin/api/session", json={"username": "a", "password": "pw"})
             body = client.get("/admin/api/agents/args").json()
 
-        fields = _by_name_dicts(body["agents"]["requirement"]["fields"])
+        fields = _by_name_dicts(body["agents"]["generate_test_ideas"]["fields"])
         assert fields["create_test_case_sets"]["type"] == "boolean"
         assert fields["create_test_case_sets"]["default"] is True
         assert fields["rm_password"]["secret"] is True

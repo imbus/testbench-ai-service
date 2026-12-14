@@ -66,11 +66,11 @@ agent_file = "defect_explainer/agent.yaml"
 # Test idea generator (opt-in): generates test ideas for the requirements assigned below a test
 # theme and writes them into the theme's description. From TestBench 5.0 it also creates a test
 # case set per idea below the theme (needs the token permission ModifyTestStructureElements).
-# [testbench-ai-service.agents.requirement]
+# [testbench-ai-service.agents.generate_test_ideas]
 # enabled = true
 # agent_file = "generate_test_ideas/agent.yaml"
 
-# [testbench-ai-service.agents.requirement.args]
+# [testbench-ai-service.agents.generate_test_ideas.args]
 # max_requirements = 20
 # max_ideas_per_theme = 30
 # create_test_case_sets = false                 # TestBench 5.0+: only write the text, no sets

@@ -466,11 +466,11 @@ Optional agent-specific arguments. Which keys are accepted depends on the agent.
 
 ```toml
 # config.toml
-[testbench-ai-service.agents.requirement]
+[testbench-ai-service.agents.generate_test_ideas]
 enabled = true
 agent_file = "generate_test_ideas/agent.yaml"
 
-[testbench-ai-service.agents.requirement.args]
+[testbench-ai-service.agents.generate_test_ideas.args]
 max_requirements = 20
 ```
 

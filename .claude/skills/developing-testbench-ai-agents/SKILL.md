@@ -119,11 +119,6 @@ The config **key** (`<key>` below, snake_case) is the agent's identity everywher
 `/agents/<key>/trigger`, prompt dir `prompts/<lang>/<key>/`, template dir
 `templates/<lang>/<key>/` (via `AGENT_KEY`), config sections. Keep all of them identical.
 
-One built-in breaks this rule for historical reasons: the test idea generator has the key
-`requirement` (config section, `templates/<lang>/requirement/`, `requirement.*` messages), but
-its module, prompt dir and tests are named `generate_test_ideas`. Keep the key: existing
-configurations use it. Do not copy the split into a new agent.
-
 The endpoint and the class live in the **agent definition**, in every language file, right
 after `description` (ADR 0004; startup refuses languages that disagree):
 

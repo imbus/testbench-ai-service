@@ -591,7 +591,7 @@ class TestCreateDefaultConfigFile:
         with patch("testbench_ai_service.config.validate_tb_server_url"):
             config = load_config_from_file(str(config_path))
 
-        agent = config.agents["requirement"]
+        agent = config.agents["generate_test_ideas"]
         assert agent.enabled is True
         assert agent.endpoint_path == "/generate-test-ideas"
         assert agent.class_path == (
@@ -601,4 +601,4 @@ class TestCreateDefaultConfigFile:
         assert agent.args["rm_projects"] == ["Dream Car"]
 
     def test_the_built_in_defaults_stay_without_it(self):
-        assert "requirement" not in AppConfig().agents
+        assert "generate_test_ideas" not in AppConfig().agents

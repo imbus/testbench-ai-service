@@ -121,7 +121,7 @@ class RequirementAgent(Agent):
         language = context.language
         tov_key, root_uid = context.tov_key, context.root_uid
         if not tov_key or not root_uid:
-            return _refused(language, "requirement.precheck.not_a_test_theme")
+            return _refused(language, "generate_test_ideas.precheck.not_a_test_theme")
 
         tree = await load_tree(conn, context.project_key, tov_key, root_uid)
         theme = _theme_or_refusal(tree.root, context)
@@ -392,7 +392,7 @@ class RequirementAgent(Agent):
                 PermissionWithCode.ModifyTestStructureElements.value,
             )
             await current_job().warn(
-                get_translation("requirement.job.test_case_sets_not_permitted", context.language)
+                get_translation("generate_test_ideas.job.test_case_sets_not_permitted", context.language)
             )
 
     async def _generate_test_ideas(
@@ -460,13 +460,13 @@ def _theme_or_refusal(root: object, context: ExecutionContext) -> TestThemeNode 
     or is locked by someone else."""
     language = context.language
     if not isinstance(root, TestThemeNode):
-        return _refused(language, "requirement.precheck.not_a_test_theme")
+        return _refused(language, "generate_test_ideas.precheck.not_a_test_theme")
     name = root.base.name
     if root.spec is None:
-        return _refused(language, "requirement.precheck.no_specification", theme=name)
+        return _refused(language, "generate_test_ideas.precheck.no_specification", theme=name)
     locker = root.spec.locker
     if locker is not None and locker.key != context.user_key:
-        return _refused(language, "requirement.precheck.locked", theme=name)
+        return _refused(language, "generate_test_ideas.precheck.locked", theme=name)
     return root
 
 
@@ -480,12 +480,12 @@ def _check_responsible(
     if responsible.name.strip():
         return _refused(
             context.language,
-            "requirement.precheck.responsible_other_user",
+            "generate_test_ideas.precheck.responsible_other_user",
             theme=theme_name,
             user=responsible.name,
         )
     return _refused(
-        context.language, "requirement.precheck.responsible_unknown_user", theme=theme_name
+        context.language, "generate_test_ideas.precheck.responsible_unknown_user", theme=theme_name
     )
 
 
@@ -497,11 +497,11 @@ def _check_requirements(
 ) -> PrecheckResult | None:
     """A failed result if the theme has no requirements or more than ``max_requirements``."""
     if not assignments:
-        return _refused(language, "requirement.precheck.no_requirements", theme=theme_name)
+        return _refused(language, "generate_test_ideas.precheck.no_requirements", theme=theme_name)
     if max_requirements is not None and len(assignments) > max_requirements:
         return _refused(
             language,
-            "requirement.precheck.too_many_requirements",
+            "generate_test_ideas.precheck.too_many_requirements",
             theme=theme_name,
             count=len(assignments),
             max=max_requirements,
@@ -517,8 +517,8 @@ def _refused(language: LanguageOption, key: str, **kwargs: object) -> PrecheckRe
 
 
 def _job_text(context: ExecutionContext, key: str, **values: str) -> str:
-    """The translation of ``requirement.job.<key>``."""
-    text: str = get_translation(f"requirement.job.{key}", context.language, **values)
+    """The translation of ``generate_test_ideas.job.<key>``."""
+    text: str = get_translation(f"generate_test_ideas.job.{key}", context.language, **values)
     return text
 
 
@@ -529,5 +529,5 @@ async def _fail_unreadable(context: ExecutionContext, theme_name: str, error: Ex
 
 
 async def _fail_job(context: ExecutionContext, key: str, **values: str) -> None:
-    """End the run's job as failed, with the translation of ``requirement.job.<key>``."""
+    """End the run's job as failed, with the translation of ``generate_test_ideas.job.<key>``."""
     await current_job().fail(_job_text(context, key, **values))

@@ -60,7 +60,7 @@ def _context(user_key: str = "u1") -> SimpleNamespace:
         llm_config=SimpleNamespace(model="gpt-4.1-mini", model_extra={}),
         prompt_config=SimpleNamespace(file="requirement/prompt.yaml", variant="Default"),
         templates_dir=Path(testbench_ai_service.__file__).parent / "templates",
-        agent_key="requirement",
+        agent_key="generate_test_ideas",
     )
 
 
@@ -362,13 +362,13 @@ class TestHappyPath:
         assert wired.recorder.calls == ["started", "generated"]
 
     async def test_finds_its_templates_under_any_registered_key(self, wired):
-        # A built-in ships its templates in templates/<lang>/requirement/ only.
+        # A built-in ships its templates in templates/<lang>/generate_test_ideas/ only.
         context = _context()
         context.agent_key = "my_test_ideas"
 
         await _run(context=context)
 
-        assert wired.recorder.kwargs["generated"]["agent_key"] == "requirement"
+        assert wired.recorder.kwargs["generated"]["agent_key"] == "generate_test_ideas"
 
     async def test_asks_the_chain_once_for_all_requirements(self, wired):
         wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
@@ -609,7 +609,7 @@ class TestTakenSincePrecheck:
         store = JobStore(tmp_path / "usage.sqlite")
         store.create(
             "j1",
-            agent_key="requirement",
+            agent_key="generate_test_ideas",
             user_key="u1",
             project_key="10004",
             project_name="VSR-Dreamcar",
@@ -845,7 +845,7 @@ class TestJobReporting:
         store = JobStore(tmp_path / "usage.sqlite")
         store.create(
             "j1",
-            agent_key="requirement",
+            agent_key="generate_test_ideas",
             user_key="u1",
             project_key="10004",
             project_name="VSR-Dreamcar",
@@ -873,7 +873,7 @@ class TestJobReporting:
 
         assert detail.status == "failed"
         assert detail.error == get_translation(
-            "requirement.job.theme_unreadable", LanguageOption.ENGLISH, theme="Discounts"
+            "generate_test_ideas.job.theme_unreadable", LanguageOption.ENGLISH, theme="Discounts"
         )
 
     async def test_a_failed_generation_fails_the_job(self, wired, job):
@@ -884,7 +884,7 @@ class TestJobReporting:
         assert wired.recorder.calls == ["started", "failed"]
         assert detail.status == "failed"
         assert detail.error == get_translation(
-            "requirement.job.generation_failed", LanguageOption.ENGLISH, theme="Discounts"
+            "generate_test_ideas.job.generation_failed", LanguageOption.ENGLISH, theme="Discounts"
         )
 
 
@@ -894,7 +894,7 @@ class TestProgress:
         store = JobStore(tmp_path / "usage.sqlite")
         store.create(
             "j1",
-            agent_key="requirement",
+            agent_key="generate_test_ideas",
             user_key="u1",
             project_key="10004",
             project_name="VSR-Dreamcar",
@@ -1102,7 +1102,7 @@ class TestTestCaseSetCreationForbiddenError:
         store = JobStore(tmp_path / "usage.sqlite")
         store.create(
             "j1",
-            agent_key="requirement",
+            agent_key="generate_test_ideas",
             user_key="u1",
             project_key="10004",
             project_name="VSR-Dreamcar",
@@ -1116,7 +1116,7 @@ class TestTestCaseSetCreationForbiddenError:
 
         detail = store.get("j1", "u1")
         assert detail.warnings == [
-            get_translation("requirement.job.test_case_sets_not_permitted", LanguageOption.ENGLISH)
+            get_translation("generate_test_ideas.job.test_case_sets_not_permitted", LanguageOption.ENGLISH)
         ]
 
     async def test_a_later_forbidden_set_rolls_back(self, wired):

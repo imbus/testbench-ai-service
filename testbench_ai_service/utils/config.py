@@ -33,7 +33,7 @@ CONFIG_PREFIX = "testbench-ai-service"
 #: config that leaves them out does not get them. The RM settings are placeholders; an
 #: unreachable RM service only costs a warning, the requirements keep their TOV data.
 INIT_AGENTS: dict[str, AgentConfig] = {
-    "requirement": AgentConfig(
+    "generate_test_ideas": AgentConfig(
         enabled=True,
         agent_file=Path("generate_test_ideas/agent.yaml"),
         args={

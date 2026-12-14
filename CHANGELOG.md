@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
-- **Test case description template** for the test idea generator (`requirement`): the
+- **Test case description template** for the test idea generator (`generate_test_ideas`): the
   `Test Ideas` variant takes a prompt variable `test_case_template`, and every generated test
   case description follows its sections, labels and order. It defaults to a template with a
   test objective sentence, *Preconditions*, *Steps*, *Checks* and, where the same behaviour is
@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   executable and as a Windows service alike. Console sessions survive, and a configuration that
   cannot start falls back to the previous one. `POST /admin/api/restart`; documented in `docs/web-console.md`.
 - Four opt-in agents, each documented under `docs/agents/`:
-  - **Test Idea Generator** (`requirement`): writes test ideas for the requirements below a test
+  - **Test Idea Generator** (`generate_test_ideas`): writes test ideas for the requirements below a test
     theme into the theme's description. From TestBench 5.0 it also creates one test case set per
     idea, all or nothing; `create_test_case_sets = false` switches that off, and a token without
     `ModifyTestStructureElements` falls back to the description with a job warning. Like the

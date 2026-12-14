@@ -298,7 +298,7 @@ const JOBS = [
   {
     ...JOB_BASE,
     job_id: 'j1',
-    agent_key: 'requirement',
+    agent_key: 'generate_test_ideas',
     item_ids: ['REQ-42'],
     status: 'succeeded',
     warnings: ['Testthema „Login › Passwort vergessen“ ist gesperrt.'],
@@ -309,7 +309,7 @@ const JOBS = [
   {
     ...JOB_BASE,
     job_id: 'j2',
-    agent_key: 'requirement',
+    agent_key: 'generate_test_ideas',
     item_ids: ['REQ-17'],
     status: 'running',
     progress: { done: 3, total: 7, text: 'Testfallset 2 von 3' },
@@ -505,7 +505,7 @@ const TREE_AGENTS: [
     'Anforderungs-Testideen',
     ['Test Ideas'],
     ['Testideen'],
-    [{ agent: 'requirement', project: null }],
+    [{ agent: 'generate_test_ideas', project: null }],
   ],
   [
     'test_case_set_describer',
@@ -789,7 +789,7 @@ for (const [lang, metas] of Object.entries({
       'Short Description',
     ]),
     defect_explainer: agentMeta('defect_explainer', 'Defect Explainer', ['Detailed Explanation']),
-    requirement: agentMeta('requirement', 'Requirement Test Ideas', ['Test Ideas']),
+    generate_test_ideas: agentMeta('generate_test_ideas', 'Requirement Test Ideas', ['Test Ideas']),
   },
   de: {
     test_case_set_reviewer: agentMeta('test_case_set_reviewer', 'Testfallmengen-Prüfer', [
@@ -806,7 +806,7 @@ for (const [lang, metas] of Object.entries({
       ['Detaillierte Erklärung', 'Kurze Erklärung'],
       VALIDATE_OUTPUT_DE,
     ),
-    requirement: agentMeta('requirement', 'Anforderungs-Testideen', ['Testideen']),
+    generate_test_ideas: agentMeta('generate_test_ideas', 'Anforderungs-Testideen', ['Testideen']),
   },
 })) {
   for (const [key, meta] of Object.entries(metas)) {
