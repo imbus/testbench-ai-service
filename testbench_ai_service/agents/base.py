@@ -1,10 +1,13 @@
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
-from typing import ClassVar, TypeVar
+from dataclasses import dataclass
+from typing import Any, ClassVar, TypeVar
 
 from pydantic import BaseModel
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
+from testbench_ai_service.agents.test_case_set_job import text_lines
+from testbench_ai_service.jobs.handle import current_job
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.llm.job_log import llm_purpose
 from testbench_ai_service.log import logger
@@ -28,6 +31,25 @@ from testbench_ai_service.utils.structured_output import query_structured
 
 T = TypeVar("T", bound=BaseModel)
 R = TypeVar("R")
+
+
+@dataclass(frozen=True)
+class ChainSteps:
+    """Shows each step of a prompt chain as a step of the running job.
+
+    The job step is started before the step's request is sent, and the step's
+    answer becomes a log line whose details fold out on the job page. Only for
+    an agent that runs one chain at a time: the job has one running step, so
+    chains run side by side would start each other's steps.
+    """
+
+    #: The job step's name for a chain step; ``None`` names a single prompt.
+    title: Callable[[str | None], str]
+    #: The message of the log line that folds out a step's answer.
+    answer: str
+    #: Logs the last step's answer in place of the plain line, e.g. a structured
+    #: answer item by item.
+    log_last: Callable[[Any], None] | None = None
 
 
 class Agent(ABC):
@@ -130,12 +152,16 @@ class Agent(ABC):
         prompt_config: PromptConfig,
         schema: type[T],
         agent_data: AgentData | None = None,
+        *,
+        chain_steps: ChainSteps | None = None,
     ) -> T:
         """Runs the variant's step chain and returns the last step's answer validated
         against ``schema``.
 
         The last step's prompt must ask for JSON matching ``schema``. An invalid
         reply is sent back once for repair, see :func:`query_structured`.
+
+        *chain_steps* shows every step of the chain as a job step with its answer.
 
         Raises:
             StructuredOutputError: The reply failed validation after the repair retry.
@@ -153,6 +179,7 @@ class Agent(ABC):
             agent_data,
             purpose=schema.__name__,
             answer=answer,
+            chain_steps=chain_steps,
         )
 
     async def _run_chain(
@@ -164,20 +191,20 @@ class Agent(ABC):
         *,
         purpose: str,
         answer: Callable[[str, list[Message]], Awaitable[R]],
+        chain_steps: ChainSteps | None = None,
     ) -> R:
         """Run the prompt steps of the variant in order and let *answer* ask the last one.
 
         Every step before the last is asked for text, which later steps read as
         ``steps.<name>``. Whatever a step raises ends the chain: no answer exists
         for the item then, so the caller writes nothing half-finished back.
+        With *chain_steps*, each step runs as a job step that shows its answer.
         """
-        variant = get_prompt_variant(
-            get_prompt_definition(prompt_config.file), prompt_config.variant
-        )
-        *earlier, last = variant.chain()
+        *earlier, last = self.prompt_chain(prompt_config)
         outputs: dict[str, str] = {}
         for step in earlier:
             assert step is not None  # only a single prompt has an unnamed step
+            await _start_chain_step(chain_steps, step)
             model, messages = self._prepare_prompt(
                 llm_config, prompt_config, agent_data, step, outputs
             )
@@ -185,9 +212,21 @@ class Agent(ABC):
                 outputs[step] = await llm_client.query_llm(
                     model=model, messages=messages, **(llm_config.model_extra or {})
                 )
+            _log_chain_answer(chain_steps, outputs[step], last=False)
+        await _start_chain_step(chain_steps, last)
         model, messages = self._prepare_prompt(llm_config, prompt_config, agent_data, last, outputs)
         with llm_purpose(purpose if last is None else f"{purpose} · step {last}"):
-            return await answer(model, messages)
+            result = await answer(model, messages)
+        _log_chain_answer(chain_steps, result, last=True)
+        return result
+
+    @staticmethod
+    def prompt_chain(prompt_config: PromptConfig) -> list[str | None]:
+        """The names of the prompt steps the configured variant runs; ``[None]`` for one prompt."""
+        variant = get_prompt_variant(
+            get_prompt_definition(prompt_config.file), prompt_config.variant
+        )
+        return variant.chain()
 
     @staticmethod
     def _prepare_prompt(
@@ -215,3 +254,20 @@ class Agent(ABC):
             pretty_messages(messages),
         )
         return model, messages
+
+
+async def _start_chain_step(chain_steps: ChainSteps | None, step: str | None) -> None:
+    """Start the job step of chain step *step*, if the chain is shown as job steps."""
+    if chain_steps is not None:
+        await current_job().step(chain_steps.title(step))
+
+
+def _log_chain_answer(chain_steps: ChainSteps | None, result: object, *, last: bool) -> None:
+    """Log a chain step's answer with its text folding out, if the chain is shown as job steps."""
+    if chain_steps is None:
+        return
+    if last and chain_steps.log_last is not None:
+        chain_steps.log_last(result)
+        return
+    text = result.model_dump_json(indent=2) if isinstance(result, BaseModel) else str(result)
+    current_job().log("info", chain_steps.answer, details=text_lines(text))

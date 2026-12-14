@@ -5,7 +5,9 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import BaseModel
 
-from testbench_ai_service.agents.base import Agent
+from testbench_ai_service.agents.base import Agent, ChainSteps
+from testbench_ai_service.jobs.handle import JobHandle, job_scope
+from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.models.config import PromptConfig
 
 
@@ -170,3 +172,81 @@ async def test_a_text_answer_is_the_last_steps_output(tmp_path):
     )
 
     assert result.result == "the answer"
+
+
+@pytest.fixture
+def job(tmp_path):
+    store = JobStore(tmp_path / "usage.sqlite")
+    store.create(
+        "j1",
+        agent_key="x",
+        user_key="u1",
+        project_key="p",
+        project_name="P",
+        root_key="r",
+        item_ids=["r"],
+        warnings=[],
+    )
+    return SimpleNamespace(store=store, handle=JobHandle("j1", store))
+
+
+async def _steps(job):
+    await job.handle.flush()
+    return job.store.get("j1", "u1").steps
+
+
+def _chain_steps(**kwargs):
+    return ChainSteps(title=lambda step: f"Step {step}", answer="Answer", **kwargs)
+
+
+async def test_chain_steps_run_each_step_as_a_job_step_showing_its_answer(tmp_path, job):
+    llm_client, _ = _replying("line 1\n\nline 2", "C", '{"value": "done"}')
+
+    with job_scope(job.handle):
+        await _ConcreteAgent().get_structured_ai_response(
+            llm_client,
+            _llm_config(),
+            _prompt(tmp_path, CHAIN),
+            _Answer,
+            {"x": "1"},
+            chain_steps=_chain_steps(),
+        )
+
+    steps = {step.name: step for step in await _steps(job)}
+    assert list(steps) == ["Step draft", "Step critique", "Step final"]
+    assert [line.details for line in steps["Step draft"].lines if line.message == "Answer"] == [
+        ["line 1", "line 2"]
+    ]
+    final = [line.details for line in steps["Step final"].lines if line.message == "Answer"]
+    assert final == [["{", '  "value": "done"', "}"]]
+
+
+async def test_chain_steps_let_the_agent_log_the_last_answer_itself(tmp_path, job):
+    llm_client, _ = _replying("D", "C", '{"value": "done"}')
+    logged = []
+
+    with job_scope(job.handle):
+        await _ConcreteAgent().get_structured_ai_response(
+            llm_client,
+            _llm_config(),
+            _prompt(tmp_path, CHAIN),
+            _Answer,
+            {"x": "1"},
+            chain_steps=_chain_steps(log_last=logged.append),
+        )
+
+    assert logged == [_Answer(value="done")]
+    final = (await _steps(job))[-1]
+    assert final.name == "Step final"
+    assert [line.message for line in final.lines if line.message == "Answer"] == []
+
+
+async def test_without_chain_steps_the_chain_starts_no_job_step(tmp_path, job):
+    llm_client, _ = _replying("D", "C", '{"value": "done"}')
+
+    with job_scope(job.handle):
+        await _ConcreteAgent().get_structured_ai_response(
+            llm_client, _llm_config(), _prompt(tmp_path, CHAIN), _Answer, {"x": "1"}
+        )
+
+    assert await _steps(job) == []

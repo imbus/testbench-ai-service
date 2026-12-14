@@ -22,7 +22,7 @@ step's answer is used.
 
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
-from testbench_ai_service.agents.base import Agent
+from testbench_ai_service.agents.base import Agent, ChainSteps
 from testbench_ai_service.agents.generate_test_ideas.context import (
     RequirementAgentData,
     assemble_context,
@@ -34,8 +34,10 @@ from testbench_ai_service.agents.generate_test_ideas.loading import (
     load_tree,
 )
 from testbench_ai_service.agents.generate_test_ideas.model import (
+    IdeaGroup,
     Requirement,
     RequirementAgentArgs,
+    TestIdea,
     TestIdeaResult,
     ThemeContext,
     apply_guardrails,
@@ -175,13 +177,7 @@ class RequirementAgent(Agent):
             raise RuntimeError("run() needs the data of a passed precheck()")
 
         job = current_job()
-        await job.plan(
-            [
-                PlannedStep(_job_text(context, "step.load"), theme_name),
-                _job_text(context, "progress.ideas"),
-                PlannedStep(_job_text(context, "step.write"), theme_name),
-            ]
-        )
+        await job.plan(self._planned_steps(context, theme_name, len(assignments), conn))
         await job.step(_job_text(context, "step.load"))
         # Read again: someone may have taken the theme since the precheck, and
         # then their lock or responsibility wins.
@@ -302,6 +298,7 @@ class RequirementAgent(Agent):
                     f"{requirement.identifier} {requirement.title}" for requirement in requirements
                 ],
             )
+            await current_job().step(_job_text(context, "step.context"))
             theme_context = await gather_theme_context(
                 conn=conn,
                 project_key=context.project_key,
@@ -310,14 +307,15 @@ class RequirementAgent(Agent):
                 spec=spec,
                 requirements=requirements,
             )
+            _log_context(theme_context, context)
             test_ideas = await self._generate_test_ideas(
                 theme=theme,
                 theme_context=theme_context,
                 context=context,
                 llm_client=llm_client,
             )
-            await current_job().step(_job_text(context, "step.write"))
             if self._creates_test_case_sets(conn):
+                await current_job().step(_job_text(context, "step.create"))
                 await self._create_test_case_sets(
                     test_ideas=test_ideas,
                     theme=theme,
@@ -325,6 +323,10 @@ class RequirementAgent(Agent):
                     target=target,
                     created=created,
                 )
+                current_job().log(
+                    "info", _job_text(context, "test_case_sets_created", count=str(len(created)))
+                )
+            await current_job().step(_job_text(context, "step.write"))
             if created:
                 await write_back.previous()
             else:
@@ -343,6 +345,29 @@ class RequirementAgent(Agent):
                     rollback_error,
                 )
             raise error
+
+    def _planned_steps(
+        self,
+        context: ExecutionContext,
+        theme_name: str,
+        requirement_count: int,
+        conn: TBConnection,
+    ) -> list[str | PlannedStep]:
+        """The job steps of a run: loading, gathering, one per prompt step, checking, writing."""
+        requirements = _job_text(context, "ideas_detail", requirements=str(requirement_count))
+        steps: list[str | PlannedStep] = [
+            PlannedStep(_job_text(context, "step.load"), theme_name),
+            PlannedStep(_job_text(context, "step.context"), theme_name),
+            *(
+                PlannedStep(_chain_step_title(context, step), requirements)
+                for step in self.prompt_chain(context.prompt_config)
+            ),
+            _job_text(context, "step.check"),
+        ]
+        if self._creates_test_case_sets(conn):
+            steps.append(PlannedStep(_job_text(context, "step.create"), theme_name))
+        steps.append(PlannedStep(_job_text(context, "step.write"), theme_name))
+        return steps
 
     def _creates_test_case_sets(self, conn: TBConnection) -> bool:
         """Whether ideas also become test case sets: switched on and TestBench 5.0+."""
@@ -424,21 +449,21 @@ class RequirementAgent(Agent):
             StructuredOutputError: The answer was invalid even after the repair retry.
             Exception: Whatever a step of the chain raised.
         """
-        job = current_job()
-        progress_text = _job_text(context, "progress.ideas")
-        await job.progress(0, 1, progress_text)
-        job.describe(
-            _job_text(context, "ideas_detail", requirements=str(len(theme_context.requirements)))
-        )
         answer = await self.get_structured_ai_response(
             llm_client,
             context.llm_config,
             context.prompt_config,
             TestIdeaResult,
             assemble_context(theme_context),
+            chain_steps=ChainSteps(
+                title=lambda step: _chain_step_title(context, step),
+                answer=_job_text(context, "answer"),
+                log_last=lambda result: _log_ideas(result, context),
+            ),
         )
-        await job.progress(1, 1, progress_text)
+        await current_job().progress(1, 1)
 
+        await current_job().step(_job_text(context, "step.check"))
         ideas = apply_guardrails(
             answer,
             allowed_requirements={
@@ -453,6 +478,16 @@ class RequirementAgent(Agent):
             len(ideas.ideas),
             len(answer.ideas),
             ideas.model_dump_json(),
+        )
+        current_job().log(
+            "info",
+            _job_text(
+                context,
+                "ideas_kept",
+                kept=str(_idea_count(ideas)),
+                total=str(_idea_count(answer)),
+            ),
+            details=[_idea_title(group, idea) for group in ideas.groups for idea in group.ideas],
         )
         return ideas
 
@@ -516,6 +551,58 @@ def _refused(language: LanguageOption, key: str, **kwargs: object) -> PrecheckRe
     message = get_translation(key, language, **kwargs)
     logger.info("Test idea generation refused: %s", message)
     return PrecheckResult(passed=False, warnings=[message])
+
+
+def _chain_step_title(context: ExecutionContext, step: str | None) -> str:
+    """The job step's name for prompt step *step*; ``None`` is a variant without steps."""
+    if step is None:
+        return _job_text(context, "progress.ideas")
+    key = f"step.chain.{step}"
+    title = _job_text(context, key)
+    if title == f"generate_test_ideas.job.{key}":  # a step of a custom variant
+        return _job_text(context, "step.chain_other", step=step)
+    return title
+
+
+def _log_context(theme_context: ThemeContext, context: ExecutionContext) -> None:
+    """Log what is already below the theme, which the AI is told not to repeat."""
+    current_job().log(
+        "info",
+        _job_text(
+            context,
+            "context_loaded",
+            themes=str(len(theme_context.existing_subthemes)),
+            sets=str(len(theme_context.existing_test_case_sets)),
+        ),
+        details=[
+            *theme_context.existing_subthemes,
+            *(test_case_set.path for test_case_set in theme_context.existing_test_case_sets),
+        ],
+    )
+
+
+def _log_ideas(result: TestIdeaResult, context: ExecutionContext) -> None:
+    """Log the AI's test ideas, one line per idea with its description folding out."""
+    job = current_job()
+    job.log("info", _job_text(context, "ideas_answered", count=str(_idea_count(result))))
+    for group in result.groups:
+        for idea in group.ideas:
+            covers = ", ".join(idea.covered_requirements)
+            title = _idea_title(group, idea)
+            job.log(
+                "info",
+                f"{title} ({covers})" if covers else title,
+                details=[line.rstrip() for line in idea.description.splitlines() if line.strip()],
+            )
+
+
+def _idea_title(group: IdeaGroup, idea: TestIdea) -> str:
+    """The idea's title, after the name of the test theme it is grouped under."""
+    return idea.title if group.theme_name is None else f"{group.theme_name} / {idea.title}"
+
+
+def _idea_count(result: TestIdeaResult) -> int:
+    return sum(len(group.ideas) for group in result.groups)
 
 
 def _job_text(context: ExecutionContext, key: str, **values: str) -> str:

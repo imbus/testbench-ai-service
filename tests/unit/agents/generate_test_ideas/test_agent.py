@@ -25,7 +25,7 @@ from testbench_ai_service.agents.generate_test_ideas.utils import (
     ThemeWriteBack,
     WriteTarget,
 )
-from testbench_ai_service.jobs.handle import JobHandle, job_scope
+from testbench_ai_service.jobs.handle import JobHandle, current_job, job_scope
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.testbench import (
@@ -245,8 +245,18 @@ def wired(monkeypatch):
             raise state.load_error
         return state.requirements
 
-    async def _ai(self, llm_client, llm_config, prompt_config, schema, agent_data=None):
-        return _answer(state, schema, agent_data)
+    async def _ai(
+        self, llm_client, llm_config, prompt_config, schema, agent_data=None, *, chain_steps=None
+    ):
+        # Runs the chain's job steps the way Agent._run_chain does.
+        if chain_steps is not None:
+            await current_job().step(chain_steps.title("grouping"))
+            current_job().log("info", chain_steps.answer, details=["Group: login"])
+            await current_job().step(chain_steps.title("test_ideas"))
+        answer = _answer(state, schema, agent_data)
+        if chain_steps is not None and chain_steps.log_last is not None:
+            chain_steps.log_last(answer)
+        return answer
 
     monkeypatch.setattr(loading_module, "post_project_tov_structure", _structure)
     monkeypatch.setattr(loading_module, "get_test_theme_details", _theme_details_of)
@@ -261,6 +271,9 @@ def wired(monkeypatch):
     monkeypatch.setattr(ThemeWriteBack, "failed", recorder.hook("failed"))
     monkeypatch.setattr(ThemeWriteBack, "previous", recorder.hook("restored"))
     monkeypatch.setattr(RequirementAgent, "get_structured_ai_response", _ai)
+    monkeypatch.setattr(
+        RequirementAgent, "prompt_chain", staticmethod(lambda _config: ["grouping", "test_ideas"])
+    )
 
     _wire_test_case_sets(monkeypatch, state)
     return state
@@ -1129,3 +1142,62 @@ class TestTestCaseSetCreationForbiddenError:
 
         assert _deletes(wired.recorder.calls) == ["delete:new-1"]
         assert wired.recorder.calls[-1] == "failed"
+
+
+class TestJobSteps:
+    """Every part of the run is its own job step; the AI's answers fold out below it."""
+
+    @pytest.fixture
+    def job(self, tmp_path):
+        store = JobStore(tmp_path / "usage.sqlite")
+        store.create(
+            "j1",
+            agent_key="generate_test_ideas",
+            user_key="u1",
+            project_key="10004",
+            project_name="VSR-Dreamcar",
+            root_key="TT-1",
+            item_ids=["TT-1"],
+            warnings=[],
+        )
+        return SimpleNamespace(store=store, handle=JobHandle("j1", store))
+
+    async def _run(self, job, conn):
+        agent, context = RequirementAgent(), _context()
+        result = await agent.precheck(context, conn)
+        assert result.passed
+        with job_scope(job.handle):
+            await agent.run(context, conn, MagicMock(), result.items)
+            await job.handle.end("failed" if job.handle.failed else "succeeded")
+        return job.store.get("j1", "u1").steps
+
+    async def test_each_prompt_step_and_the_write_back_is_its_own_step(self, wired, job):
+        steps = await self._run(job, _conn(server_version=TB_5))
+
+        assert [(step.name, step.status) for step in steps] == [
+            ("Loading the requirements", "succeeded"),
+            ("Collecting the context", "succeeded"),
+            ("Grouping the requirements", "succeeded"),
+            ("Generating test ideas", "succeeded"),
+            ("Checking the test ideas", "succeeded"),
+            ("Creating test case sets", "succeeded"),
+            ("Writing back to TestBench", "succeeded"),
+        ]
+
+    async def test_the_answers_of_the_ai_fold_out_in_their_steps(self, wired, job):
+        steps = {step.name: step for step in await self._run(job, _conn())}
+
+        grouping = {line.message: line.details for line in steps["Grouping the requirements"].lines}
+        assert grouping["Answer of the AI"] == ["Group: login"]
+        ideas = {line.message: line.details for line in steps["Generating test ideas"].lines}
+        assert "The AI suggested 1 test ideas" in ideas
+        assert ideas["Discount of 0% (ER_WHY299, ER_OTHER)"] == ["Checks the lower bound."]
+        checked = {line.message: line.details for line in steps["Checking the test ideas"].lines}
+        assert checked["1 of 1 test ideas kept"] == ["Discount of 0%"]
+
+    async def test_without_test_case_sets_the_step_is_not_planned(self, wired, job):
+        steps = await self._run(job, _conn())
+
+        names = [step.name for step in steps]
+        assert "Creating test case sets" not in names
+        assert names[-1] == "Writing back to TestBench"
