@@ -1180,7 +1180,6 @@ class TestJobSteps:
             ("Grouping the requirements", "succeeded"),
             ("Generating test ideas", "succeeded"),
             ("Checking the test ideas", "succeeded"),
-            ("Creating test case sets", "succeeded"),
             ("Writing back to TestBench", "succeeded"),
         ]
 
@@ -1195,9 +1194,16 @@ class TestJobSteps:
         checked = {line.message: line.details for line in steps["Checking the test ideas"].lines}
         assert checked["1 of 1 test ideas kept"] == ["Discount of 0%"]
 
-    async def test_without_test_case_sets_the_step_is_not_planned(self, wired, job):
+    async def test_the_test_case_sets_are_created_in_the_write_back_step(self, wired, job):
+        steps = await self._run(job, _conn(server_version=TB_5))
+
+        write = steps[-1]
+        assert write.name == "Writing back to TestBench"
+        assert "1 test case sets created" in [line.message for line in write.lines]
+
+    async def test_before_testbench_5_the_write_back_creates_no_test_case_sets(self, wired, job):
         steps = await self._run(job, _conn())
 
-        names = [step.name for step in steps]
-        assert "Creating test case sets" not in names
-        assert names[-1] == "Writing back to TestBench"
+        write = steps[-1]
+        assert write.name == "Writing back to TestBench"
+        assert not [line for line in write.lines if "test case sets created" in line.message]

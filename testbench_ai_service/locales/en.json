@@ -38,7 +38,6 @@
     "generate_test_ideas.job.step.chain.test_ideas": "Generating test ideas",
     "generate_test_ideas.job.step.chain_other": "AI step '{step}'",
     "generate_test_ideas.job.step.check": "Checking the test ideas",
-    "generate_test_ideas.job.step.create": "Creating test case sets",
     "generate_test_ideas.job.context_loaded": "{themes} test themes and {sets} test case sets already below the theme",
     "generate_test_ideas.job.answer": "Answer of the AI",
     "generate_test_ideas.job.ideas_answered": "The AI suggested {count} test ideas",

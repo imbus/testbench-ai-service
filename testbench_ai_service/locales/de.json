@@ -38,7 +38,6 @@
     "generate_test_ideas.job.step.chain.test_ideas": "Testideen erzeugen",
     "generate_test_ideas.job.step.chain_other": "KI-Schritt '{step}'",
     "generate_test_ideas.job.step.check": "Testideen prüfen",
-    "generate_test_ideas.job.step.create": "Testfallsätze anlegen",
     "generate_test_ideas.job.context_loaded": "{themes} Testthemen und {sets} Testfallsätze sind bereits unter dem Testthema",
     "generate_test_ideas.job.answer": "Antwort der KI",
     "generate_test_ideas.job.ideas_answered": "Die KI hat {count} Testideen vorgeschlagen",

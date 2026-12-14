@@ -102,9 +102,9 @@ The steps of the job page follow the run:
   has its own line, with its description folding out.
 - *Checking the test ideas*: how many ideas were kept after duplicates and the
   limit were removed.
-- *Creating test case sets* (from TestBench 5.0): one `POST …/testCaseSets` line
-  per created set.
-- *Writing back to TestBench*.
+- *Writing back to TestBench*: from TestBench 5.0 the test case sets are created
+  here, one `POST …/testCaseSets` line per set; then the theme's description is
+  written back.
 
 A prompt step of your own variant appears as *AI step '<name>'*.
 

@@ -177,7 +177,7 @@ class RequirementAgent(Agent):
             raise RuntimeError("run() needs the data of a passed precheck()")
 
         job = current_job()
-        await job.plan(self._planned_steps(context, theme_name, len(assignments), conn))
+        await job.plan(self._planned_steps(context, theme_name, len(assignments)))
         await job.step(_job_text(context, "step.load"))
         # Read again: someone may have taken the theme since the precheck, and
         # then their lock or responsibility wins.
@@ -314,8 +314,8 @@ class RequirementAgent(Agent):
                 context=context,
                 llm_client=llm_client,
             )
+            await current_job().step(_job_text(context, "step.write"))
             if self._creates_test_case_sets(conn):
-                await current_job().step(_job_text(context, "step.create"))
                 await self._create_test_case_sets(
                     test_ideas=test_ideas,
                     theme=theme,
@@ -326,7 +326,6 @@ class RequirementAgent(Agent):
                 current_job().log(
                     "info", _job_text(context, "test_case_sets_created", count=str(len(created)))
                 )
-            await current_job().step(_job_text(context, "step.write"))
             if created:
                 await write_back.previous()
             else:
@@ -351,7 +350,6 @@ class RequirementAgent(Agent):
         context: ExecutionContext,
         theme_name: str,
         requirement_count: int,
-        conn: TBConnection,
     ) -> list[str | PlannedStep]:
         """The job steps of a run: loading, gathering, one per prompt step, checking, writing."""
         requirements = _job_text(context, "ideas_detail", requirements=str(requirement_count))
@@ -364,8 +362,6 @@ class RequirementAgent(Agent):
             ),
             _job_text(context, "step.check"),
         ]
-        if self._creates_test_case_sets(conn):
-            steps.append(PlannedStep(_job_text(context, "step.create"), theme_name))
         steps.append(PlannedStep(_job_text(context, "step.write"), theme_name))
         return steps
 
