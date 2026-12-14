@@ -27,7 +27,9 @@ if the agent stores one, its report. **Newer job** and **Older job** step
 through the filtered list; **All jobs** returns to it with the filters kept.
 
 Each step of the job folds open to its log: the TestBench requests with their
-status and duration, the model used, and warnings and errors highlighted.
+status and duration, the model used, and warnings and errors highlighted. A log
+line marked with ▸ folds open as well, for example to the requirements a step
+loaded or to the answer of the AI.
 **Search logs** filters all steps at once; **Expand all** and **Collapse all**
 open or close every step.
 
