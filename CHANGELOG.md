@@ -16,7 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   test objective sentence, *Preconditions*, *Steps*, *Checks* and, where the same behaviour is
   checked with several values, *Test Cases* listing values for parameters such as
   `<language>` (German labels in the German definition). The previous built-in sections
-  (objective, approach, expected result, existing coverage, assumptions) are gone. Documented
+  (objective, approach, expected result, existing coverage, assumptions) are gone. The
+  description of a created test case set is formatted: section labels in bold, `-` lines as
+  nested bulleted lists, and parameters bold, italic and in a colour of their own. Documented
   in `docs/agents/generate-test-ideas.md`.
 - **Agent variables in the console**: an agent's `args` table (for example `max_requirements`
   or `rm_service_url`) can be edited on the agent screen, globally and per project, with a

@@ -1,7 +1,33 @@
+{#- blocks: the idea's description read by agents/generate_test_ideas/description.py.
+    Every text is escaped here; a segment with a colour is a parameter. -#}
+{%- macro inline(segments) -%}
+{%- for segment in segments -%}
+{%- if segment.color -%}
+<b><i><span style='color: {{ segment.color }};'>{{ segment.text|e }}</span></i></b>
+{%- else -%}
+{{ segment.text|e }}
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}
+{%- macro items(entries) -%}
+<ul>{% for item in entries %}<li>{{ inline(item.segments) }}{% if item.children %}{{ items(item.children) }}{% endif %}</li>{% endfor %}</ul>
+{%- endmacro -%}
 <html>
   <body>
     <b>KI-Testidee - {{ current_time }}</b><br/>
-    <div style='white-space: pre-wrap;'>{{ description }}</div>
+    <div>
+      {%- for block in blocks %}
+      {%- if block.kind == "heading" %}
+      <b>{{ inline(block.segments) }}</b><br/>
+      {%- elif block.kind == "line" %}
+      {{ inline(block.segments) }}<br/>
+      {%- elif block.kind == "gap" %}
+      <br/>
+      {%- else %}
+      {{ items(block.items) }}
+      {%- endif %}
+      {%- endfor %}
+    </div>
     <div style='padding-top: 5px;'>
       <div style='border-top: 1px solid black; width: 218px; font-size: 10px;'>
         KI-generierte Antworten können ungenau sein.

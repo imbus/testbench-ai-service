@@ -265,6 +265,15 @@ From TestBench 5.0, the service also creates a test case set for every idea via 
 - **Flat below the triggered theme.** TestBench's API cannot create test themes, so the subthemes the model proposes are not created. Because the theme's description then stays as it was, the proposed grouping is not kept.
 - **Name:** the idea's title. Characters TestBench does not allow in names (`/ . , ' < ; > &`) are replaced by spaces, and the name is cut to 255 characters. If nothing is left of the title, the set is named *Test case &lt;n&gt;* (German: *Testfall &lt;n&gt;*), numbered by the idea's position. If a sibling already has the name, TestBench adds a numeric suffix.
 - **Description:** the idea's description and the requirements it covers, headed **AI Test Idea - &lt;timestamp&gt;**, with the AI disclaimer (template `test_case_set.jinja`). The requirements are only named in the text: the API cannot link requirements to a test case set.
+
+  The description is formatted from the layout of the model's text, without knowing the section labels, so it works for any test case description template:
+
+  - a short line on its own after a blank line, with text right below it and no closing punctuation, is a **bold heading** (*Preconditions*, *Steps*, *Checks*, *Test Cases*);
+  - lines starting with `-` become a **bulleted list**; an item indented deeper is nested below the item above it;
+  - a name in angle brackets that gets values in a numbered line (`1. <browser>: Chrome`) is a **parameter**: every occurrence of it is shown **bold, italic and in a colour of its own**. Angle brackets that never get values, such as `https://<host>:<port>`, stay plain text;
+  - every other line, numbered lines included, stays a line of its own.
+
+  The template receives these as `blocks` (see `agents/generate_test_ideas/description.py`) and escapes every text.
 - **All or nothing:** if creating a set or writing the theme's description fails, the sets created in this run are deleted again (`DELETE /api/2/projects/{projectKey}/testCaseSets/{testCaseSetKey}`). A set that cannot be deleted is logged and left in place.
 - If TestBench answers the first creation with `403` (e.g. a token without `ModifyTestStructureElements`), no set is created, the ideas are written into the theme as text instead, and the job shows a warning.
 
@@ -331,7 +340,7 @@ The `Test Ideas` variant declares the following user-provided variable, accessib
 
 | Variable | Type | Description |
 |----------|------|-------------|
-| `vars.test_case_template` | Text | Template for the description of every generated test case: its sections, their labels and order. Defaults to the template shown under [Generating test ideas](#generating-test-ideas) (`default_value` in the agent definition). Text in `[square brackets]` is a hint the model replaces by content; `<angle brackets>` mark parameters, which stay in the text and get their values in the *Test Cases* section. An empty value falls back to the same sections. The description stays plain text. |
+| `vars.test_case_template` | Text | Template for the description of every generated test case: its sections, their labels and order. Defaults to the template shown under [Generating test ideas](#generating-test-ideas) (`default_value` in the agent definition). Text in `[square brackets]` is a hint the model replaces by content; `<angle brackets>` mark parameters, which stay in the text and get their values in the *Test Cases* section. An empty value falls back to the same sections. The model writes plain text; the test case set description formats it (see [Test case sets](#test-case-sets)). |
 
 The plugin prefills the field with the default, and a run that does not send the variable uses it too. To change the default for every run, edit `default_value` in the variable's declaration in the agent definition, or in a project's fork of it:
 
@@ -354,7 +363,7 @@ vars:
       - Check that [observable result]
 ```
 
-Parameters are plain text in the description for now; they are not created as TestBench parameters or test cases of the test case set.
+Parameters are highlighted in the test case set description, but they are not created as TestBench parameters or test cases of the test case set.
 
 ### Project-specific override
 

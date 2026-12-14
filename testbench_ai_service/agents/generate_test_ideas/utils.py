@@ -9,6 +9,7 @@ from pathlib import Path
 from requests import HTTPError
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
+from testbench_ai_service.agents.generate_test_ideas.description import description_blocks
 from testbench_ai_service.agents.generate_test_ideas.model import (
     Requirement,
     TestIdea,
@@ -144,12 +145,19 @@ class ThemeWriteBack:
         )
 
 
+def covers_line(idea: TestIdea, language: LanguageOption) -> str | None:
+    """The line naming the requirements an idea covers, or ``None`` if it names none."""
+    if not idea.covered_requirements:
+        return None
+    covers = get_translation("generate_test_ideas.run.covers", language)
+    return f"{covers}: {', '.join(idea.covered_requirements)}"
+
+
 def render_idea_body(idea: TestIdea, language: LanguageOption) -> list[str]:
     """An idea's description lines, followed by the requirements it covers, if any."""
     lines = idea.description.splitlines()
-    if idea.covered_requirements:
-        covers = get_translation("generate_test_ideas.run.covers", language)
-        lines.append(f"{covers}: {', '.join(idea.covered_requirements)}")
+    if covers := covers_line(idea, language):
+        lines.append(covers)
     return lines
 
 
@@ -244,11 +252,16 @@ def render_test_case_set_description(idea: TestIdea, target: WriteTarget) -> str
         idea: The idea after :func:`apply_guardrails`.
         target: Language and templates of the write-back.
 
+    The description is read into headings, lines and lists with its parameters
+    marked (see :mod:`.description`); the template formats and escapes them.
+
     Returns:
         A full ``<html><body>`` document with the escaped idea.
     """
-    body = "\n".join(render_idea_body(idea, target.language))
-    return target.render("test_case_set.jinja", {"description": escape_html(body)})
+    body = idea.description
+    if covers := covers_line(idea, target.language):
+        body = f"{body}\n\n{covers}"
+    return target.render("test_case_set.jinja", {"blocks": description_blocks(body)})
 
 
 async def create_test_case_sets(

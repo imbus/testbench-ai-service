@@ -1116,7 +1116,9 @@ class TestTestCaseSetCreationForbiddenError:
 
         detail = store.get("j1", "u1")
         assert detail.warnings == [
-            get_translation("generate_test_ideas.job.test_case_sets_not_permitted", LanguageOption.ENGLISH)
+            get_translation(
+                "generate_test_ideas.job.test_case_sets_not_permitted", LanguageOption.ENGLISH
+            )
         ]
 
     async def test_a_later_forbidden_set_rolls_back(self, wired):

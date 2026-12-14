@@ -392,7 +392,9 @@ class RequirementAgent(Agent):
                 PermissionWithCode.ModifyTestStructureElements.value,
             )
             await current_job().warn(
-                get_translation("generate_test_ideas.job.test_case_sets_not_permitted", context.language)
+                get_translation(
+                    "generate_test_ideas.job.test_case_sets_not_permitted", context.language
+                )
             )
 
     async def _generate_test_ideas(

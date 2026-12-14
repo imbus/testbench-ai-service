@@ -98,7 +98,9 @@ class TestDescribeArgsSchema:
         assert fields["cluster_threshold"].type == "number"
 
     def test_fields_keep_schema_order(self):
-        names = [field.name for field in describe_args_schema(RequirementAgentArgs.model_json_schema())]
+        names = [
+            field.name for field in describe_args_schema(RequirementAgentArgs.model_json_schema())
+        ]
 
         assert names[:4] == ["rm_service_url", "rm_username", "rm_password", "rm_projects"]
 
