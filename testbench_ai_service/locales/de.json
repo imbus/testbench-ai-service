@@ -18,7 +18,7 @@
     "generate_test_ideas.run.test_case": "Testfall",
     "generate_test_ideas.run.covers": "Deckt ab",
     "generate_test_ideas.run.no_ideas": "Es wurden keine neuen Testideen erzeugt.",
-    "generate_test_ideas.precheck.not_a_test_theme": "Bitte den Testideen-Generator auf einem Testthema einer Testobjektversion auslösen.",
+    "generate_test_ideas.precheck.not_a_test_theme": "Bitte den Testideen-Generator auf einem Testthema starten.",
     "generate_test_ideas.precheck.no_specification": "Das Testthema '{theme}' hat keine Spezifikation, in die die Testideen geschrieben werden können.",
     "generate_test_ideas.precheck.locked": "Das Testthema '{theme}' ist von einem anderen Benutzer gesperrt.",
     "generate_test_ideas.precheck.responsible_other_user": "Der KI-Agent kann das Testthema '{theme}' nicht bearbeiten, da '{user}' als verantwortliche Person eingetragen ist.",

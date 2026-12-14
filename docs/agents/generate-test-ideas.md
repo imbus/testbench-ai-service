@@ -167,7 +167,7 @@ old ideas as existing tests.
 
 | What you see                                                                | Why                                                                                  | What to do                                                                       |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| *Trigger the test idea generator on a test theme of a test object version.* | It was started on a test case set, a requirement or the root.                        | Select a test theme.                                                             |
+| *Trigger the test idea generator on a test theme.* | It was started on a test case set, a requirement or the root.                        | Select a test theme.                                                             |
 | *No requirements are assigned below test theme …*                           | Nothing to derive ideas from.                                                        | Assign requirements to the theme or its test case sets.                          |
 | *Test theme … has N requirements, more than the M allowed.*                 | The theme is larger than `max_requirements`.                                         | Start it on a subtheme, or ask your administrator to raise the limit.            |
 | *Test theme … is locked by another user.*                                   | Another user has the theme locked.                                                   | Ask them to release the lock.                                                    |

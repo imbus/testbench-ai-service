@@ -279,7 +279,7 @@ def wired(monkeypatch):
     return state
 
 
-NOT_A_THEME = "Trigger the test idea generator on a test theme of a test object version."
+NOT_A_THEME = "Trigger the test idea generator on a test theme."
 
 
 def _conn(server_version=MIN_TESTBENCH_VERSION) -> MagicMock:
