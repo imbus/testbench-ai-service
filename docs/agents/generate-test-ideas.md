@@ -91,10 +91,22 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 5. When the job has succeeded, **reload the theme**. From TestBench 5.0 the new
    test case sets appear directly below it.
 
-The steps of the job page follow the run: *loading requirements*, *generating
-test ideas* (its log lists the request of each prompt step, the grouping first)
-and *writing back*, where one `POST …/testCaseSets` line appears per created
-set.
+The steps of the job page follow the run:
+
+- *Loading the requirements*: the requirements of the theme, listed when you
+  open the log line.
+- *Collecting the context*: the test themes and test case sets already below
+  the theme.
+- One step per prompt step: *Grouping the requirements*, then *Generating test
+  ideas*. Open the line *Answer of the AI* to read the grouping; each test idea
+  has its own line, with its description folding out.
+- *Checking the test ideas*: how many ideas were kept after duplicates and the
+  limit were removed.
+- *Creating test case sets* (from TestBench 5.0): one `POST …/testCaseSets` line
+  per created set.
+- *Writing back to TestBench*.
+
+A prompt step of your own variant appears as *AI step '<name>'*.
 
 ### The result
 
