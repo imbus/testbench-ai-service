@@ -630,7 +630,7 @@ const AGENT_DISK = {
     enabled: true,
     agent_file: 'generate_test_ideas/agent.yaml',
     args: {
-      rm_service_url: 'https://rm.example.com/api/',
+      rm_service_url: 'https://rm.example.com',
       rm_username: 'rm-user',
       rm_password: '***REDACTED***',
       rm_projects: ['Dream Car'],

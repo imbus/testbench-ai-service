@@ -98,7 +98,7 @@ testbench-ai-service start --host 0.0.0.0 --port 9000
 testbench-ai-service start --dev
 
 # Override TestBench server URL
-testbench-ai-service start --tb-server-url https://testbench.example.com/api/
+testbench-ai-service start --tb-server-url https://testbench.example.com
 ```
 
 ---

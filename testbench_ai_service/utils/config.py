@@ -40,7 +40,7 @@ INIT_AGENTS: dict[str, AgentConfig] = {
             "max_requirements": 20,
             "max_ideas_per_theme": 30,
             "create_test_case_sets": True,
-            "rm_service_url": "https://rm.example.com/api/",
+            "rm_service_url": "https://rm.example.com",
             "rm_username": "rm-user",
             "rm_password": "rm-password",
             "rm_projects": ["Dream Car"],

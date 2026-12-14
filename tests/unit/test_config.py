@@ -296,8 +296,8 @@ class TestAppConfigTbServerUrlValidator:
                 return_value=PROMPTS_DIR,
             ),
         ):
-            AppConfig(tb_server_url="https://mytb.example.com/api/")
-        mock_validate.assert_called_once_with("https://mytb.example.com/api/")
+            AppConfig(tb_server_url="https://mytb.example.com")
+        mock_validate.assert_called_once_with("https://mytb.example.com")
 
 
 class TestPromptVarsAreTyped:

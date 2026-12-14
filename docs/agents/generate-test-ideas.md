@@ -297,7 +297,7 @@ agent_file = "generate_test_ideas/agent.yaml"
 max_requirements = 20
 max_ideas_per_theme = 30
 # create_test_case_sets = false
-# rm_service_url = "https://rm.example.com/api/"
+# rm_service_url = "https://rm.example.com"
 # rm_username = "rm-user"
 # rm_password = "rm-password"
 # rm_projects = ["Dream Car", "Dream Car Legacy"]
@@ -373,7 +373,7 @@ The `args` of a project are merged over the global ones, key by key:
 # config.toml
 [testbench-ai-service.projects."My Project".agents.generate_test_ideas.args]
 max_ideas_per_theme = 10
-rm_service_url = "https://rm-other.example.com/api/"
+rm_service_url = "https://rm-other.example.com"
 rm_username = "other-user"
 rm_password = "other-password"
 ```

@@ -74,7 +74,7 @@ agent_file = "defect_explainer/agent.yaml"
 # max_requirements = 20
 # max_ideas_per_theme = 30
 # create_test_case_sets = false                 # TestBench 5.0+: only write the text, no sets
-# rm_service_url = "https://rm.example.com/api/"   # unset: requirements without description
+# rm_service_url = "https://rm.example.com"   # unset: requirements without description
 # rm_username = "rm-user"
 # rm_password = "rm-password"
 # rm_projects = ["Dream Car"]                   # searched with a JWT; unset: every RM project
@@ -87,7 +87,7 @@ agent_file = "defect_explainer/agent.yaml"
 # agent_file = "link_checker/agent.yaml"
 
 # [testbench-ai-service.agents.link_checker.args]
-# rm_service_url = "https://rm.example.com/api/"   # required: the check needs the descriptions
+# rm_service_url = "https://rm.example.com"   # required: the check needs the descriptions
 # rm_username = "rm-user"
 # rm_password = "rm-password"
 # rm_projects = ["Dream Car"]                   # searched with a JWT; unset: every RM project

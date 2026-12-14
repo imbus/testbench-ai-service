@@ -597,7 +597,7 @@ class TestCreateDefaultConfigFile:
         assert agent.class_path == (
             "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
         )
-        assert agent.args["rm_service_url"] == "https://rm.example.com/api/"
+        assert agent.args["rm_service_url"] == "https://rm.example.com"
         assert agent.args["rm_projects"] == ["Dream Car"]
 
     def test_the_built_in_defaults_stay_without_it(self):
