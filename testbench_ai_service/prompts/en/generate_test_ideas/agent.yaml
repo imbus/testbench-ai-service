@@ -10,7 +10,7 @@ description: >
   From TestBench 5.0 every generated idea becomes a test case set below that test theme;
   before that, or when this is switched off or not permitted, the ideas are written into
   the test theme's description.
-endpoint_path: "/requirement-test-ideas"
+endpoint_path: "/generate-test-ideas"
 class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
 default_model: "gpt-5.5"
 default_variant: "Test Ideas"

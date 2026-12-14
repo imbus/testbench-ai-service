@@ -158,7 +158,7 @@ class TestRoute:
             agents={
                 "requirement": {
                     "enabled": False,
-                    "endpoint_path": "/requirement-test-ideas",
+                    "endpoint_path": "/generate-test-ideas",
                     "class_path": "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent",
                     "prompt": {"file": "generate_test_ideas/prompt.yaml"},
                 }

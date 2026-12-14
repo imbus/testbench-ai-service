@@ -593,7 +593,7 @@ class TestCreateDefaultConfigFile:
 
         agent = config.agents["requirement"]
         assert agent.enabled is True
-        assert agent.endpoint_path == "/requirement-test-ideas"
+        assert agent.endpoint_path == "/generate-test-ideas"
         assert agent.class_path == (
             "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
         )

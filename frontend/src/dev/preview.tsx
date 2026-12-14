@@ -418,7 +418,7 @@ FIXTURES['/admin/api/prompts/en/generate_test_ideas'] = {
   name: 'Requirement Test Ideas',
   summary: 'Generate test ideas for a requirement',
   description: null,
-  endpoint_path: '/requirement-test-ideas',
+  endpoint_path: '/generate-test-ideas',
   class_path: 'testbench_ai_service.agents.generate_test_ideas.agent.GenerateTestIdeas',
   default_model: 'gpt-5.5',
   default_variant: 'Test Ideas',
@@ -651,7 +651,7 @@ const AGENT_CODE: Record<string, { endpoint_path: string; class_path: string }> 
     class_path: 'testbench_ai_service.agents.defect_explainer.agent.DefectExplainer',
   },
   requirement: {
-    endpoint_path: '/requirement-test-ideas',
+    endpoint_path: '/generate-test-ideas',
     class_path: 'testbench_ai_service.agents.generate_test_ideas.agent.GenerateTestIdeas',
   },
 }

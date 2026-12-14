@@ -7,7 +7,7 @@ title: Test Idea Generator
 
 AI-generated test ideas for requirements. The agent is triggered on a test theme. It loads the requirements assigned below that theme and looks at the tests that already exist there. It then writes a structured set of test ideas into the theme's description: test cases, grouped into subthemes where that helps. From TestBench 5.0, every idea also becomes a test case set below the theme.
 
-**Endpoint:** configurable. The examples on this page use `POST /requirement-test-ideas`.
+**Endpoint:** configurable. The examples on this page use `POST /generate-test-ideas`.
 
 :::info
 This agent is **not registered by default**. You have to add it to `config.toml` yourself. See [Configuration](#configuration).
@@ -294,7 +294,7 @@ max_ideas_per_theme = 30
 # rm_projects = ["Dream Car", "Dream Car Legacy"]
 ```
 
-The agent definition (`generate_test_ideas/agent.yaml`) sets `endpoint_path: "/requirement-test-ideas"` and `class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"`.
+The agent definition (`generate_test_ideas/agent.yaml`) sets `endpoint_path: "/generate-test-ideas"` and `class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"`.
 
 The write-back templates (`started.jinja`, `template.jinja`, `failed.jinja`, `test_case_set.jinja`) are read from `templates/<language>/requirement/`, whatever agent key you choose.
 

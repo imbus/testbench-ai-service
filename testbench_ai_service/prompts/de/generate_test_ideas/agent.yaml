@@ -10,7 +10,7 @@ description: >
   wird jede erzeugte Idee zu einem Testfallsatz unter diesem Testthema; davor, oder wenn das
   abgeschaltet oder nicht erlaubt ist, werden die Ideen in die Beschreibung des Testthemas
   geschrieben.
-endpoint_path: "/requirement-test-ideas"
+endpoint_path: "/generate-test-ideas"
 class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
 default_model: "gpt-5.5"
 default_variant: "Testideen"
