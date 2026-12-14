@@ -23,6 +23,7 @@ from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.utils.i18n import load_translations
 
 BROWSER, LANGUAGE = PARAMETER_COLORS[0], PARAMETER_COLORS[1]
+NO_MARGIN = "style='margin-top: 0; margin-bottom: 0;'"
 
 LOGIN = """It should be checked whether the login looks correct.
 
@@ -67,6 +68,7 @@ class TestDescriptionBlocks:
             ("heading", "Checks"),
             ("line", "A dialog in the <language> appears:"),
             ("list", ""),
+            ("gap", ""),
             ("heading", "Test Cases"),
             ("line", "1. <browser>: Chrome <language>: german"),
             ("line", "2. <browser>: Firefox <language>: english"),
@@ -114,10 +116,10 @@ class TestDescriptionBlocks:
     def test_a_short_line_without_text_below_is_no_heading(self):
         assert description_blocks("Intro.\n\nCovers: ER_1")[-1].kind == "line"
 
-    def test_drops_gaps_at_the_ends_repeated_and_around_lists(self):
+    def test_drops_gaps_at_the_ends_repeated_and_before_a_list(self):
         blocks = description_blocks("\n\nIntro\n\n\n\nsecond\n\n- item\n\nend\n\n")
 
-        assert [block.kind for block in blocks] == ["line", "gap", "line", "list", "line"]
+        assert [block.kind for block in blocks] == ["line", "gap", "line", "list", "gap", "line"]
 
     def test_a_blank_line_between_list_items_keeps_one_list(self):
         blocks = description_blocks("Checks\n- one\n\n- two")
@@ -153,8 +155,8 @@ class TestRenderTestCaseSetDescription:
         assert html.rstrip().endswith("</html>")
         assert "<b>Preconditions</b><br/>" in html
         assert (
-            "<ul><li>dialog title</li><li>labels:<ul><li>&#34;Username&#34;</li>"
-            "<li>&#34;Password&#34;</li></ul></li>"
+            f"<ul {NO_MARGIN}><li>dialog title</li><li>labels:<ul {NO_MARGIN}>"
+            "<li>&#34;Username&#34;</li><li>&#34;Password&#34;</li></ul></li>"
         ) in html
         assert (
             f"Start <b><i><span style='color: {BROWSER};'>&lt;browser&gt;</span></i></b><br/>"
@@ -184,4 +186,18 @@ class TestRenderTestCaseSetDescription:
 
         html = render_test_case_set_description(idea, target(LanguageOption.ENGLISH))
 
-        assert "Open the page.<br/>\n      <br/>\n      Covers: ER_1, ER_2<br/>" in html
+        assert "Open the page.<br/><br/>Covers: ER_1, ER_2<div" in html
+
+    def test_puts_no_line_break_before_a_list_or_the_end(self, target):
+        """TestBench's editor shows a <br/> right before a block as an empty line."""
+        idea = TestIdea.model_construct(
+            title="x", description="- first\n\nChecks\n- one\n\nlast", covered_requirements=[]
+        )
+
+        html = render_test_case_set_description(idea, target(LanguageOption.ENGLISH))
+
+        assert "</b><ul" in html
+        assert "<b>Checks</b><ul" in html
+        assert "</ul><br/><b>Checks</b>" in html
+        assert "last<div" in html
+        assert "<br/><ul" not in html

@@ -1,5 +1,9 @@
 {#- blocks: the idea's description read by agents/generate_test_ideas/description.py.
-    Every text is escaped here; a segment with a colour is a parameter. -#}
+    Every text is escaped here; a segment with a colour is a parameter.
+    TestBench shows descriptions in a Swing HTML editor, which turns a <br/> right
+    before a block (<ul>, <div>) into an empty line and gives lists a margin: so no
+    <br/> precedes a list or the end, lists have no margin, and no whitespace
+    separates the tags. -#}
 {%- macro inline(segments) -%}
 {%- for segment in segments -%}
 {%- if segment.color -%}
@@ -10,28 +14,25 @@
 {%- endfor -%}
 {%- endmacro -%}
 {%- macro items(entries) -%}
-<ul>{% for item in entries %}<li>{{ inline(item.segments) }}{% if item.children %}{{ items(item.children) }}{% endif %}</li>{% endfor %}</ul>
+<ul style='margin-top: 0; margin-bottom: 0;'>
+{%- for item in entries -%}
+<li>{{ inline(item.segments) }}{% if item.children %}{{ items(item.children) }}{% endif %}</li>
+{%- endfor -%}
+</ul>
 {%- endmacro -%}
-<html>
-  <body>
-    <b>AI Test Idea - {{ current_time }}</b><br/>
-    <div>
-      {%- for block in blocks %}
-      {%- if block.kind == "heading" %}
-      <b>{{ inline(block.segments) }}</b><br/>
-      {%- elif block.kind == "line" %}
-      {{ inline(block.segments) }}<br/>
-      {%- elif block.kind == "gap" %}
-      <br/>
-      {%- else %}
-      {{ items(block.items) }}
-      {%- endif %}
-      {%- endfor %}
-    </div>
-    <div style='padding-top: 5px;'>
-      <div style='border-top: 1px solid black; width: 218px; font-size: 10px;'>
-        AI-generated responses may be inaccurate.
-      </div>
-    </div>
-  </body>
-</html>
+{%- macro line_end(next) -%}
+{%- if next and next.kind != "list" %}<br/>{% endif -%}
+{%- endmacro -%}
+<html><body><b>AI Test Idea - {{ current_time }}</b>{{ line_end(blocks[0] if blocks else none) }}
+{%- for block in blocks -%}
+{%- if block.kind == "heading" -%}
+<b>{{ inline(block.segments) }}</b>{{ line_end(loop.nextitem) }}
+{%- elif block.kind == "line" -%}
+{{ inline(block.segments) }}{{ line_end(loop.nextitem) }}
+{%- elif block.kind == "gap" -%}
+<br/>
+{%- else -%}
+{{ items(block.items) }}
+{%- endif -%}
+{%- endfor -%}
+<div style='padding-top: 5px;'><div style='border-top: 1px solid black; width: 218px; font-size: 10px;'>AI-generated responses may be inaccurate.</div></div></body></html>

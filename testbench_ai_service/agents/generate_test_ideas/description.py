@@ -11,8 +11,8 @@ not know the labels. It reads the layout instead:
 - A line starting with ``-``, ``*`` or ``•`` is a **list item**; indenting it
   deeper than the item above nests it below that item.
 - Every other non-blank line is a **line** of text, numbered lines included.
-- A blank line is a **gap**; gaps next to a list are dropped, since the list
-  already keeps its distance.
+- A blank line is a **gap**. A gap before a list is dropped, so a list follows
+  the line that introduces it; a gap after a list is kept.
 
 A **parameter** is a ``<name>`` that gets values in a numbered line, as in
 ``1. <browser>: Chrome``. Every occurrence of a parameter in the description is
@@ -127,7 +127,8 @@ def description_blocks(text: str) -> list[Block]:
         text: The description as the model wrote it, plain text.
 
     Returns:
-        The blocks in order, without leading, trailing or repeated gaps.
+        The blocks in order, without leading, trailing or repeated gaps and
+        without a gap right before a list.
     """
     colors = parameter_colors(text)
     lines = [line.rstrip() for line in text.splitlines()]
@@ -165,17 +166,12 @@ def _next_is_list_item(lines: list[str], index: int) -> bool:
 
 
 def _tidy_gaps(blocks: list[Block]) -> list[Block]:
-    """Drop gaps at the ends, next to a list and right after another gap."""
+    """Drop gaps at the ends, before a list and right after another gap."""
     tidy: list[Block] = []
     for index, block in enumerate(blocks):
         if block.kind == "gap":
             after = blocks[index + 1] if index + 1 < len(blocks) else None
-            if (
-                not tidy
-                or after is None
-                or tidy[-1].kind in {"gap", "list"}
-                or after.kind in {"gap", "list"}
-            ):
+            if not tidy or after is None or tidy[-1].kind == "gap" or after.kind in {"gap", "list"}:
                 continue
         tidy.append(block)
     return tidy
