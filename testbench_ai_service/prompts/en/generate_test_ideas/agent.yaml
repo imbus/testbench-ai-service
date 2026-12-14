@@ -16,14 +16,32 @@ default_model: "gpt-5.5"
 default_variant: "Test Ideas"
 variants:
   - name: "Test Ideas"
-    description: "Derives test ideas from the requirements and their context, structured like a TestBench test structure: test cases, grouped under test themes where they share a topic, each with a telling name and a detailed, structured description: objective, preconditions, approach, checks, expected result, existing coverage, and open assumptions."
+    description: "Derives test ideas from the requirements and their context, structured like a TestBench test structure: test cases, grouped under test themes where they share a topic, each with a telling name and a description along the test case description template: test objective, preconditions, steps and checks, and test cases with parameter values where the same behaviour is checked with several values."
     model: "gpt-5.5"
     vars:
       test_case_template:
         name: "Test case description template"
-        description: "Optional template for the description of each generated test case: its sections, their labels and order, and a hint per section on what goes there. When set, it replaces the built-in structure (objective, preconditions, approach, checks, expected result, existing coverage, assumptions)."
+        description: "Template for the description of each generated test case: its sections, their labels and order. Prefilled with the default template. Text in [square brackets] is a hint the model replaces by content; <angle brackets> mark parameters, which stay in the steps and checks and get their values in the section Test Cases. An empty field falls back to the same structure."
         value_type: "text"
         required: false
+        default_value: |-
+          It should be tested that [what the test case checks and why it matters, in one or two sentences].
+
+          Preconditions
+          - [state the system, its configuration and its data must be in before the test]
+
+          Steps
+          1. [high-level test step]
+          2. [high-level test step]
+
+          Checks
+          - Check that [observable result the requirement demands]
+
+          [optional: further Steps and Checks, one pair per stage of the test]
+
+          Test Cases [optional: only if the test case runs with several parameter values]
+          1. <parameter>: [value] <parameter>: [value]
+          2. <parameter>: [value] <parameter>: [value]
     steps:
       - name: "grouping"
         messages:

@@ -50,21 +50,40 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
    **Requirement Test Ideas** (German: *Testideen zu Anforderung*). See
    [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
-3. Leave the **Variant** at **Test Ideas** (*Testideen*). Optional: open
-   **Prompt Variables** (*Prompt-Variablen*) and paste a **Test case description
-   template** (*Vorlage für die Testfallbeschreibung*): the sections every test
-   case description should have, one label per line, each followed by a hint on
-   what goes there, for example
+3. Leave the **Variant** at **Test Ideas** (*Testideen*). Under **Prompt
+   Variables** (*Prompt-Variablen*), the **Test case description template**
+   (*Vorlage für die Testfallbeschreibung*) is prefilled with the default
+   template: a sentence on the test objective, then *Preconditions*, *Steps*,
+   *Checks* and, only where the same behaviour is checked with several values,
+   *Test Cases* with parameter values:
 
    ```text
-   Purpose: <what the test checks and why>
-   Preconditions: <state before the test, as a list>
-   Steps: <numbered high-level actions>
-   Expected result: <observable behaviour, as a list>
+   It should be tested that [what the test case checks and why it matters, in one or two sentences].
+
+   Preconditions
+   - [state the system, its configuration and its data must be in before the test]
+
+   Steps
+   1. [high-level test step]
+   2. [high-level test step]
+
+   Checks
+   - Check that [observable result the requirement demands]
+
+   [optional: further Steps and Checks, one pair per stage of the test]
+
+   Test Cases [optional: only if the test case runs with several parameter values]
+   1. <parameter>: [value] <parameter>: [value]
+   2. <parameter>: [value] <parameter>: [value]
    ```
 
-   Without a template, the descriptions use the built-in sections shown under
-   [The result](#the-result). Click **Start** (*Starten*).
+   Text in square brackets is a hint the model replaces by content. Names in
+   angle brackets are **parameters**: they stay in the steps and checks as they
+   are (for example `<language>`), and the *Test Cases* section lists one line
+   per combination of values. Edit the template to change the sections; an
+   emptied field gives the same structure as the default. The German agent
+   definition uses German labels (*Vorbedingungen*, *Schritte*, *Prüfungen*,
+   *Testfälle*). Click **Start** (*Starten*).
 4. Wait for the job: it is the slowest of the built-in agents, typically
    between half a minute and a few minutes, depending on the number of
    requirements. While it runs, the theme's description shows *"generation
@@ -84,18 +103,18 @@ theme, named after the idea. Its description holds the idea:
 
 ```text
 AI Test Idea - 2026-12-01 15:06:01
-Objective: Check that an order just below the minimum order value gets no discount.
-Preconditions:
+It should be tested that an order just below the minimum order value gets no discount.
+
+Preconditions
 - A customer account without special conditions
-Approach:
+
+Steps
 1. Put together an order just below the minimum order value.
 2. Complete the order.
-3. Open the invoice.
-Checks:
-- Order value just below the threshold (boundary)
-Expected result:
-- No discount is applied.
-- The invoice shows no discount line.
+
+Checks
+- Check that no discount is applied.
+- Check that the invoice shows no discount line.
 Covers: REQ-12
 ──────────────────────────
 AI-generated responses may be inaccurate.
@@ -312,9 +331,9 @@ The `Test Ideas` variant declares the following user-provided variable, accessib
 
 | Variable | Type | Description |
 |----------|------|-------------|
-| `vars.test_case_template` | Text | Optional template for the description of every generated test case: its sections, their labels and order, and a hint per section on what goes there. When set, it replaces the built-in sections (objective, preconditions, approach, checks, expected result, existing coverage, assumptions and open questions); the model keeps the labels and order and replaces the hints by content. The description stays plain text. |
+| `vars.test_case_template` | Text | Template for the description of every generated test case: its sections, their labels and order. Defaults to the template shown under [Generating test ideas](#generating-test-ideas) (`default_value` in the agent definition). Text in `[square brackets]` is a hint the model replaces by content; `<angle brackets>` mark parameters, which stay in the text and get their values in the *Test Cases* section. An empty value falls back to the same sections. The description stays plain text. |
 
-The value is entered per run in the TestBench plugin. To use the same template for every run (the plugin also prefills the field with it), set `default_value` in the variable's declaration in the agent definition, or in a project's fork of it:
+The plugin prefills the field with the default, and a run that does not send the variable uses it too. To change the default for every run, edit `default_value` in the variable's declaration in the agent definition, or in a project's fork of it:
 
 ```yaml
 vars:
@@ -322,8 +341,20 @@ vars:
     name: "Test case description template"
     value_type: "text"
     required: false
-    default_value: "Purpose: <what the test checks and why>\nSteps: <numbered high-level actions>\nExpected result: <observable behaviour, as a list>"
+    default_value: |-
+      It should be tested that [what the test case checks and why].
+
+      Preconditions
+      - [state before the test]
+
+      Steps
+      1. [high-level test step]
+
+      Checks
+      - Check that [observable result]
 ```
+
+Parameters are plain text in the description for now; they are not created as TestBench parameters or test cases of the test case set.
 
 ### Project-specific override
 

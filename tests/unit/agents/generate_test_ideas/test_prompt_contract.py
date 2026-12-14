@@ -94,9 +94,16 @@ def test_the_ideas_step_reads_the_grouping(language):
     )
 
 
-#: The built-in description section each language's ideas step names first.
-FIRST_SECTION = {"en": '"Objective:"', "de": '"Testziel:"'}
-TEMPLATE = "Purpose:\n<what is tested>\n\nSteps:\n<numbered actions>"
+#: The opening of the default test case description template, per language.
+DEFAULT_OPENING = {"en": "It should be tested that [", "de": "Es soll geprüft werden, dass ["}
+#: The parameter section the prompt names, with or without a template.
+TEST_CASES_SECTION = {"en": '"Test Cases"', "de": '"Testfälle"'}
+#: Labels of the description sections the template replaced; none may come back.
+OLD_SECTIONS = {
+    "en": ['"Objective:"', '"Approach:"', '"Expected result:"', '"Existing coverage:"'],
+    "de": ['"Testziel:"', '"Vorgehen:"', '"Erwartetes Ergebnis:"', '"Bestehende Abdeckung:"'],
+}
+TEMPLATE = "Purpose:\n[what is tested]\n\nSteps:\n[numbered actions]"
 
 
 def _ideas_system_message(language: str, variables: dict[str, str] | None = None) -> str:
@@ -109,27 +116,60 @@ def _ideas_system_message(language: str, variables: dict[str, str] | None = None
     return prompt.messages[0].content
 
 
-@pytest.mark.parametrize("language", ["en", "de"])
-def test_the_ideas_step_offers_an_optional_test_case_template(language):
-    variant = get_prompt_variant(get_prompt_definition(_prompt(language)), None)
+def _template_variable(language: str):
+    return get_prompt_variant(get_prompt_definition(_prompt(language)), None).vars[
+        "test_case_template"
+    ]
 
-    variable = variant.vars["test_case_template"]
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_the_template_is_an_optional_text_with_a_default(language):
+    variable = _template_variable(language)
+
     assert variable.value_type == "text"
     assert not variable.required
+    assert variable.default_value.startswith(DEFAULT_OPENING[language])
+    assert "<" in variable.default_value and "[" in variable.default_value
 
 
 @pytest.mark.parametrize("language", ["en", "de"])
-def test_without_a_template_the_description_keeps_the_built_in_sections(language):
+def test_without_a_sent_template_the_default_template_is_used(language):
     content = _ideas_system_message(language)
 
-    assert FIRST_SECTION[language] in content
+    assert _template_variable(language).default_value in content
     assert "\n\n\n" not in content
 
 
 @pytest.mark.parametrize("language", ["en", "de"])
-def test_a_template_replaces_the_built_in_sections(language):
+def test_a_sent_template_replaces_the_default(language):
     content = _ideas_system_message(language, {"test_case_template": TEMPLATE})
 
     assert TEMPLATE in content
-    assert FIRST_SECTION[language] not in content
+    assert DEFAULT_OPENING[language] not in content
     assert "\n\n\n" not in content
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_an_emptied_template_falls_back_to_the_same_sections(language):
+    content = _ideas_system_message(language, {"test_case_template": ""})
+
+    assert "```\n\n```" not in content
+    assert TEST_CASES_SECTION[language] in content
+    assert "\n\n\n" not in content
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("variables", [None, {"test_case_template": ""}])
+def test_the_old_built_in_sections_are_gone(language, variables):
+    content = _ideas_system_message(language, variables)
+
+    assert not [label for label in OLD_SECTIONS[language] if label in content]
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("variables", [None, {"test_case_template": ""}, {"test_case_template": TEMPLATE}])
+def test_parameters_stay_in_angle_brackets_and_get_values_under_test_cases(language, variables):
+    content = _ideas_system_message(language, variables)
+
+    assert TEST_CASES_SECTION[language] in content
+    assert "<browser>: Chrome" in content or "<Browser>: Chrome" in content

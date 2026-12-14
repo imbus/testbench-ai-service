@@ -16,14 +16,32 @@ default_model: "gpt-5.5"
 default_variant: "Testideen"
 variants:
   - name: "Testideen"
-    description: "Leitet Testideen aus den Anforderungen und ihrem Kontext ab, strukturiert wie eine Teststruktur in TestBench: Testfälle, bei gemeinsamem Thema unter Testthemen gruppiert, jeweils mit sprechendem Namen und einer ausführlichen, gegliederten Beschreibung: Testziel, Vorbedingungen, Vorgehen, Prüfpunkte, erwartetes Ergebnis, bestehende Abdeckung und offene Annahmen."
+    description: "Leitet Testideen aus den Anforderungen und ihrem Kontext ab, strukturiert wie eine Teststruktur in TestBench: Testfälle, bei gemeinsamem Thema unter Testthemen gruppiert, jeweils mit sprechendem Namen und einer Beschreibung nach der Vorlage für die Testfallbeschreibung: Testziel, Vorbedingungen, Schritte und Prüfungen sowie Testfälle mit Parameterwerten, wo dasselbe Verhalten mit mehreren Werten geprüft wird."
     model: "gpt-5.5"
     vars:
       test_case_template:
         name: "Vorlage für die Testfallbeschreibung"
-        description: "Optionale Vorlage für die Beschreibung jedes erzeugten Testfalls: ihre Abschnitte, deren Bezeichnungen und Reihenfolge und je Abschnitt ein Hinweis, was hineingehört. Ist sie gesetzt, ersetzt sie die eingebaute Gliederung (Testziel, Vorbedingungen, Vorgehen, Prüfpunkte, erwartetes Ergebnis, bestehende Abdeckung, Annahmen)."
+        description: "Vorlage für die Beschreibung jedes erzeugten Testfalls: ihre Abschnitte, deren Bezeichnungen und Reihenfolge. Mit der Standardvorlage vorbelegt. Text in [eckigen Klammern] ist ein Hinweis, den das Modell durch Inhalt ersetzt; <spitze Klammern> kennzeichnen Parameter, die in den Schritten und Prüfungen stehen bleiben und im Abschnitt Testfälle ihre Werte bekommen. Ein leeres Feld führt zur selben Gliederung."
         value_type: "text"
         required: false
+        default_value: |-
+          Es soll geprüft werden, dass [was der Testfall prüft und warum das für die Anforderung wichtig ist, in ein oder zwei Sätzen].
+
+          Vorbedingungen
+          - [Zustand, in dem System, Konfiguration und Daten vor dem Test sein müssen]
+
+          Schritte
+          1. [fachlicher Testschritt]
+          2. [fachlicher Testschritt]
+
+          Prüfungen
+          - Prüfen, dass [beobachtbares Ergebnis, das die Anforderung verlangt]
+
+          [optional: weitere Schritte und Prüfungen, ein Paar je Abschnitt des Tests]
+
+          Testfälle [optional: nur wenn der Testfall mit mehreren Parameterwerten läuft]
+          1. <Parameter>: [Wert] <Parameter>: [Wert]
+          2. <Parameter>: [Wert] <Parameter>: [Wert]
     steps:
       - name: "gruppierung"
         messages:
