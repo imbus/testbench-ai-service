@@ -38,12 +38,15 @@ def parameter_combinations_as_str(test_case_set: TestCaseSet) -> str:
 
     ## Example output:
     ```
-    | unique ID | ${Fahrzeug} | ${Sondermodell} |
-    | --------- | ----------- | --------------- |
+    | uniqueID | ${Fahrzeug} | ${Sondermodell} |
+    |-----------|------------|----------------|
     | iTB-TC-1-PC-1 | Rolo | Luxus |
     | iTB-TC-1-PC-2 | Rassant Family | Jazz |
     | iTB-TC-1-PC-3 | Rassant | Gomera |
     ```
+
+    Returns an empty string when no test case has a parameter, so that prompt
+    templates can tell "no parameter combinations" apart from a table.
     """
     rows = [
         _TestCaseRow(
@@ -55,6 +58,8 @@ def parameter_combinations_as_str(test_case_set: TestCaseSet) -> str:
         )
         for test_case in test_case_set.test_cases.values()
     ]
+    if not any(row.values for row in rows):
+        return ""
     return _to_markdown_table(rows)
 
 

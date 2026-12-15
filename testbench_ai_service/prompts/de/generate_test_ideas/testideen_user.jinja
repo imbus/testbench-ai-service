@@ -1,0 +1,21 @@
+{% for requirement in agent.requirements %}
+# Anforderung {{ loop.index }} von {{ loop.length }}
+<requirement>
+{{ requirement }}
+</requirement>
+
+{% endfor %}
+# Anforderungsgruppen
+Welche Anforderungen gemeinsam getestet werden, aus der vorausgegangenen Analyse.
+<requirement_groups>
+{{ steps.gruppierung }}
+</requirement_groups>
+
+# Zieltestthema
+Das Testthema, für das diese Ideen gedacht sind, und was bereits darunter liegt. Wiederhole nicht, was die vorhandenen Testfallsätze oder die Testideen früherer Läufe abdecken.
+<existing_tests>
+{{ agent.existing_tests }}
+</existing_tests>
+
+# Anweisung
+Leite jetzt die Testideen für diese Anforderungen Gruppe für Gruppe ab und antworte ausschließlich mit dem JSON-Objekt.

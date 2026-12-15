@@ -1,0 +1,21 @@
+{% for requirement in agent.requirements %}
+# Requirement {{ loop.index }} of {{ loop.length }}
+<requirement>
+{{ requirement }}
+</requirement>
+
+{% endfor %}
+# Requirement Groups
+Which requirements are tested together, from the earlier analysis.
+<requirement_groups>
+{{ steps.grouping }}
+</requirement_groups>
+
+# Target Test Theme
+The test theme these ideas are for, and what is already below it. Do not repeat what the existing test case sets or the test ideas of earlier runs cover.
+<existing_tests>
+{{ agent.existing_tests }}
+</existing_tests>
+
+# Instruction
+Derive the test ideas for these requirements group by group now, and answer with the JSON object only.

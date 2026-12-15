@@ -57,7 +57,7 @@ def raise_field_validation_error(
 
     Args:
         model_instance: Pydantic model instance (self in validators)
-        field: Field name (str) or full loc tuple (e.g. ("agents", "foo", "prompt", "file"))
+        field: Field name (str) or full loc tuple (e.g. ("agents", "foo", "agent_file"))
         error: ValueError instance
         error_type: Optional error type string (default: "value_error")
     """
@@ -73,6 +73,34 @@ def raise_field_validation_error(
                 ctx={"error": error},
             )
         ],
+    ) from error
+
+
+def raise_nested_validation_error(model_instance, prefix: tuple, error: ValidationError):
+    """
+    Re-raise a ValidationError of a nested model with every location prefixed.
+
+    Keeps all individual errors (e.g. several missing fields) and makes them point
+    at their place in the config, e.g. ("agents", "foo", "args", "max_items").
+
+    Args:
+        model_instance: Pydantic model instance (self in validators)
+        prefix: Location of the nested model within ``model_instance``
+        error: The ValidationError raised while validating the nested model
+    """
+    line_errors = []
+    for detail in error.errors():
+        line_error = InitErrorDetails(
+            type=detail["type"],
+            loc=(*prefix, *detail["loc"]),
+            input=detail["input"],
+        )
+        if "ctx" in detail:
+            line_error["ctx"] = detail["ctx"]
+        line_errors.append(line_error)
+    raise ValidationError.from_exception_data(
+        title=model_instance.__class__.__name__,
+        line_errors=line_errors,
     ) from error
 
 
@@ -139,7 +167,7 @@ def validate_file(path: str | Path) -> Path:
 @functools.lru_cache(maxsize=1)
 def _load_prompt_schema() -> dict[str, Any]:
     """Load and cache the prompt JSON schema from disk."""
-    schema_path = Path(__file__).parent / "prompts" / "prompt.schema.json"
+    schema_path = Path(__file__).parent / "prompts" / "agent.schema.json"
     with schema_path.open("r", encoding="utf-8") as f:
         return dict(json.load(f))
 

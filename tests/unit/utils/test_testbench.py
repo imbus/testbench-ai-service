@@ -25,8 +25,11 @@ from testbench_ai_service.models.testbench import (
 )
 from testbench_ai_service.utils import testbench as testbench_utils
 from testbench_ai_service.utils.testbench import (
+    create_test_case_set,
+    delete_test_case_set,
     get_locked_spec_uids,
     get_project_name,
+    get_requirements,
     get_test_case_set_nodes,
     get_user_key,
 )
@@ -75,6 +78,7 @@ class TestGetProjectName:
 
 def _make_execution_context(**overrides):
     defaults = {
+        "agent_key": "test_agent",
         "user_key": "u1",
         "project_name": "Car Configurator",
         "project_key": "pk",
@@ -182,6 +186,80 @@ class TestGetTestCaseSetNodes:
         result = get_test_case_set_nodes(MagicMock(), context)
 
         assert [node.base.uniqueID for node in result] == ["CarConfig-TC-7"]
+
+
+def test_get_requirements_without_a_root_loads_the_whole_tov():
+    conn = MagicMock()
+    conn.server_url = "https://tb/api/"
+    conn.session.post.return_value.json.return_value = []
+
+    get_requirements(conn, "7", None, "42")
+
+    (url,) = conn.session.post.call_args.args
+    assert url == "https://tb/api/2/projects/7/tovs/42/requirements"
+    assert "treeRootUID" not in conn.session.post.call_args.kwargs["json"]
+
+
+def _test_case_set_details(key: str = "77") -> dict:
+    return {
+        "key": key,
+        "numbering": "1.3",
+        "path": "/Platform/Discounts/Zero",
+        "uniqueID": f"TC-{key}",
+        "name": "Zero",
+        "spec": {
+            "key": f"spec-{key}",
+            "description": "",
+            "reviewComment": "",
+            "status": "InProgress",
+            "priority": "Undefined",
+            "preConditions": [],
+            "postConditions": [],
+            "udfs": [],
+            "tags": [],
+            "references": [],
+            "requirements": [],
+        },
+        "testCases": [],
+        "testSequence": [],
+        "parameters": [],
+        "keywords": [],
+    }
+
+
+class TestCreateTestCaseSet:
+    def test_posts_below_the_theme_of_the_tov(self):
+        conn = MagicMock()
+        conn.server_url = "https://tb/api/"
+        conn.session.post.return_value.json.return_value = _test_case_set_details()
+
+        details = create_test_case_set(conn, "7", "42", "k-s1", "Zero", keep_locked=True)
+
+        conn.session.post.assert_called_once_with(
+            "https://tb/api/2/projects/7/tovs/42/testCaseSets",
+            params={"keepLocked": "true"},
+            json={"parentKey": "k-s1", "name": "Zero"},
+        )
+        assert details.key == "77"
+        assert details.spec.key == "spec-77"
+
+    def test_leaves_the_set_unlocked_by_default(self):
+        conn = MagicMock()
+        conn.server_url = "https://tb/api/"
+        conn.session.post.return_value.json.return_value = _test_case_set_details()
+
+        create_test_case_set(conn, "7", "42", "k-s1", "Zero")
+
+        assert conn.session.post.call_args.kwargs["params"] == {"keepLocked": "false"}
+
+
+def test_delete_test_case_set_deletes_by_element_key():
+    conn = MagicMock()
+    conn.server_url = "https://tb/api/"
+
+    delete_test_case_set(conn, "7", "77")
+
+    conn.session.delete.assert_called_once_with("https://tb/api/2/projects/7/testCaseSets/77")
 
 
 def _make_tcs_node_with_lock(unique_id: str, locker_key: str | None) -> TCSNode:

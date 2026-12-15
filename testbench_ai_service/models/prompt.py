@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -60,22 +61,98 @@ class MessageTemplate(BaseModel):
         return file_path.read_text(encoding="utf-8")
 
 
+#: What a step name must look like. Later steps read a step's output as
+#: ``steps.<name>``, so the name has to be a plain Jinja identifier.
+STEP_NAME = re.compile(r"[a-z_][a-z0-9_]*")
+
+
+class PromptStep(BaseModel):
+    """One prompt step of a step chain: a model call with its own messages.
+
+    Its name is how later steps of the chain read its output (``steps.<name>``),
+    so it is an identifier, unique within the variant.
+    """
+
+    name: str
+    #: The model this step is sent to; ``None`` uses the variant's model.
+    model: str | None = None
+    messages: list[MessageTemplate]
+
+    @model_validator(mode="after")
+    def validate_step(self) -> "PromptStep":
+        if not STEP_NAME.fullmatch(self.name):
+            raise ValueError(
+                f"Step name '{self.name}' is not an identifier: use lowercase letters, "
+                "digits and '_', not starting with a digit."
+            )
+        if not self.messages:
+            raise ValueError(f"Step '{self.name}' has no messages.")
+        return self
+
+
 class PromptVariant(BaseModel):
-    """A variant of a prompt with specific model, variable declarations, and messages."""
+    """A variant of a prompt with specific model, variable declarations, and messages.
+
+    A variant either sends one prompt (``messages``) or is a step chain
+    (``steps``: prompt steps run one after the other, each able to read the
+    outputs of the steps before it). Using both at once is rejected, so it is
+    always clear what an agent sends. A single prompt is run as a chain of one
+    step without a name.
+    """
 
     name: str
     description: str | None = None
     model: str | None = None
     vars: dict[str, PromptVariableDefinition] = {}
-    messages: list[MessageTemplate]
+    messages: list[MessageTemplate] = []
+    steps: list[PromptStep] = []
+
+    @model_validator(mode="after")
+    def validate_messages_or_steps(self) -> "PromptVariant":
+        if self.messages and self.steps:
+            raise ValueError("A variant uses either 'messages' or 'steps', not both.")
+        # Later steps read a step's output by its name, so a name identifies one step.
+        names = [step.name for step in self.steps]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"Duplicate step names: {', '.join(duplicates)}")
+        return self
+
+    def chain(self) -> list[str | None]:
+        """The names of the steps the variant runs, in order; ``[None]`` for a single prompt."""
+        return [step.name for step in self.steps] or [None]
+
+    def templates_for(self, step: str | None) -> list[MessageTemplate]:
+        """The message templates of the step named *step*, or the plain ``messages`` without one.
+
+        Raises:
+            ValueError: The variant has no step of that name.
+        """
+        if step is None:
+            return self.messages
+        return self._step(step).messages
+
+    def model_for(self, step: str | None) -> str | None:
+        """The model the step named *step* names for itself, else the variant's own."""
+        if step is not None and (model := self._step(step).model):
+            return model
+        return self.model
+
+    def _step(self, name: str) -> PromptStep:
+        for step in self.steps:
+            if step.name == name:
+                return step
+        raise ValueError(f"Variant '{self.name}' has no step '{name}'.")
 
 
 class PromptDefinition(BaseModel):
-    """A prompt definition with multiple variants."""
+    """An agent definition (``agent.yaml``): the agent's identity, endpoint, class and variants."""
 
     name: str
     summary: str | None = None
     description: str | None = None
+    endpoint_path: str
+    class_path: str
     default_model: str
     default_variant: str
     variants: list[PromptVariant]
@@ -85,6 +162,20 @@ class PromptDefinition(BaseModel):
     def validate_variants(cls, v: list[PromptVariant]) -> list[PromptVariant]:
         if not v:
             raise ValueError("At least one variant is required")
+        names = [variant.name for variant in v]
+        if any(not name.strip() for name in names):
+            raise ValueError("Variant names must not be empty")
+        # Variants are looked up by name, so a second one of the same name is dead.
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"Duplicate variant names: {', '.join(duplicates)}")
+        return v
+
+    @field_validator("endpoint_path")
+    @classmethod
+    def validate_endpoint_path(cls, v: str) -> str:
+        if not v.startswith("/"):
+            raise ValueError("'endpoint_path' must start with '/'.")
         return v
 
 

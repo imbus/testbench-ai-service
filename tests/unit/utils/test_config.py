@@ -1,13 +1,24 @@
+import io
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
+import testbench_ai_service.utils.config as config_module
 from testbench_ai_service.config import AppConfig
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider
-from testbench_ai_service.models.config import LLMConfig, ProjectConfig
+from testbench_ai_service.models.agent import PromptConfigRequest
+from testbench_ai_service.models.config import (
+    AgentConfig,
+    LLMConfig,
+    ProjectAgentConfig,
+    ProjectConfig,
+    PromptConfig,
+)
+from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.utils.config import (
     CONFIG_PREFIX,
     get_agent_config,
@@ -75,6 +86,29 @@ class TestLoadConfigFromFile:
             path.write_text("[other_section]\nsome_setting = 'value'")
             load_config_from_file(path)
         mock_exit.assert_called_once_with(1)
+
+    def test_missing_config_path_records_the_pyproject_fallback_as_loaded_from(self):
+        """When config_path doesn't exist, load_config_from_file falls back to
+        reading pyproject.toml. `loaded_from` must name the file that was
+        actually parsed (pyproject.toml), not the originally requested,
+        nonexistent path."""
+        project_toml = Path(config_module.__file__).parent.parent / "pyproject.toml"
+        fake_content = f"[tool.{CONFIG_PREFIX}]\nsome_setting = 'value'\n".encode()
+        real_open = Path.open
+
+        def fake_open(self, *args, **kwargs):
+            if self == project_toml:
+                return io.BytesIO(fake_content)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing = Path(tmpdir) / "nonexistent.toml"
+            with patch("pathlib.Path.open", fake_open):
+                result = load_config_from_file(str(missing))
+
+        assert isinstance(result, AppConfig)
+        assert result.loaded_from == project_toml
+        assert result.loaded_from != missing
 
 
 class TestGetLLMConfig:
@@ -207,93 +241,61 @@ class TestGetLLMConfigEntraIdConsistency:
         assert result.auth_method == AzureAuthMethod.API_KEY
 
 
+def _prompt_test_config(project_override=None):
+    """A config of real models, without prompts_dir, so files resolve as written."""
+    projects = {}
+    if project_override is not None:
+        projects["proj1"] = ProjectConfig(agents={"uc1": project_override})
+    return SimpleNamespace(
+        agents={"uc1": AgentConfig(enabled=True, agent_file=Path("uc1/agent.yaml"))},
+        projects=projects,
+        prompts_dir=None,
+        language=LanguageOption.GERMAN,
+    )
+
+
 class TestGetPromptConfig:
-    """get_prompt_config returns a deep-copied and optionally merged PromptConfig."""
+    """get_prompt_config assembles the prompt of one run (ADR 0004)."""
 
-    @pytest.fixture(autouse=True)
-    def setup(self):
-        self.prompt_config = MagicMock()
-        self.prompt_config.model_copy.return_value = self.prompt_config
+    def test_global_only_uses_the_agent_definition_and_its_default_variant(self):
+        result = get_prompt_config("uc1", _prompt_test_config())
 
-        self.agent_config = MagicMock()
-        self.agent_config.prompt = self.prompt_config
+        assert result == PromptConfig(file=Path("uc1/agent.yaml"))
 
-        self.config = MagicMock()
-        self.config.projects = {}
+    def test_a_project_fork_and_variant_are_used(self):
+        override = ProjectAgentConfig(variant="Quick", agent_file=Path("de/uc1__p/agent.yaml"))
 
-    @patch("testbench_ai_service.utils.config.get_agent_config")
-    @patch("testbench_ai_service.utils.config.merge_prompt_configs")
-    def test_global_only_returns_deep_copy(self, mock_merge, mock_get_uc):
-        mock_get_uc.return_value = self.agent_config
+        result = get_prompt_config("uc1", _prompt_test_config(override), project_name="proj1")
 
-        result = get_prompt_config("uc1", self.config)
+        assert result.file == Path("de/uc1__p/agent.yaml")
+        assert result.variant == "Quick"
+        assert result.vars is None
 
-        self.prompt_config.model_copy.assert_called_with(deep=True)
-        mock_merge.assert_not_called()
-        assert result == self.prompt_config
+    def test_a_project_without_a_fork_keeps_the_agents_file(self):
+        override = ProjectAgentConfig(variant="Quick")
 
-    @patch("testbench_ai_service.utils.config.get_agent_config")
-    @patch("testbench_ai_service.utils.config.merge_prompt_configs")
-    def test_project_override_is_merged(self, mock_merge, mock_get_uc):
-        mock_get_uc.return_value = self.agent_config
-        project_prompt_config = MagicMock()
-        self.config.projects["proj1"] = MagicMock(
-            agents={"uc1": MagicMock(prompt=project_prompt_config)}
+        result = get_prompt_config("uc1", _prompt_test_config(override), project_name="proj1")
+
+        assert result.file == Path("uc1/agent.yaml")
+        assert result.variant == "Quick"
+
+    def test_the_request_wins_over_the_project(self):
+        override = ProjectAgentConfig(variant="Quick")
+        request = PromptConfigRequest(variant="Full", vars={"glossary": "ABS"})
+
+        result = get_prompt_config(
+            "uc1", _prompt_test_config(override), "proj1", request_config=request
         )
-        merged = MagicMock()
-        mock_merge.return_value = merged
 
-        result = get_prompt_config("uc1", self.config, project_name="proj1")
+        assert result.variant == "Full"
+        assert result.vars == {"glossary": "ABS"}
 
-        mock_merge.assert_called_once_with(self.prompt_config, project_prompt_config)
-        assert result is merged
+    def test_the_agents_config_is_not_mutated(self):
+        config = _prompt_test_config(ProjectAgentConfig(agent_file=Path("de/uc1__p/agent.yaml")))
 
-    @patch("testbench_ai_service.utils.config.get_agent_config")
-    @patch("testbench_ai_service.utils.config.merge_prompt_configs")
-    def test_request_override_is_merged(self, mock_merge, mock_get_uc):
-        mock_get_uc.return_value = self.agent_config
-        request_prompt_config = MagicMock()
-        merged = MagicMock()
-        mock_merge.return_value = merged
+        get_prompt_config("uc1", config, project_name="proj1")
 
-        result = get_prompt_config("uc1", self.config, request_config=request_prompt_config)
-
-        mock_merge.assert_called_once_with(self.prompt_config, request_prompt_config)
-        assert result is merged
-
-    @patch("testbench_ai_service.utils.config.get_agent_config")
-    @patch("testbench_ai_service.utils.config.merge_prompt_configs")
-    def test_request_override_applied_after_project(self, mock_merge, mock_get_uc):
-        mock_get_uc.return_value = self.agent_config
-        project_prompt_config = MagicMock()
-        request_prompt_config = MagicMock()
-        self.config.projects["proj1"] = MagicMock(
-            agents={"uc1": MagicMock(prompt=project_prompt_config)}
-        )
-        after_project = MagicMock()
-        after_request = MagicMock()
-        mock_merge.side_effect = [after_project, after_request]
-
-        result = get_prompt_config("uc1", self.config, "proj1", request_prompt_config)
-
-        mock_merge.assert_has_calls(
-            [
-                call(self.prompt_config, project_prompt_config),
-                call(after_project, request_prompt_config),
-            ]
-        )
-        assert result is after_request
-
-    @patch("testbench_ai_service.utils.config.get_agent_config")
-    @patch("testbench_ai_service.utils.config.merge_prompt_configs")
-    def test_project_without_prompt_skips_merge(self, mock_merge, mock_get_uc):
-        mock_get_uc.return_value = self.agent_config
-        self.config.projects["proj1"] = MagicMock(agents={"uc1": MagicMock(prompt=None)})
-
-        result = get_prompt_config("uc1", self.config, project_name="proj1")
-
-        mock_merge.assert_not_called()
-        assert result == self.prompt_config
+        assert config.agents["uc1"].agent_file == Path("uc1/agent.yaml")
 
 
 class TestGetLanguageFromConfig:
@@ -344,16 +346,38 @@ class TestGetAgentConfig:
         assert result == self.agent_config
 
     def test_project_partial_override_is_applied(self):
-        project_override = MagicMock()
-        project_override.model_dump.return_value = {"override_key": "override_value"}
-        self.config.projects["proj1"] = MagicMock(agents={"uc1": project_override})
-
-        result = get_agent_config("uc1", self.config, "proj1")
-
-        self.agent_config.model_copy.assert_has_calls(
-            [call(deep=True), call(update={"override_key": "override_value"})]
+        config = SimpleNamespace(
+            agents={
+                "uc1": AgentConfig(
+                    enabled=True,
+                    agent_file=Path("uc1/agent.yaml"),
+                    args={"a": 1, "b": 2},
+                    endpoint_path="/uc1",
+                    class_path="pkg.Agent",
+                )
+            },
+            projects={
+                "proj1": ProjectConfig(
+                    agents={
+                        "uc1": ProjectAgentConfig(
+                            enabled=False,
+                            args={"b": 3},
+                            agent_file=Path("de/uc1__p/agent.yaml"),
+                            endpoint_path="/uc1-p",
+                            class_path="pkg.ProjectAgent",
+                        )
+                    }
+                )
+            },
         )
-        assert result == self.agent_config
+
+        result = get_agent_config("uc1", config, "proj1")
+
+        assert result.enabled is False
+        assert result.args == {"a": 1, "b": 3}
+        assert result.agent_file == Path("de/uc1__p/agent.yaml")
+        assert (result.endpoint_path, result.class_path) == ("/uc1-p", "pkg.ProjectAgent")
+        assert config.agents["uc1"].args == {"a": 1, "b": 2}
 
     def test_unknown_project_returns_global(self):
         result = get_agent_config("uc1", self.config, "unknown_project")
@@ -431,3 +455,150 @@ class TestMergePromptConfigs:
         result = merge_prompt_configs(default=default, override=override)
         assert result.name == "override"
         assert result.id == 2
+
+
+class TestProjectLlmConfigInheritance:
+    """The property the console's per-project LLM form is built on.
+
+    A project block is *sparse*: it states only what it overrides, and every
+    other field must come from the global table. LLMConfig has its own
+    defaults (provider=openai, auth_method=api_key), so if the merge ever
+    stopped using exclude_unset those defaults would silently overwrite the
+    operator's global provider -- and the project form would start writing
+    them into config.toml as if the operator had chosen them.
+    """
+
+    def _config(self):
+        return AppConfig(
+            llm_config={
+                "provider": "anthropic",
+                "model": "claude-opus-5",
+                "max_retries": 7,
+            },
+            projects={"Release 2.0": {"llm_config": {"timeout": 12.5}}},
+        )
+
+    def test_unstated_fields_are_inherited_from_the_global_table(self):
+        merged = get_llm_config(self._config(), project_name="Release 2.0")
+
+        assert merged.provider == LLMProvider.ANTHROPIC
+        assert merged.model == "claude-opus-5"
+        assert merged.max_retries == 7
+
+    def test_the_stated_field_wins(self):
+        merged = get_llm_config(self._config(), project_name="Release 2.0")
+
+        assert merged.timeout == 12.5
+
+    def test_the_project_block_dumps_only_what_it_states(self):
+        """The mechanism itself, pinned separately from its effect.
+
+        If this dump ever grows a second key, the assertions above start
+        passing for the wrong reason.
+        """
+        project = self._config().projects["Release 2.0"].llm_config
+
+        assert project.model_dump(exclude_unset=True) == {"timeout": 12.5}
+
+    def test_a_project_without_an_llm_block_gets_the_global_table(self):
+        config = AppConfig(
+            llm_config={"provider": "anthropic", "model": "claude-opus-5"},
+            projects={"Release 2.0": {"language": "en"}},
+        )
+
+        merged = get_llm_config(config, project_name="Release 2.0")
+
+        assert merged.provider == LLMProvider.ANTHROPIC
+        assert merged.model == "claude-opus-5"
+
+
+class TestAgentModels:
+    """``llm_config.agent_models`` picks the model one agent runs on.
+
+    It is part of the LLM config, so it follows the same global -> project ->
+    request layering, merged key by key: a project that names one agent must
+    not wipe the global choices for the others.
+    """
+
+    def _config(self) -> AppConfig:
+        return AppConfig(
+            llm_config={
+                "provider": "anthropic",
+                "model": "claude-opus-5",
+                "agent_models": {"reviewer": "claude-haiku-5", "describer": "claude-sonnet-5"},
+            },
+            projects={
+                "Release 2.0": {"llm_config": {"agent_models": {"reviewer": "gpt-4.1"}}},
+            },
+        )
+
+    def test_the_global_agent_model_beats_the_global_model(self):
+        merged = get_llm_config(self._config(), agent_key="describer")
+
+        assert merged.model == "claude-sonnet-5"
+
+    def test_an_agent_without_an_entry_keeps_the_model(self):
+        merged = get_llm_config(self._config(), agent_key="planner")
+
+        assert merged.model == "claude-opus-5"
+
+    def test_no_agent_key_leaves_the_model_alone(self):
+        merged = get_llm_config(self._config(), project_name="Release 2.0")
+
+        assert merged.model == "claude-opus-5"
+
+    def test_the_project_entry_beats_the_global_one(self):
+        merged = get_llm_config(self._config(), project_name="Release 2.0", agent_key="reviewer")
+
+        assert merged.model == "gpt-4.1"
+
+    def test_the_project_merges_per_agent(self):
+        merged = get_llm_config(self._config(), project_name="Release 2.0", agent_key="describer")
+
+        assert merged.model == "claude-sonnet-5"
+        assert merged.agent_models == {"reviewer": "gpt-4.1", "describer": "claude-sonnet-5"}
+
+    def test_a_project_model_does_not_beat_the_agent_model(self):
+        config = self._config()
+        config.projects["Release 2.0"].llm_config = LLMConfig(model="gpt-4o")
+
+        merged = get_llm_config(config, project_name="Release 2.0", agent_key="reviewer")
+
+        assert merged.model == "claude-haiku-5"
+
+    def test_the_request_entry_wins(self):
+        merged = get_llm_config(
+            self._config(),
+            project_name="Release 2.0",
+            request_config=LLMConfig(agent_models={"reviewer": "o3"}),
+            agent_key="reviewer",
+        )
+
+        assert merged.model == "o3"
+
+
+class TestCreateDefaultConfigFile:
+    """``init`` also registers the test idea generator, with placeholder settings."""
+
+    def test_the_generated_config_registers_the_test_idea_generator(self, tmp_path):
+        config_path = tmp_path / "config.toml"
+
+        config_module.create_default_config_file(
+            str(config_path),
+            prompts_dir=str(tmp_path / "prompts"),
+            templates_dir=str(tmp_path / "templates"),
+        )
+        with patch("testbench_ai_service.config.validate_tb_server_url"):
+            config = load_config_from_file(str(config_path))
+
+        agent = config.agents["generate_test_ideas"]
+        assert agent.enabled is True
+        assert agent.endpoint_path == "/generate-test-ideas"
+        assert agent.class_path == (
+            "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
+        )
+        assert agent.args["rm_service_url"] == "https://rm.example.com"
+        assert agent.args["rm_projects"] == ["Dream Car"]
+
+    def test_the_built_in_defaults_stay_without_it(self):
+        assert "generate_test_ideas" not in AppConfig().agents

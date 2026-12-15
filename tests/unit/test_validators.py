@@ -133,6 +133,8 @@ class TestValidateYamlToSchema:
         valid_data = {
             "name": "Test Item",
             "description": "desc",
+            "endpoint_path": "/x",
+            "class_path": "a.B",
             "default_model": "ModelA",
             "default_variant": "default",
             "variants": [
@@ -192,3 +194,60 @@ class TestValidateTbServerUrl:
 
         with pytest.raises(ValueError, match="Unable to connect to the server"):
             validate_tb_server_url("https://testserver.example.com")
+
+
+STEPS_PROMPT = """\
+name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
+default_model: "m"
+default_variant: "A"
+variants:
+  - name: "A"
+    steps:
+      - name: "aspects"
+        messages:
+          - role: "system"
+            file: "aspects_system.jinja"
+"""
+
+BOTH_PROMPT = """\
+name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
+default_model: "m"
+default_variant: "A"
+variants:
+  - name: "A"
+    messages:
+      - role: "user"
+        text: "hi"
+    steps:
+      - name: "aspects"
+        messages:
+          - role: "user"
+            text: "hi"
+"""
+
+
+def test_a_prompt_with_steps_matches_the_schema(tmp_path):
+    path = tmp_path / "prompt.yaml"
+    path.write_text(STEPS_PROMPT, encoding="utf-8")
+
+    assert validate_yaml_to_schema(path) == path
+
+
+def test_messages_and_steps_together_do_not_match_the_schema(tmp_path):
+    path = tmp_path / "prompt.yaml"
+    path.write_text(BOTH_PROMPT, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Schema validation error"):
+        validate_yaml_to_schema(path)
+
+
+def test_a_step_name_that_is_no_identifier_does_not_match_the_schema(tmp_path):
+    path = tmp_path / "prompt.yaml"
+    path.write_text(STEPS_PROMPT.replace('"aspects"', '"Erster Schritt"'), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="does not match"):
+        validate_yaml_to_schema(path)

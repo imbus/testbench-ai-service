@@ -17,15 +17,36 @@ from pydantic import BaseModel, ValidationError
 from testbench_ai_service.config import PROMPTS_DIR, TEMPLATES_DIR, AppConfig
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider
 from testbench_ai_service.log import logger
+from testbench_ai_service.migration import MigrationError, migrate_config_file
 from testbench_ai_service.models.config import (
     AgentConfig,
     LLMConfig,
-    ProjectPromptConfig,
     PromptConfig,
+    merge_agent_args,
 )
 from testbench_ai_service.models.language import LanguageOption
 
 CONFIG_PREFIX = "testbench-ai-service"
+
+#: Opt-in agents that ``init`` writes into the generated config on top of the built-in
+#: defaults, so they are ready to adjust. They are not part of ``DEFAULT_AGENTS``: a
+#: config that leaves them out does not get them. The RM settings are placeholders; an
+#: unreachable RM service only costs a warning, the requirements keep their TOV data.
+INIT_AGENTS: dict[str, AgentConfig] = {
+    "generate_test_ideas": AgentConfig(
+        enabled=True,
+        agent_file=Path("generate_test_ideas/agent.yaml"),
+        args={
+            "max_requirements": 20,
+            "max_ideas_per_theme": 30,
+            "create_test_case_sets": True,
+            "rm_service_url": "https://rm.example.com",
+            "rm_username": "rm-user",
+            "rm_password": "rm-password",
+            "rm_projects": ["Dream Car"],
+        },
+    ),
+}
 
 
 def _ignore_non_prompt_files(prompts_dir: str, contents: list[str]) -> set[str]:
@@ -91,6 +112,9 @@ def create_default_config_file(
     """
     Write the default config to a TOML configuration file.
 
+    Besides the built-in agents it registers the opt-in agents of ``INIT_AGENTS``
+    (the test idea generator), with placeholder settings to adjust.
+
     When *prompts_dir* is given the built-in prompt files are copied there and
     all agent prompt paths in the generated config are made relative so that
     the config is portable and the prompts are easy to customise.
@@ -105,6 +129,8 @@ def create_default_config_file(
     """
     default_config_json = AppConfig().model_dump_json(exclude_none=True)
     default_config = json.loads(default_config_json)
+    for key, agent in INIT_AGENTS.items():
+        default_config["agents"][key] = json.loads(agent.model_dump_json(exclude_none=True))
 
     if prompts_dir is not None:
         target = Path(prompts_dir).resolve()
@@ -258,6 +284,9 @@ def load_config_from_file(config_path: str, config_prefix: str = CONFIG_PREFIX) 
                 config_dict = tomllib.load(config_file)
 
             config_dict = {config_prefix: config_dict["tool"][config_prefix]}
+            # The file actually read is pyproject.toml, not the originally
+            # requested (nonexistent) config_path; record that below.
+            config_file_path = project_toml
 
         except (FileNotFoundError, tomllib.TOMLDecodeError, KeyError):
             print(
@@ -269,6 +298,12 @@ def load_config_from_file(config_path: str, config_prefix: str = CONFIG_PREFIX) 
             sys.exit(1)
             return None  # type: ignore[unreachable]
     else:
+        try:
+            migrate_config_file(config_file_path, config_prefix)
+        except MigrationError as e:
+            print(f"Configuration Error: {e}")
+            sys.exit(1)
+            return None  # type: ignore[unreachable]
         try:
             with config_file_path.open("rb") as config_file:
                 config_dict = tomllib.load(config_file)
@@ -286,20 +321,24 @@ def load_config_from_file(config_path: str, config_prefix: str = CONFIG_PREFIX) 
             sys.exit(1)
             return None  # type: ignore[unreachable]
 
+    section = config_dict[config_prefix]
+
     try:
-        return AppConfig(**config_dict[config_prefix])
+        config = AppConfig(**section)
     except ValidationError as e:
         print_config_errors(e, config_file_path, config_prefix)
         sys.exit(1)
+        return None  # type: ignore[unreachable]
+
+    config.loaded_from = config_file_path
+    return config
 
 
-def merge_prompt_configs(
-    default: PromptConfig, override: PromptConfig | ProjectPromptConfig
-) -> PromptConfig:
+def merge_prompt_configs(default: PromptConfig, override: BaseModel) -> PromptConfig:
     """
     Return a new PromptConfig by merging `override` into `default`.
 
-    All fields from `override` overwrite those in `default`.
+    Every field `override` sets overwrites the one in `default`.
     """
     update_data = override.model_dump(exclude_unset=True)
     return default.model_copy(update=update_data)
@@ -309,44 +348,43 @@ def get_prompt_config(
     agent_key: str,
     config: AppConfig,
     project_name: str | None = None,
-    request_config: PromptConfig | None = None,
+    request_config: BaseModel | None = None,
     language: LanguageOption | None = None,
 ) -> PromptConfig:
     """
-    Get the prompt configuration for the given agent.
+    Get the prompt configuration of one run of the given agent.
 
-    Resolving config overrides in the following order:
-    1. Request config (highest priority)
-    2. Project-specific config
-    3. Global config (lowest priority)
+    The agent definition is the project's fork if the project has one, else the
+    agent's own. The variant is the request's, else the project's, else the
+    definition's ``default_variant`` (``None`` here). Variable values come only
+    from the request; their defaults live in the agent definition (ADR 0004).
 
     Args:
         agent_key: Registry key of the agent (e.g., "test_case_set_reviewer")
         config: AppConfig containing global and project configurations
         project_name: Optional project name
         request_config: Optional prompt config from request
+        language: Language to resolve the file in; defaults to the project's
 
     Returns:
         PromptConfig: Prompt configuration with overrides applied
     """
-    # Start with global config
-    global_agent_config = get_agent_config(agent_key, config)
-    global_prompt_config = global_agent_config.prompt
+    agent_config = config.agents[agent_key]
+    prompt_config = PromptConfig(file=agent_config.agent_file)
 
-    prompt_config = global_prompt_config.model_copy(deep=True)
-
-    # Override with project-specific config if available
     if project_name is not None:
         project_config = config.projects.get(project_name)
-        project_agent_config = None
-        if project_config and project_config.agents:
-            project_agent_config = project_config.agents.get(agent_key)
+        project_agent_config = (
+            project_config.agents.get(agent_key)
+            if project_config is not None and project_config.agents
+            else None
+        )
+        if project_agent_config is not None:
+            if project_agent_config.agent_file is not None:
+                prompt_config.file = project_agent_config.agent_file
+            if project_agent_config.variant is not None:
+                prompt_config.variant = project_agent_config.variant
 
-        if project_agent_config and project_agent_config.prompt:
-            project_prompt_config = project_agent_config.prompt
-            prompt_config = merge_prompt_configs(prompt_config, project_prompt_config)
-
-    # Override with request config if provided
     if request_config is not None:
         prompt_config = merge_prompt_configs(prompt_config, request_config)
 
@@ -358,8 +396,19 @@ def get_prompt_config(
     return prompt_config
 
 
+def _overlay_llm_config(base: LLMConfig, override: LLMConfig) -> LLMConfig:
+    """Apply the fields *override* states onto *base*, ``agent_models`` key by key."""
+    update = override.model_dump(exclude_unset=True)
+    if "agent_models" in update:
+        update["agent_models"] = {**base.agent_models, **update["agent_models"]}
+    return base.model_copy(update=update)
+
+
 def get_llm_config(
-    config: AppConfig, project_name: str | None = None, request_config: LLMConfig | None = None
+    config: AppConfig,
+    project_name: str | None = None,
+    request_config: LLMConfig | None = None,
+    agent_key: str | None = None,
 ) -> LLMConfig:
     """
     Get the LLM configuration based on the given app configuration, optional project name
@@ -370,10 +419,14 @@ def get_llm_config(
     2. Project-specific config
     3. Global config (lowest priority)
 
+    With *agent_key*, the merged ``agent_models`` entry for that agent, if any,
+    replaces ``model``.
+
     Args:
         config: AppConfig containing global and project configurations
         project_name: Optional project name
         request_config: Optional LLM config from request
+        agent_key: Optional key of the agent the config is resolved for
 
     Returns:
         LLMConfig: LLM configuration with overrides applied
@@ -389,13 +442,14 @@ def get_llm_config(
     if project_name is not None:
         project_config = config.projects.get(project_name)
         if project_config is not None and project_config.llm_config is not None:
-            llm_config = llm_config.model_copy(
-                update=project_config.llm_config.model_dump(exclude_unset=True)
-            )
+            llm_config = _overlay_llm_config(llm_config, project_config.llm_config)
 
     # Override with request config if provided
     if request_config:
-        llm_config = llm_config.model_copy(update=request_config.model_dump(exclude_unset=True))
+        llm_config = _overlay_llm_config(llm_config, request_config)
+
+    if agent_key is not None and (agent_model := llm_config.agent_models.get(agent_key)):
+        llm_config = llm_config.model_copy(update={"model": agent_model})
 
     # 'model_copy(update=...)' skips validation, so 'LLMConfig.validate_config'
     # cannot guarantee this invariant across a merge. Re-check it narrowly here
@@ -439,26 +493,35 @@ def get_agent_config(
     """
     Get the agent configuration based on the given app configuration and optional project name.
 
+    A project override turns the agent on or off, merges its ``args`` key by
+    key, and with a fork brings the fork's agent definition, endpoint and class.
+
     Args:
         agent_key: Registry key of the agent.
         config: AppConfig containing global and project configurations.
         project_name: Optional project name. If provided, checks for a project-specific override.
 
     Returns:
-        AgentConfig: Project-specific override if exists, else app-level agent config
+        AgentConfig: The agent's config with the project's override applied, if any.
     """
-    # Start with global config
     agent_config = config.agents[agent_key].model_copy(deep=True)
 
-    # Override with project-specific config if available
     if project_name is not None:
         project_config = config.projects.get(project_name)
         if project_config is not None and project_config.agents is not None:
-            project_agent_config = project_config.agents.get(agent_key, None)
-            if project_agent_config is not None:
-                agent_config = agent_config.model_copy(
-                    update=project_agent_config.model_dump(exclude_unset=True)
-                )
+            override = project_config.agents.get(agent_key, None)
+            if override is not None:
+                if override.enabled is not None:
+                    agent_config.enabled = override.enabled
+                if override.args is not None:
+                    # Project args override single keys instead of replacing the whole table
+                    agent_config.args = merge_agent_args(agent_config.args, override.args)
+                if override.agent_file is not None:
+                    agent_config.agent_file = override.agent_file
+                if override.endpoint_path:
+                    agent_config.endpoint_path = override.endpoint_path
+                if override.class_path:
+                    agent_config.class_path = override.class_path
 
     return agent_config
 

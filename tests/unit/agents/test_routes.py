@@ -1,6 +1,10 @@
+import asyncio
 import json as _json
+import re
 import tempfile
 import zipfile
+from types import SimpleNamespace
+from typing import TypedDict
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -9,10 +13,17 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from testbench2robotframework.json_reader import TestBenchJsonReader
 
+from testbench_ai_service.agents.routes import (
+    _tracked_run_agent,
+    validate_template_and_agent_vars,
+)
 from testbench_ai_service.agents.test_case_set_reviewer.agent import TestCaseSetReviewer
 from testbench_ai_service.auth import AuthInfo, AuthType, validate_auth_token
 from testbench_ai_service.config import AppConfig
 from testbench_ai_service.dependencies import get_app_config, get_llm_factory, get_tb_connection
+from testbench_ai_service.jobs.claims import RootClaims
+from testbench_ai_service.jobs.store import JobStore
+from testbench_ai_service.log import logger
 from testbench_ai_service.main import create_app
 from testbench_ai_service.models.agent import (
     ExecutionContext,
@@ -40,8 +51,10 @@ class TestTriggerTestCaseSetReviews:
     """HTTP-level tests for POST /test-case-set-reviews."""
 
     @pytest.fixture(autouse=True, scope="class")
-    def class_setup(self, request):
+    def class_setup(self, request, tmp_path_factory):
+        # Class-scoped, so the per-test usage-file patch is not active yet.
         app_config = _make_app_config()
+        app_config.usage_file = tmp_path_factory.mktemp("usage") / "usage.sqlite"
         with patch("testbench_ai_service.main.LLMFactory") as mock_factory_cls:
             mock_factory = MagicMock()
             mock_factory.init_clients = MagicMock()
@@ -101,6 +114,8 @@ class TestTriggerTestCaseSetReviews:
         # The route validates the prompt's ``agent.*`` variables against this class.
         self.mock_reviewer.AGENT_DATA_CLASS = TestCaseSetReviewer.AGENT_DATA_CLASS
         self.mock_reviewer.precheck.return_value = PrecheckResult(passed=True)
+        self.mock_reviewer.ONE_RUN_PER_ROOT = False
+        self.app.state.root_claims = RootClaims()
         self.mock_reviewer_class.__name__ = "TestCaseSetReviewer"
         self.mock_reviewer_class.return_value = self.mock_reviewer
 
@@ -130,17 +145,91 @@ class TestTriggerTestCaseSetReviews:
 
     def test_valid_request_returns_202_accepted(self):
         payload = self.valid_request.model_dump()
-        with patch("fastapi.BackgroundTasks.add_task") as mock_add_task:
+        with (
+            patch("fastapi.BackgroundTasks.add_task") as mock_add_task,
+            patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"),
+        ):
             response = self.client.post("/test-case-set-reviews", json=payload)
 
         assert response.status_code == 202
-        assert response.json() == {"status": "accepted", "warnings": []}
+        body = response.json()
+        assert body["status"] == "accepted"
+        assert body["warnings"] == []
+        assert re.fullmatch(r"[0-9a-f]{32}", body["job_id"])
         mock_add_task.assert_called_once()
         call_kwargs = mock_add_task.call_args.kwargs
         assert call_kwargs["agent"] is self.mock_reviewer
         assert call_kwargs["conn"] is self.mock_tb_connection
         assert call_kwargs["llm_factory"] is self.mock_llm_factory
         assert isinstance(call_kwargs["context"], ExecutionContext)
+
+    def test_trigger_creates_running_job_for_caller(self):
+        with (
+            patch("fastapi.BackgroundTasks.add_task"),
+            patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"),
+        ):
+            response = self.client.post(
+                "/test-case-set-reviews", json=self.valid_request.model_dump()
+            )
+
+        job = self.app.state.job_store.get(response.json()["job_id"], "1")
+        assert job is not None
+        assert job.status in ("running", "succeeded")
+        assert job.agent_key == "test_case_set_reviewer"
+        assert job.root_uid == "iTB-TT-4091"
+
+    def test_the_job_starts_with_what_the_precheck_logged(self):
+        async def precheck(context, conn):
+            logger.info("Found 3 test case sets")
+            return PrecheckResult(passed=True, items=["iTB-TC-1"])
+
+        self.mock_reviewer.precheck.side_effect = precheck
+        with (
+            patch("fastapi.BackgroundTasks.add_task") as mock_add_task,
+            patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"),
+        ):
+            response = self.client.post(
+                "/test-case-set-reviews", json=self.valid_request.model_dump()
+            )
+
+        (step,) = self.app.state.job_store.get(response.json()["job_id"], "1").steps
+        messages = [line.message for line in step.lines]
+        assert (step.name, step.status) == ("Precheck", "succeeded")
+        assert "Found 3 test case sets" in messages
+        assert messages[-1].startswith("Precheck passed in ")
+        assert messages[-1].endswith(" s: 1 items to process, 0 warnings")
+        assert mock_add_task.call_args.kwargs["precheck_steps"][0]["name"] == "Precheck"
+
+    def test_failed_precheck_creates_no_job(self):
+        self.mock_reviewer.precheck.return_value = PrecheckResult(passed=False, warnings=["no"])
+        before = len(self.app.state.job_store.list_for_user("1"))
+
+        with patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"):
+            response = self.client.post(
+                "/test-case-set-reviews", json=self.valid_request.model_dump()
+            )
+
+        assert response.status_code == 409
+        assert len(self.app.state.job_store.list_for_user("1")) == before
+
+    def test_trigger_still_202_when_job_store_unwritable(self, tmp_path):
+        blocker = tmp_path / "file"
+        blocker.write_text("x")
+        original = self.app.state.job_store
+        self.app.state.job_store = JobStore(blocker / "x.sqlite")
+        try:
+            with (
+                patch("fastapi.BackgroundTasks.add_task"),
+                patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"),
+            ):
+                response = self.client.post(
+                    "/test-case-set-reviews", json=self.valid_request.model_dump()
+                )
+        finally:
+            self.app.state.job_store = original
+
+        assert response.status_code == 202
+        assert response.json()["job_id"]
 
     def test_logs_precheck_completion_and_duration(self):
         with (
@@ -151,6 +240,81 @@ class TestTriggerTestCaseSetReviews:
 
         log_messages = [call.args[0] for call in mock_logger.debug.call_args_list]
         assert any("Precheck completed for agent" in message for message in log_messages)
+
+    # ── One run per root ──────────────────────────────────────────────────────
+
+    def _post_twice(self, second_request=None):
+        second = second_request or self.valid_request
+        with (
+            patch("fastapi.BackgroundTasks.add_task") as mock_add_task,
+            patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"),
+        ):
+            first = self.client.post("/test-case-set-reviews", json=self.valid_request.model_dump())
+            again = self.client.post("/test-case-set-reviews", json=second.model_dump())
+        return first, again, mock_add_task
+
+    def test_a_second_start_on_a_busy_root_is_refused(self):
+        self.mock_reviewer.ONE_RUN_PER_ROOT = True
+        jobs_before = len(self.app.state.job_store.list_for_user("1"))
+
+        first, again, mock_add_task = self._post_twice()
+
+        assert first.status_code == 202
+        assert again.status_code == 409
+        assert again.json()["detail"] == (
+            "Der KI-Agent läuft bereits auf diesem Element. "
+            "Warten Sie, bis er fertig ist, und starten Sie ihn dann erneut."
+        )
+        assert mock_add_task.call_count == 1
+        assert self.mock_reviewer.precheck.await_count == 1
+        assert len(self.app.state.job_store.list_for_user("1")) == jobs_before + 1
+
+    def test_an_agent_without_the_flag_may_run_twice_on_a_root(self):
+        first, again, mock_add_task = self._post_twice()
+
+        assert (first.status_code, again.status_code) == (202, 202)
+        assert mock_add_task.call_count == 2
+
+    def test_another_root_is_not_blocked(self):
+        self.mock_reviewer.ONE_RUN_PER_ROOT = True
+        other = self.valid_request.model_copy(update={"root_uid": "iTB-TT-1"})
+
+        first, again, _ = self._post_twice(other)
+
+        assert (first.status_code, again.status_code) == (202, 202)
+
+    def test_a_failed_precheck_frees_the_root(self):
+        self.mock_reviewer.ONE_RUN_PER_ROOT = True
+        self.mock_reviewer.precheck.return_value = PrecheckResult(passed=False, warnings=["no"])
+
+        first, again, _ = self._post_twice()
+
+        assert (first.status_code, again.status_code) == (409, 409)
+        assert self.mock_reviewer.precheck.await_count == 2
+        assert self.app.state.root_claims.held() == set()
+
+    def test_the_scheduled_run_holds_the_root_until_it_ends(self):
+        self.mock_reviewer.ONE_RUN_PER_ROOT = True
+        with (
+            patch("fastapi.BackgroundTasks.add_task") as mock_add_task,
+            patch("testbench_ai_service.agents.routes.validate_template_and_agent_vars"),
+        ):
+            self.client.post("/test-case-set-reviews", json=self.valid_request.model_dump())
+        held = {("test_case_set_reviewer", self.project_key, "iTB-TT-4091")}
+        assert self.app.state.root_claims.held() == held
+
+        func, registry, claim = mock_add_task.call_args.args
+        assert func is _tracked_run_agent
+        with (
+            patch(
+                "testbench_ai_service.agents.routes.run_agent",
+                AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+            pytest.raises(RuntimeError),
+        ):
+            asyncio.run(func(registry, claim, **mock_add_task.call_args.kwargs))
+
+        assert self.app.state.root_claims.held() == set()
 
     # ── Payload validation ────────────────────────────────────────────────────
 
@@ -344,3 +508,67 @@ class TestTriggerTestCaseSetReviews:
             r.json.return_value = structure
             return r
         return None
+
+
+class _NoData(TypedDict, total=False):
+    pass
+
+
+class _StepData(TypedDict, total=False):
+    requirement: str
+
+
+class TestValidateStepChain:
+    @staticmethod
+    def _prompt(tmp_path, second_text):
+        path = tmp_path / "prompt.yaml"
+        path.write_text(
+            f"""name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
+default_model: "m"
+default_variant: "A"
+variants:
+  - name: "A"
+    steps:
+      - name: "aspects"
+        messages:
+          - role: "user"
+            text: "{{{{ agent.requirement }}}}"
+      - name: "gaps"
+        messages:
+          - role: "user"
+            text: "{second_text}"
+""",
+            encoding="utf-8",
+        )
+        return path
+
+    def _context(self, prompt_file):
+        return SimpleNamespace(prompt_config=SimpleNamespace(file=prompt_file, variant=None))
+
+    def test_a_chain_reading_declared_variables_and_earlier_steps_passes(self, tmp_path):
+        prompt_file = self._prompt(tmp_path, "{{ steps.aspects }}")
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_StepData)
+
+        validate_template_and_agent_vars(self._context(prompt_file), agent)
+
+    def test_every_step_is_checked_against_the_agent_data(self, tmp_path):
+        prompt_file = self._prompt(tmp_path, "{{ steps.aspects }}")
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_NoData)
+
+        with pytest.raises(HTTPException) as caught:
+            validate_template_and_agent_vars(self._context(prompt_file), agent)
+
+        assert caught.value.status_code == 422
+        assert "agent.requirement" in caught.value.detail
+
+    def test_a_step_reading_a_later_step_is_a_422(self, tmp_path):
+        prompt_file = self._prompt(tmp_path, "{{ steps.final }}")
+        agent = SimpleNamespace(AGENT_DATA_CLASS=_StepData)
+
+        with pytest.raises(HTTPException) as caught:
+            validate_template_and_agent_vars(self._context(prompt_file), agent)
+
+        assert caught.value.status_code == 422
+        assert "steps.final" in caught.value.detail

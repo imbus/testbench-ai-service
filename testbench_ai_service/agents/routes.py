@@ -1,5 +1,6 @@
 import time
 from typing import get_type_hints
+from uuid import uuid4
 
 import requests
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -7,7 +8,7 @@ from testbench_cli_reporter.testbench import Connection as TBConnection
 
 from testbench_ai_service.agents.base import Agent
 from testbench_ai_service.auth import AuthInfo, AuthType, validate_auth_token
-from testbench_ai_service.config import AppConfig
+from testbench_ai_service.config import AppConfig, project_endpoints
 from testbench_ai_service.dependencies import (
     get_app_config,
     get_llm_factory,
@@ -19,20 +20,28 @@ from testbench_ai_service.exceptions import (
     handle_requests_http_error,
     handle_requests_transport_error,
 )
+from testbench_ai_service.jobs.claims import RootClaim, RootClaims, get_root_claims
+from testbench_ai_service.jobs.handle import PrecheckRecorder, job_scope
+from testbench_ai_service.jobs.store import JobStore, get_job_store
 from testbench_ai_service.llm.factory import LLMFactory
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import (
+    AgentArgs,
+    ExecutionContext,
+    PrecheckResult,
     TriggerAgentRequest,
     TriggerAgentResponse,
 )
 from testbench_ai_service.models.config import AgentConfig
 from testbench_ai_service.models.prompt import PromptDefinition
 from testbench_ai_service.tasks import run_agent
+from testbench_ai_service.usage import UsageStore, get_usage_store
 from testbench_ai_service.utils.agent import build_execution_context, has_required_permissions
 from testbench_ai_service.utils.config import agent_enabled, get_agent_config, get_prompt_config
 from testbench_ai_service.utils.i18n import get_translation
 from testbench_ai_service.utils.import_utils import load_class_from_path
 from testbench_ai_service.utils.prompt_utils import (
+    chain_reference_errors,
     get_prompt_definition,
     get_prompt_variant,
     template_variables,
@@ -40,6 +49,7 @@ from testbench_ai_service.utils.prompt_utils import (
     validate_template_placeholders,
 )
 from testbench_ai_service.utils.testbench import get_project_roles
+from testbench_ai_service.webui.inflight import TaskRegistry, get_task_registry
 
 TRIGGER_AGENT_ROUTE_KWARGS: dict = {
     "response_model": TriggerAgentResponse,
@@ -60,7 +70,10 @@ TRIGGER_AGENT_ROUTE_KWARGS: dict = {
         },
         409: {
             "model": HTTPError,
-            "description": "Conflict: The precheck failed.",
+            "description": (
+                "Conflict: The precheck failed, or the agent is still running on the "
+                "same element and runs only once at a time there."
+            ),
         },
     },
 }
@@ -76,11 +89,17 @@ def load_agent(config: AgentConfig) -> Agent:
         An instance of the agent.
 
     Raises:
-        HTTPException: If the agent class cannot be imported.
+        HTTPException: 500 if the agent class cannot be imported.
     """
     try:
         agent_class = load_class_from_path(config.class_path)
         agent: Agent = agent_class()
+        # Set after construction instead of passed in, so custom agents with an
+        # own no-argument __init__ keep loading. Agents that declare no args and
+        # get none keep whatever ``args`` attribute they set themselves.
+        args_class = getattr(agent_class, "ARGS_CLASS", AgentArgs)
+        if config.args or args_class is not AgentArgs:
+            agent.args = args_class.model_validate(config.args)
         logger.debug(
             "Successfully loaded agent '%s' from class path '%s'",
             agent_class.__name__,
@@ -100,6 +119,11 @@ async def trigger_agent_execution(
     llm_factory: LLMFactory,
     app_config: AppConfig,
     auth_info: AuthInfo,
+    registry: TaskRegistry,
+    usage_store: UsageStore,
+    job_store: JobStore,
+    root_claims: RootClaims,
+    only_project: str | None = None,
 ) -> TriggerAgentResponse:
     """Execute the trigger flow shared by all agent endpoints.
 
@@ -115,13 +139,20 @@ async def trigger_agent_execution(
         llm_factory:      Factory for obtaining the LLM client.
         app_config:       The application configuration.
         auth_info:        Validated authentication context for this request.
+        registry:         The console's in-flight task registry.
+        usage_store:      Where the run's token usage is counted.
+        job_store:        Where the run is recorded as a job.
+        root_claims:      The roots an agent with ``ONE_RUN_PER_ROOT`` is running on.
+        only_project:     For a fork's own endpoint, the one project it serves.
 
     Returns:
-        ``TriggerAgentResponse`` with ``status="accepted"`` and any precheck warnings.
+        ``TriggerAgentResponse`` with ``status="accepted"``, any precheck warnings and
+        the ID of the job that tracks the run.
 
     Raises:
         HTTPException 404: If the agent is disabled for the resolved project.
-        HTTPException 409: If the agent-specific precheck fails.
+        HTTPException 409: If the agent-specific precheck fails, or the agent runs
+            once per root and a run on this root has not ended yet.
     """
     logger.debug(
         "trigger_agent_execution called for agent '%s', authenticated via %s",
@@ -130,6 +161,16 @@ async def trigger_agent_execution(
     )
 
     context = build_execution_context(agent_key, trigger_request, conn, app_config, auth_info)
+
+    if only_project is not None and context.project_name != only_project:
+        logger.debug(
+            "Endpoint of the fork of agent '%s' in project '%s' called for project '%s', "
+            "returning 404 Not Found",
+            agent_key,
+            only_project,
+            context.project_name,
+        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
     if not agent_enabled(agent_key, app_config, context.project_name):
         logger.debug(
@@ -148,8 +189,137 @@ async def trigger_agent_execution(
         msg = get_translation("routes.error.insufficient_permissions", context.language)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
+    claim = _claim_root(agent_key, agent, context, root_claims)
+    try:
+        job_id, precheck_result = await _precheck_and_schedule(
+            agent_key,
+            agent,
+            context,
+            background_tasks,
+            conn=conn,
+            llm_factory=llm_factory,
+            registry=registry,
+            usage_store=usage_store,
+            job_store=job_store,
+            claim=claim,
+        )
+    except BaseException:
+        if claim is not None:
+            claim.release()
+        raise
+
+    return TriggerAgentResponse(status="accepted", warnings=precheck_result.warnings, job_id=job_id)
+
+
+def _claim_root(
+    agent_key: str, agent: Agent, context: ExecutionContext, root_claims: RootClaims
+) -> RootClaim | None:
+    """Claim the root for an agent that runs once per root; ``None`` for any other.
+
+    Raises:
+        HTTPException 409: A run of the agent on this root has not ended yet.
+    """
+    if getattr(agent, "ONE_RUN_PER_ROOT", False) is not True:
+        return None
+    root = context.root_uid or context.root_key or ""
+    claim = root_claims.try_claim((agent_key, context.project_key, root))
+    if claim is None:
+        logger.info(
+            "Agent '%s' is still running on '%s' in project '%s', refusing another start",
+            agent_key,
+            root,
+            context.project_name,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=get_translation("routes.error.root_busy", context.language),
+        )
+    return claim
+
+
+async def _precheck_and_schedule(
+    agent_key: str,
+    agent: Agent,
+    context: ExecutionContext,
+    background_tasks: BackgroundTasks,
+    *,
+    conn: TBConnection,
+    llm_factory: LLMFactory,
+    registry: TaskRegistry,
+    usage_store: UsageStore,
+    job_store: JobStore,
+    claim: RootClaim | None,
+) -> tuple[str, PrecheckResult]:
+    """Run the precheck, record the job and schedule the run; returns the job ID.
+
+    The run releases *claim* when it ends.
+    """
+    precheck_log = PrecheckRecorder(get_translation("jobs.step.precheck", context.language))
+    with job_scope(precheck_log):
+        precheck_result = await _checked_precheck(agent_key, agent, context, conn)
+
+    job_id = uuid4().hex
+    await job_store.run(
+        job_store.create,
+        job_id,
+        agent_key=agent_key,
+        user_key=context.user_key,
+        project_key=context.project_key,
+        project_name=context.project_name,
+        root_key=context.root_key,
+        root_uid=context.root_uid,
+        item_ids=precheck_result.items,
+        warnings=precheck_result.warnings,
+    )
+    precheck_steps = precheck_log.steps()
+    await job_store.run(job_store.set_steps, job_id, precheck_steps)
+
+    background_tasks.add_task(
+        _tracked_run_agent,
+        registry,
+        claim,
+        agent_key=agent_key,
+        agent=agent,
+        context=context,
+        conn=conn,
+        llm_factory=llm_factory,
+        item_ids=precheck_result.items,
+        usage_store=usage_store,
+        job_id=job_id,
+        job_store=job_store,
+        precheck_steps=precheck_steps,
+    )
+    logger.debug("Scheduled background task for agent '%s'", agent_key)
+
+    return job_id, precheck_result
+
+
+async def _checked_precheck(
+    agent_key: str, agent: Agent, context: ExecutionContext, conn: TBConnection
+) -> PrecheckResult:
+    """Check the user's roles and the prompt, then run the agent's precheck.
+
+    Every line logged here, TestBench calls included, ends up in the job's
+    precheck step.
+
+    Raises:
+        HTTPException 403: The user has none of the agent's roles.
+        HTTPException 409: The precheck failed.
+    """
+    logger.info(
+        "Precheck of agent '%s' on %s '%s' in project '%s'",
+        agent_key,
+        context.element_type,
+        context.root_key or context.root_uid,
+        context.project_name,
+    )
     if agent.ALLOWED_ROLES is not None:
         project_roles = set(get_project_roles(conn, context.project_key))
+        logger.info(
+            "Project roles of the user: %s",
+            ", ".join(sorted(str(getattr(role, "value", role)) for role in project_roles))
+            or "none",
+        )
         if project_roles.isdisjoint(agent.ALLOWED_ROLES):
             sorted_roles = sorted(agent.ALLOWED_ROLES, key=lambda r: (type(r).__name__, r.value))
             translated_roles = [
@@ -179,6 +349,13 @@ async def trigger_agent_execution(
         precheck_duration,
     )
     logger.debug("Precheck result for agent '%s': %s", agent_key, precheck_result)
+    logger.info(
+        "Precheck %s in %.2f s: %d items to process, %d warnings",
+        "passed" if precheck_result.passed else "failed",
+        precheck_duration,
+        len(precheck_result.items),
+        len(precheck_result.warnings),
+    )
 
     if not precheck_result.passed:
         logger.debug("Conflict: The precheck failed for agent '%s'.", agent_key)
@@ -192,19 +369,24 @@ async def trigger_agent_execution(
             status_code=status.HTTP_409_CONFLICT,
             detail=detail,
         )
+    return precheck_result
 
-    background_tasks.add_task(
-        run_agent,
-        agent_key=agent_key,
-        agent=agent,
-        context=context,
-        conn=conn,
-        llm_factory=llm_factory,
-        item_ids=precheck_result.items,
-    )
-    logger.debug("Scheduled background task for agent '%s'", agent_key)
 
-    return TriggerAgentResponse(status="accepted", warnings=precheck_result.warnings)
+async def _tracked_run_agent(
+    registry: TaskRegistry, claim: RootClaim | None, agent_key: str, **kwargs
+) -> None:
+    """Run an agent while the console's in-flight registry counts it.
+
+    A wrapper rather than a change to run_agent(): the console is an
+    observer here, and tasks.py should not have to know it exists. The root
+    *claim*, if any, is given back however the run ends.
+    """
+    try:
+        async with registry.track(agent_key):
+            await run_agent(agent_key=agent_key, **kwargs)
+    finally:
+        if claim is not None:
+            claim.release()
 
 
 def validate_template_and_agent_vars(context, agent):
@@ -223,7 +405,8 @@ def validate_template_and_agent_vars(context, agent):
     is_valid_agent = validate_agent_variable(template_var_keys, agent_variables)
 
     if not is_valid_agent:
-        error_detail = ""
+        declared = {f"agent.{name}" for name in agent_variables}
+        error_detail = f"Undeclared agent variables: {sorted(template_var_keys - declared)}"
         error_msg = f"Agent variable validation failed for '{prompt_file}'. Details: {error_detail}"
 
         logger.error(error_msg)
@@ -244,12 +427,26 @@ def validate_template_and_agent_vars(context, agent):
         logger.error(error_msg)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error_msg)
 
+    chain_errors = chain_reference_errors(prompt_file)
+    if chain_errors:
+        error_msg = (
+            f"Step chain validation failed for '{prompt_file}'. Details: {' | '.join(chain_errors)}"
+        )
+        logger.error(error_msg)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error_msg)
+
 
 def create_agent_router(
     agent_key: str,
     config: AgentConfig,
     prompt_definition: PromptDefinition | None = None,
+    only_project: str | None = None,
 ) -> APIRouter:
+    """Create the router of *config*'s endpoint.
+
+    With *only_project*, the endpoint is a fork's own and serves only that
+    project; any other answers 404 (ADR 0004).
+    """
     router = APIRouter(
         tags=["Agents"],
         dependencies=[Depends(validate_auth_token)],
@@ -268,6 +465,10 @@ def create_agent_router(
         llm_factory: LLMFactory = Depends(get_llm_factory),
         app_config: AppConfig = Depends(get_app_config),
         auth_info: AuthInfo = Depends(validate_auth_token),
+        registry: TaskRegistry = Depends(get_task_registry),
+        usage_store: UsageStore = Depends(get_usage_store),
+        job_store: JobStore = Depends(get_job_store),
+        root_claims: RootClaims = Depends(get_root_claims),
     ) -> TriggerAgentResponse:
         return await trigger_agent_execution(
             agent_key=agent_key,
@@ -277,6 +478,11 @@ def create_agent_router(
             llm_factory=llm_factory,
             app_config=app_config,
             auth_info=auth_info,
+            registry=registry,
+            usage_store=usage_store,
+            job_store=job_store,
+            root_claims=root_claims,
+            only_project=only_project,
         )
 
     return router
@@ -297,4 +503,28 @@ def get_agent_routers(app_config: AppConfig) -> list[APIRouter]:
             prompt_def = None
         router = create_agent_router(agent_key, agent_config, prompt_def)
         routers.append(router)
+    routers.extend(_fork_routers(app_config))
+    return routers
+
+
+def _fork_routers(app_config: AppConfig) -> list[APIRouter]:
+    """Create a router for every project fork with an endpoint of its own."""
+    routers = []
+    for project_name in app_config.projects:
+        for agent_key in project_endpoints(app_config, project_name):
+            fork_config = get_agent_config(agent_key, app_config, project_name)
+            logger.debug(
+                "Creating router '%s' for the fork of agent '%s' in project '%s'",
+                fork_config.endpoint_path,
+                agent_key,
+                project_name,
+            )
+            try:
+                prompt_config = get_prompt_config(agent_key, app_config, project_name)
+                prompt_def = get_prompt_definition(prompt_config.file)
+            except Exception:
+                prompt_def = None
+            routers.append(
+                create_agent_router(agent_key, fork_config, prompt_def, only_project=project_name)
+            )
     return routers

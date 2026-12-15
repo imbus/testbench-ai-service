@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../../agent.schema.json
+
+name: "Requirement Test Ideas"
+summary: "Generate test ideas for a requirement"
+description: >
+  This agent derives test ideas for the requirements of the test theme it was triggered on, using the
+  tests that already exist as context. Its default variant is a step chain: the first step decides
+  which requirements belong together, the second derives the ideas for all requirements, reading
+  that grouping as steps.grouping.
+  From TestBench 5.0 every generated idea becomes a test case set below that test theme;
+  before that, or when this is switched off or not permitted, the ideas are written into
+  the test theme's description.
+endpoint_path: "/generate-test-ideas"
+class_path: "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent"
+default_model: "gpt-5.5"
+default_variant: "Test Ideas"
+variants:
+  - name: "Test Ideas"
+    description: "Derives test ideas from the requirements and their context, structured like a TestBench test structure: test cases, grouped under test themes where they share a topic, each with a telling name and a description along the test case description template: test objective, preconditions, steps and checks, and test cases with parameter values where the same behaviour is checked with several values."
+    model: "gpt-5.5"
+    vars:
+      test_case_template:
+        name: "Test case description template"
+        description: "Template for the description of each generated test case: its sections, their labels and order. Prefilled with the default template. Text in [square brackets] is a hint the model replaces by content; <angle brackets> mark parameters, which stay in the steps and checks and get their values in the section Test Cases. An empty field falls back to the same structure."
+        value_type: "text"
+        required: false
+        default_value: |-
+          It should be tested that [what the test case checks and why it matters, in one or two sentences].
+
+          Preconditions
+          - [state the system, its configuration and its data must be in before the test]
+
+          Steps
+          1. [high-level test step]
+          2. [high-level test step]
+
+          Checks
+          - Check that [observable result the requirement demands]
+
+          [optional: further Steps and Checks, one pair per stage of the test]
+
+          Test Cases [optional: only if the test case runs with several parameter values]
+          1. <parameter>: [value] <parameter>: [value]
+          2. <parameter>: [value] <parameter>: [value]
+    steps:
+      - name: "grouping"
+        messages:
+          - role: "system"
+            file: "grouping_system.jinja"
+          - role: "user"
+            file: "grouping_user.jinja"
+      - name: "test_ideas"
+        messages:
+          - role: "system"
+            file: "test_ideas_system.jinja"
+          - role: "user"
+            file: "test_ideas_user.jinja"

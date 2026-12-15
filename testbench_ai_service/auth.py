@@ -51,7 +51,7 @@ _jwt_token_scheme = APIKeyHeader(
 )
 
 
-def _is_jwt(token: str) -> bool:
+def is_jwt(token: str) -> bool:
     """Return True if *token* is a syntactically valid JWT.
 
     A JWT always consists of exactly three base64url-encoded segments separated
@@ -88,8 +88,6 @@ def _validate_token(
     """
     conn: TBConnection | None = None
     try:
-        # Bounds the bootstrap requests that ``Connection.session`` makes on the
-        # library's own adapter, before harden_connection() can replace it.
         conn = TBConnection(
             server_url,
             verify=verify,
@@ -149,7 +147,7 @@ def validate_auth_token(
         )
 
     config: AppConfig = request.app.state.config
-    auth_type = AuthType.JWT_TOKEN if _is_jwt(token) else AuthType.SESSION_TOKEN
+    auth_type = AuthType.JWT_TOKEN if is_jwt(token) else AuthType.SESSION_TOKEN
     logger.debug("Authenticating via %s", auth_type.value)
 
     verify: bool | str = config.tb_ssl_ca_bundle or config.tb_ssl_verify
@@ -164,7 +162,4 @@ def validate_auth_token(
     try:
         yield AuthInfo(auth_type=auth_type, token=token, user_key=user_key, conn=conn)
     finally:
-        # NOTE: Starlette runs BackgroundTasks inside Response.__call__ before returning
-        # control to the routing stack, so the connection is still open for the full
-        # duration of any background task scheduled during this request.
         conn.close()
