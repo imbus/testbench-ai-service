@@ -306,6 +306,7 @@ class RequirementAgent(Agent):
                 theme=theme,
                 spec=spec,
                 requirements=requirements,
+                include_earlier_ideas=not self._creates_test_case_sets(conn),
             )
             _log_context(theme_context, context)
             test_ideas = await self._generate_test_ideas(
@@ -575,6 +576,12 @@ def _log_context(theme_context: ThemeContext, context: ExecutionContext) -> None
             *(test_case_set.path for test_case_set in theme_context.existing_test_case_sets),
         ],
     )
+    if theme_context.earlier_ideas:
+        current_job().log(
+            "info",
+            _job_text(context, "earlier_ideas_loaded", count=str(len(theme_context.earlier_ideas))),
+            details=[block.splitlines()[0] for block in theme_context.earlier_ideas],
+        )
 
 
 def _log_ideas(result: TestIdeaResult, context: ExecutionContext) -> None:

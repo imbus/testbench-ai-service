@@ -39,6 +39,7 @@
     "generate_test_ideas.job.step.chain_other": "AI step '{step}'",
     "generate_test_ideas.job.step.check": "Checking the test ideas",
     "generate_test_ideas.job.context_loaded": "{themes} test themes and {sets} test case sets already below the theme",
+    "generate_test_ideas.job.earlier_ideas_loaded": "{count} AI Test Ideas blocks of earlier runs already in the theme's description",
     "generate_test_ideas.job.answer": "Answer of the AI",
     "generate_test_ideas.job.ideas_answered": "The AI suggested {count} test ideas",
     "generate_test_ideas.job.ideas_kept": "{kept} of {total} test ideas kept",

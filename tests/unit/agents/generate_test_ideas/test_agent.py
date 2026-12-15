@@ -217,6 +217,7 @@ def wired(monkeypatch):
         ),
         ai_error=None,
         ai_calls=[],
+        description="Old",
         nodes=[],
         test_case_set_details={},
         theme_error=None,
@@ -239,7 +240,7 @@ def wired(monkeypatch):
         state.theme_reads.append(list(recorder.calls))
         if state.theme_error is not None and len(state.theme_reads) > state.theme_error_after:
             raise state.theme_error
-        return _theme_details(responsible=state.responsible)
+        return _theme_details(state.description, responsible=state.responsible)
 
     async def _load(*_args, **_kwargs):
         if state.load_error is not None:
@@ -505,6 +506,50 @@ class TestOrdering:
         await _run()
 
         (agent_data,) = wired.ai_calls
+        assert "Current description: Old" in agent_data["existing_tests"]
+
+
+#: A theme description after an earlier run in text mode.
+DESCRIPTION_WITH_IDEAS = (
+    "<html><body><p>Old</p><br/><br/>"
+    "<b>AI Test Ideas - 2026-12-01 10:00:00</b><br/>"
+    "<div style='white-space: pre-wrap;'>1 Test case: Discount of 0%</div>"
+    "<div style='padding-top: 5px;'><div style='font-size: 10px;'>"
+    "AI-generated responses may be inaccurate.</div></div>"
+    "</body></html>"
+)
+
+
+class TestEarlierIdeas:
+    """Earlier idea blocks count as existing ideas only when the ideas are written as text."""
+
+    async def test_text_mode_tells_the_model_the_earlier_ideas(self, wired):
+        wired.description = DESCRIPTION_WITH_IDEAS
+        agent = RequirementAgent(RequirementAgentArgs(create_test_case_sets=False))
+
+        await _run(agent=agent, server_version=TB_5)
+
+        (agent_data,) = wired.ai_calls
+        existing = agent_data["existing_tests"]
+        assert "Current description: Old" in existing
+        assert "- AI Test Ideas - 2026-12-01 10:00:00" in existing
+        assert "    1 Test case: Discount of 0%" in existing
+
+    async def test_text_mode_before_testbench_5_tells_the_model_the_earlier_ideas(self, wired):
+        wired.description = DESCRIPTION_WITH_IDEAS
+
+        await _run(server_version=[4, 1])
+
+        (agent_data,) = wired.ai_calls
+        assert "Discount of 0%" in agent_data["existing_tests"]
+
+    async def test_leaves_the_earlier_ideas_out_when_creating_test_case_sets(self, wired):
+        wired.description = DESCRIPTION_WITH_IDEAS
+
+        await _run(server_version=TB_5)
+
+        (agent_data,) = wired.ai_calls
+        assert "Discount of 0%" not in agent_data["existing_tests"]
         assert "Current description: Old" in agent_data["existing_tests"]
 
 

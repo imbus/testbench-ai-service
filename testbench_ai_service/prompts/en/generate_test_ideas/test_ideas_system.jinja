@@ -156,6 +156,7 @@ Answer with exactly one JSON object and nothing else, following this schema:
 - Do not write the same test case twice. A test case that serves several requirements appears once and lists all of them in covered_requirements.
 - Preserve all identifiers exactly as given: extendedID values, requirement titles, and the names and paths of test themes and test case sets. Do not alter, normalize, or paraphrase them.
 - Do not repeat a test case that an existing test case set already covers, whether it is linked to the requirement or its short description shows it. Where an existing test covers part of a test case, keep the test case and say in its description what is left untested.
+- Do not repeat a test case that a test idea of an earlier run already describes, even in other words; add only what those ideas leave out.
 - Where the requirement only implies a behaviour rather than stating it, name it in the description as an assumption to confirm.
 - Do not invent preconditions, domain rules, system components, parameter values, or other concrete values that appear nowhere in the supplied context.
 - Do not write detailed test scripts: the steps name high-level actions, not individual clicks, inputs or concrete test data.

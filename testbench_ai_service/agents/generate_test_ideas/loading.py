@@ -4,7 +4,7 @@ import asyncio
 
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
-from testbench_ai_service.agents.generate_test_ideas.context import html_text
+from testbench_ai_service.agents.generate_test_ideas.context import earlier_ideas, html_text
 from testbench_ai_service.agents.generate_test_ideas.model import (
     ExistingTestCaseSet,
     Requirement,
@@ -119,6 +119,7 @@ async def gather_theme_context(
     theme: TestThemeNode,
     spec: TestThemeSpecification,
     requirements: list[Requirement],
+    include_earlier_ideas: bool = False,
 ) -> ThemeContext:
     """Gather what the target theme and everything below it already contain.
 
@@ -133,6 +134,9 @@ async def gather_theme_context(
         spec: The theme's specification, as read by :func:`get_theme_spec` before
             generation started.
         requirements: The theme's requirements.
+        include_earlier_ideas: Whether the idea blocks earlier runs wrote into the
+            description count as existing ideas. Set when this run writes its ideas
+            as text: there are no test case sets to stand in for them then.
 
     Returns:
         The theme's context for the prompt.
@@ -176,6 +180,7 @@ async def gather_theme_context(
         requirements=requirements,
         existing_subthemes=subthemes,
         existing_test_case_sets=list(existing_test_case_sets),
+        earlier_ideas=earlier_ideas(spec.description) if include_earlier_ideas else [],
     )
 
 
