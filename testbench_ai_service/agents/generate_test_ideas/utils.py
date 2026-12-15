@@ -51,18 +51,37 @@ GENERATED_BLOCK_WITH_BREAKS = re.compile(
 )
 
 
-def without_no_ideas_notice(html: str) -> str:
-    """Remove the "no new test ideas" blocks earlier runs wrote into a description.
+#: Line breaks at the start of a description, left when a notice at the top is removed.
+LEADING_BREAKS = re.compile(r"^(?:\s*<br\s*/?>)+")
 
-    A block is recognised by the layout of ``template.jinja`` and the notice in any
-    language, so a run in English also replaces a German one. The line breaks the
-    template put before a block go with it. Blocks with ideas are left alone.
+
+def _failure_notice(language: LanguageOption) -> re.Pattern[str]:
+    """The notice ``failed.jinja`` writes, with the line breaks it put before it.
+
+    The heading is ``generate_test_ideas.run.failed`` followed by the time; the hint
+    below it is the plain text up to the next tag.
+    """
+    heading = re.escape(escape_html(get_translation("generate_test_ideas.run.failed", language)))
+    return re.compile(
+        r"(?:\s*<br\s*/?>){0,2}\s*<b>\s*" + heading + r"\s+[-\u2013][^<]*</b>\s*<br\s*/?>[^<]*",
+        re.IGNORECASE,
+    )
+
+
+def without_run_notices(html: str) -> str:
+    """Remove the notices earlier runs wrote into a description.
+
+    Two notices are removed: the "no new test ideas" blocks, recognised by the
+    layout of ``template.jinja`` and the notice, and the notice of a failed run,
+    recognised by the heading of ``failed.jinja``. Either is found in any language,
+    so a run in English also replaces a German one. The line breaks a template put
+    before a notice go with it. Blocks with ideas are left alone.
 
     Args:
         html: A theme description without body tags.
 
     Returns:
-        The description without such blocks and without surrounding whitespace.
+        The description without such notices and without surrounding whitespace.
     """
     notices = [
         escape_html(get_translation("generate_test_ideas.run.no_ideas", language))
@@ -72,7 +91,10 @@ def without_no_ideas_notice(html: str) -> str:
     def _drop(match: re.Match[str]) -> str:
         return "" if any(notice in match.group() for notice in notices) else match.group()
 
-    return GENERATED_BLOCK_WITH_BREAKS.sub(_drop, html).strip()
+    html = GENERATED_BLOCK_WITH_BREAKS.sub(_drop, html)
+    for language in LanguageOption:
+        html = _failure_notice(language).sub("", html)
+    return LEADING_BREAKS.sub("", html).strip()
 
 
 @dataclass(frozen=True)
@@ -107,9 +129,11 @@ class ThemeWriteBack:
     user when ``keep_locked``, otherwise not at all -- the ``keep_locked`` variant of
     the three-state pattern.
 
-    A run that ends well replaces the "no new test ideas" notice of an earlier run
-    (see :func:`without_no_ideas_notice`), so the theme carries at most one. The
-    writes while running or after a failure keep the description as it was.
+    A run that ends well removes the notices of earlier runs -- "no new test ideas"
+    and "failed" (see :func:`without_run_notices`) --, so the theme carries at most
+    one "no new test ideas" notice and none of a failure that a later run made
+    wrong. The writes while running or after a failure keep the description as it
+    was.
 
     Attributes:
         target: Project, user and templates.
@@ -137,7 +161,7 @@ class ThemeWriteBack:
         await self._patch(
             self._render(
                 "template.jinja",
-                previous=self._previous_without_notice,
+                previous=self._previous_without_notices,
                 description=escape_html(test_ideas),
             ),
             locker=self._locker_after_run,
@@ -147,11 +171,11 @@ class ThemeWriteBack:
         """Put back the previous description, without any test ideas.
 
         Used when the ideas became test case sets: they live in the sets, so the
-        theme keeps only what it said before the run, less an earlier "no new test
-        ideas" notice that the new sets have made wrong.
+        theme keeps only what it said before the run, less the "no new test ideas"
+        or failure notices of earlier runs that the new sets have made wrong.
         """
         await self._patch(
-            add_html_body_tags(self._previous_without_notice), locker=self._locker_after_run
+            add_html_body_tags(self._previous_without_notices), locker=self._locker_after_run
         )
 
     async def failed(self) -> None:
@@ -163,8 +187,8 @@ class ThemeWriteBack:
         return self.target.user_key if self.keep_locked else None
 
     @property
-    def _previous_without_notice(self) -> str:
-        return without_no_ideas_notice(self.previous_description)
+    def _previous_without_notices(self) -> str:
+        return without_run_notices(self.previous_description)
 
     def _render(self, template_name: str, previous: str | None = None, **values: object) -> str:
         if previous is None:

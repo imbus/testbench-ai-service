@@ -18,6 +18,7 @@
     "generate_test_ideas.run.test_case": "Test case",
     "generate_test_ideas.run.covers": "Covers",
     "generate_test_ideas.run.no_ideas": "No new test ideas were generated.",
+    "generate_test_ideas.run.failed": "AI Test Ideas failed",
     "generate_test_ideas.precheck.not_a_test_theme": "Trigger the test idea generator on a test theme.",
     "generate_test_ideas.precheck.no_specification": "Test theme '{theme}' has no specification to write the test ideas into.",
     "generate_test_ideas.precheck.locked": "Test theme '{theme}' is locked by another user.",

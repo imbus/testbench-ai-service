@@ -925,6 +925,84 @@ class TestNoIdeasNotice:
         assert "No new test ideas were generated." in bodies[-1]
 
 
+class TestFailureNotice:
+    """A run that ends well removes the failure notice an earlier run wrote."""
+
+    FAILED = "AI Test Ideas failed - "
+    FAILED_DE = "KI-Testideen fehlgeschlagen - "
+    HINT = "Please contact the system administrator for further details."
+
+    bodies = TestNoIdeasNotice.bodies
+    _write_back = staticmethod(TestNoIdeasNotice._write_back)
+
+    async def _failed_run(self, bodies, previous_html, **kwargs) -> str:
+        await self._write_back(previous_html, **kwargs).failed()
+        return bodies[-1]
+
+    async def test_created_test_case_sets_remove_the_notice(self, bodies):
+        html = await self._failed_run(bodies, "<html><body><p>Old</p></body></html>")
+
+        await self._write_back(html).previous()
+
+        assert bodies[-1] == "<html><body><p>Old</p></body></html>"
+
+    async def test_a_notice_alone_leaves_an_empty_description(self, bodies):
+        html = await self._failed_run(bodies, "")
+
+        await self._write_back(html).previous()
+
+        assert bodies[-1] == "<html><body></body></html>"
+
+    async def test_written_ideas_replace_the_notice(self, bodies):
+        html = await self._failed_run(bodies, "<html><body><p>Old</p></body></html>")
+
+        await self._write_back(html).ideas(test_ideas="Test ideas for:\n\n1 Test case: Edge")
+
+        assert self.FAILED not in bodies[-1]
+        assert self.HINT not in bodies[-1]
+        assert "1 Test case: Edge" in bodies[-1]
+        assert "<p>Old</p>" in bodies[-1]
+
+    async def test_repeated_failures_are_all_removed(self, bodies):
+        html = "<html><body><p>Old</p></body></html>"
+        for _ in range(3):
+            html = await self._failed_run(bodies, html)
+
+        await self._write_back(html).previous()
+
+        assert bodies[-1] == "<html><body><p>Old</p></body></html>"
+
+    async def test_a_notice_at_the_top_goes_without_leftover_breaks(self, bodies):
+        html = await self._failed_run(bodies, "")
+        html = html.replace("</body>", "<br/><br/><p>Later</p></body>")
+
+        await self._write_back(html).previous()
+
+        assert bodies[-1] == "<html><body><p>Later</p></body></html>"
+
+    async def test_a_german_notice_is_removed_by_an_english_run(self, bodies):
+        html = await self._failed_run(bodies, "<p>Alt</p>", language=LanguageOption.GERMAN)
+        assert self.FAILED_DE in html
+
+        await self._write_back(html).previous()
+
+        assert bodies[-1] == "<html><body><p>Alt</p></body></html>"
+
+    async def test_a_failed_run_keeps_the_earlier_notice(self, bodies):
+        html = await self._failed_run(bodies, "<html><body><p>Old</p></body></html>")
+
+        html = await self._failed_run(bodies, html)
+
+        assert html.count(self.FAILED) == 2
+
+    async def test_text_like_the_notice_written_by_the_user_stays(self, bodies):
+        user_text = "<p>AI Test Ideas failed - says the log</p>"
+
+        await self._write_back(user_text).previous()
+
+        assert bodies[-1] == f"<html><body>{user_text}</body></html>"
+
+
 class TestMaxRequirements:
     async def test_skips_a_theme_with_more_requirements_than_allowed(self, wired):
         wired.requirements = [_requirement("ER_1"), _requirement("ER_2"), _requirement("ER_3")]
