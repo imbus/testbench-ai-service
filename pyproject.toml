@@ -1,5 +1,5 @@
 [build-system]
-requires = ["flit_core >=3.2,<4"]
+requires = ["flit_core >=3.2,<5"]
 build-backend = "flit_core.buildapi"
 
 [project]
@@ -48,14 +48,11 @@ dependencies = [
   "uvicorn>=0.42.0,<1.0.0",
   "SQLAlchemy>=2.0,<3.0.0",
   "python-dotenv>=1.2.2,<2.0.0",
-  "openai>=2.30.0,<3.0.0",
-  "anthropic>=0.97.0,<1.0.0",
+  "openai>=2.30.0,<4.0.0",
+  "anthropic>=0.97.0,<2.0.0",
   "azure-identity>=1.25.0,<2.0.0",
-  # azure-identity depends on azure-core (not azure-core[aio]); the async
-  # ClientSecretCredential builds an AioHttpTransport pipeline in __init__ and
-  # fails without aiohttp. Declared explicitly so the PyInstaller build sees it.
   "aiohttp>=3.9,<4.0.0",
-  "PyYAML>=6.0.3,<7.0.0",
+  "PyYAML>=6.0.4,<7.0.0",
   "jinja2>=3.1.6,<4.0.0",
   "testbench-cli-reporter>=3.0.0,<4.0.0",
   "testbench2robotframework>=2.1.0,<3.0.0",
@@ -98,7 +95,7 @@ testbench-ai-service = "testbench_ai_service.cli:main"
 
 [tool.ruff]
 fix = false
-target-version = "py310"
+target-version = "py311"
 line-length = 100
 exclude = ["__pycache__", ".venv", "tools", "model"]
 
@@ -150,7 +147,7 @@ select = [
 "tests/**/*.py" = ["PLR2004"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 plugins = ["pydantic.mypy"]
 no_implicit_optional = true
 strict_optional = true
@@ -174,6 +171,8 @@ disable_error_code = ["annotation-unchecked"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# Prompt tests call a real LLM; run them on purpose with: pytest -m prompt_engineering
+addopts = "-m 'not prompt_engineering'"
 markers = [
   "prompt_engineering: Tests requiring real LLM API keys (expensive, excluded from CI)",
   "slow: Performance smoke tests (deselect with -m 'not slow')",
