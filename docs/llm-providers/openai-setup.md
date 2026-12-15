@@ -24,14 +24,13 @@ This guide walks you through connecting the TestBench AI Service to the OpenAI A
 
 ### Restrict the key's permissions
 
-The service only sends requests to two OpenAI endpoints, so a key with **Restricted** permissions is enough. Set the permissions below and leave all others at **None**:
+The service only sends requests to one OpenAI endpoint, so a key with **Restricted** permissions is enough. Set the permissions below and leave all others at **None**:
 
 | Permission | Value | Endpoint | Needed by |
 |---|---|---|---|
 | **Responses API** | Write | `POST /v1/responses` | Test Case Set Reviewer, Test Case Set Describer, Defect Explainer, Test Idea Generator, and prompt test runs in the web console |
-| **Model capabilities** | Request | `POST /v1/embeddings` | Test Planner, only with embedding provider `openai` |
 
-The service does not list models, upload files, use vector stores, assistants or batches, and does not store responses at OpenAI (`store=false`). The Test Planner with embedding provider `local` or `azure_openai` makes no calls with this key.
+The service does not list models, upload files, use vector stores, assistants or batches, and does not store responses at OpenAI (`store=false`).
 
 :::tip
 If a request fails with `401` and `Missing scopes: model.request`, set **Model capabilities** to **Request** as well. OpenAI requires this scope for some keys even for the Responses API. Permission changes can take a few minutes to apply.

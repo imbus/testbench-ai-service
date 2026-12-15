@@ -7,7 +7,6 @@ from unittest.mock import patch
 from pydantic import BaseModel, Field
 
 from testbench_ai_service.agents.generate_test_ideas.model import RequirementAgentArgs
-from testbench_ai_service.agents.test_planner.model import TestPlannerArgs
 from testbench_ai_service.models.agent import AgentArgs
 from testbench_ai_service.models.config import AgentConfig, PromptConfig
 from testbench_ai_service.webui.agent_args import describe_agent_args, describe_args_schema
@@ -88,14 +87,6 @@ class TestDescribeArgsSchema:
         assert "nested" not in fields
         assert fields["nested.size"].type == "integer"
         assert fields["nested.size"].default == 3
-
-    def test_the_test_planner_embedding_table(self):
-        fields = _by_name(describe_args_schema(TestPlannerArgs.model_json_schema()))
-
-        assert fields["embedding.provider"].type == "enum"
-        assert fields["embedding.provider"].choices == ["openai", "azure_openai", "local"]
-        assert fields["embedding.provider"].default == "openai"
-        assert fields["cluster_threshold"].type == "number"
 
     def test_fields_keep_schema_order(self):
         names = [

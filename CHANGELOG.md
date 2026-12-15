@@ -33,17 +33,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   lists the steps with a toggle in the step's status color (orange running, red failed, green
   succeeded) that folds the log open; running and failed steps are open from the start, and the
   logs can be searched. Documented in `docs/agents/index.md`.
-- **Link Checker** (`link_checker`, opt-in): runs on a test case set or a test theme and checks
-  whether each set tests the requirements linked to it. Every linked requirement is judged
-  covered, partially covered, not covered or not assessable; the findings and a suggestion go
-  into one block of the set's review comment, which the next run replaces. Needs a JSON-based
-  TOV and an RM service. Documented in `docs/agents/link-checker.md`.
 - The console can restart the service. When a change needs a restart, an administrator clicks
   **Restart now** in the "restart needed" strip. The restart runs inside the service process
   (graceful shutdown, configuration read again, new server), so it works in a terminal, from the
   executable and as a Windows service alike. Console sessions survive, and a configuration that
   cannot start falls back to the previous one. `POST /admin/api/restart`; documented in `docs/web-console.md`.
-- Four opt-in agents, each documented under `docs/agents/`:
+- A new opt-in agent, documented under `docs/agents/`:
   - **Test Idea Generator** (`generate_test_ideas`): writes test ideas for the requirements below a test
     theme into the theme's description. From TestBench 5.0 it also creates one test case set per
     idea, all or nothing; `create_test_case_sets = false` switches that off, and a token without
@@ -52,8 +47,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     precheck warning naming that user. Its prompt is a step chain: the model first groups the
     requirements that have to be looked at together, then derives the ideas for all of them in
     one request that reads the grouping.
-  - **Test Planner** (`test_planner`): plans the most diverse test selection of a cycle via
-    embeddings and sets the selected test cases to Planned.
 - Step chains in prompts. A variant may carry `steps` instead of `messages`: an ordered list,
   written like the steps of a GitHub Actions job, each step with a `name` (an identifier such as
   `grouping`), its own `messages` and an optional `model`. The steps run one after the other for
@@ -264,8 +257,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   register the agent with `enabled = true` and `agent_file = "<dir>/agent.yaml"` (plus `args`).
   The migration does this for custom agents already configured the old way.
 
-- A project's `args` override now merges a nested table (such as the test planner's
-  `args.embedding`) key by key, like the top-level keys, instead of replacing it whole.
+- A project's `args` override now merges a nested table (such as `args.<table>`) key by key, like the top-level keys, instead of replacing it whole.
 
 - **Python 3.11 or newer is required.** Python 3.10 is no longer supported.
 
@@ -307,13 +299,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   refusing to boot over a prompt file you never wrote; and a **disabled** agent is no longer
   checked at all -- neither its prompt file nor its `class_path` has to resolve. Both keep a
   configuration that started before this release starting after it.
-
-- The test planner's precheck no longer loads the JSON report of the cycle, so the trigger
-  answers quickly. It only checks the TestBench version, the TOV format and the prompt
-  parameters; the run collects the test cases. Fewer than two test cases that are not executed
-  yet are no longer refused with `409`: the job fails with that reason. The warnings about
-  missing requirement links or planned durations are job warnings now instead of being part of
-  the `202` response.
 
 - The built-in model lists follow the current OpenAI, Azure OpenAI and Anthropic offerings.
   New: `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`,

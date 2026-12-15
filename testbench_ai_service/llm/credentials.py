@@ -1,6 +1,6 @@
 """Where API keys and Entra ID credentials of the LLM providers come from.
 
-Shared by the ``LLMFactory`` and the embedding clients of the test planner.
+Used by the ``LLMFactory``.
 """
 
 import os

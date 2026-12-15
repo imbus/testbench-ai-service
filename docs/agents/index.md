@@ -147,8 +147,6 @@ Opt-in (not part of the default agents, enable it in the `config.toml`):
 | Agent key                             | Description                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | [`generate_test_ideas`](generate-test-ideas.md) | AI-generated test ideas for the requirements assigned below a test theme. Results are added to the description of the test theme; from TestBench 5.0 every idea also becomes a test case set. |
-| [`test_planner`](test-planner.md)     | Plans the most diverse test selection of a cycle via embeddings: sets the selected test cases to Planned and logs the result. |
-| [`link_checker`](link-checker.md) | Checks whether a test case set tests the requirements linked to it. Findings and suggestions are written to the set's review comment; links are never changed. |
 
 ---
 
@@ -412,7 +410,6 @@ Allowed project roles and required API token permissions differ per agent. See e
 - [Test Case Set Describer](test-case-set-describer.md#authorization)
 - [Defect Explainer](defect-explainer.md#authorization)
 - [Test Idea Generator](generate-test-ideas.md#authorization)
-- [Test Planner](test-planner.md#authorization)
 
 The permissions an OpenAI API key needs per agent are listed in [OpenAI Setup](../llm-providers/openai-setup.md#restrict-the-keys-permissions).
 

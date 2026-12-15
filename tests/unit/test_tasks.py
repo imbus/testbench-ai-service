@@ -428,7 +428,7 @@ class TestRunAgentWithoutLLM:
         llm_factory.get_client.side_effect = AssertionError("must not be called")
 
         await run_agent(
-            agent_key="test_planner",
+            agent_key="no_llm_agent",
             agent=agent,
             context=MagicMock(project_name="P"),
             conn=MagicMock(),
