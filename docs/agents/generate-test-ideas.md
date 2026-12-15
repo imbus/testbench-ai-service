@@ -233,7 +233,7 @@ To create the test case sets (TestBench 5.0 and later), the token also needs `Mo
 7. The ideas are normalised deterministically (see [Guardrails](#guardrails)). Nothing is written to TestBench before the last step has answered.
 8. **TestBench 5.0 and later** (unless `create_test_case_sets = false`): one test case set is created per idea, directly below the triggered theme, in the order of the ideas. See [Test case sets](#test-case-sets).
 9. The ideas are rendered as plain text and written into the theme's description below the previous description. If test case sets were created in step 8, nothing is added to the theme: its description is set back to exactly what it was before the run. The theme's lock is restored: a theme the triggering user had locked stays locked for them, any other theme is unlocked.
-10. If anything fails after step 4, the test case sets created so far are deleted again, the previous description is restored with a *"generation failed"* notice and the theme's lock is restored as in step 9.
+10. If anything fails after step 4, the test case sets created so far are deleted again, the previous description is restored with a *"generation failed"* notice and the theme's lock is restored as in step 9. The next run that ends well removes this notice again.
 
 :::note
 If a check from step 1 or 2 fails, the endpoint answers `409 Conflict` and the reason is shown to the user; nothing is written to TestBench. Otherwise it answers `202 Accepted` and the rest runs in the background.
