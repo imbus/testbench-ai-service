@@ -36,6 +36,7 @@ from testbench_ai_service.models.testbench import (
     TestThemeNode,
 )
 from testbench_ai_service.utils.agent import MIN_TESTBENCH_VERSION
+from testbench_ai_service.utils.html_utils import strip_html_body_tags
 from testbench_ai_service.utils.i18n import get_translation, load_translations
 from testbench_ai_service.utils.structured_output import StructuredOutputError
 
@@ -760,6 +761,117 @@ class TestThemeLockPatch:
         assert body["description"]["html"] == "<html><body><p>Old</p></body></html>"
         assert body["locker"] == {"optional": locker}
         assert body["reviewer"] == {"optional": "u1"}
+
+
+class TestNoIdeasNotice:
+    """At most one "no new test ideas" block stays in the theme's description.
+
+    Each run is fed the description the run before wrote, read back the way the
+    agent reads it: without the body tags.
+    """
+
+    NO_IDEAS = "Test ideas for:\nER_1: Discount\n\nNo new test ideas were generated."
+    NO_IDEAS_DE = "Testideen für:\nER_1: Rabatt\n\nEs wurden keine neuen Testideen erzeugt."
+
+    @pytest.fixture
+    def bodies(self, monkeypatch):
+        bodies: list[str] = []
+
+        async def _patch(_conn, _project_key, _spec_key, spec_update):
+            bodies.append(spec_update.description.html)
+
+        monkeypatch.setattr(utils_module, "patch_test_structure_element_spec", _patch)
+        return bodies
+
+    @staticmethod
+    def _write_back(
+        previous_html: str, language: LanguageOption = LanguageOption.ENGLISH
+    ) -> ThemeWriteBack:
+        context = _context()
+        return ThemeWriteBack(
+            target=WriteTarget(
+                conn=MagicMock(),
+                project_key="10004",
+                tov_key="42",
+                user_key="u1",
+                language=language,
+                templates_dir=context.templates_dir,
+                agent_key=AGENT_KEY,
+            ),
+            spec_key="s1",
+            previous_description=strip_html_body_tags(previous_html),
+        )
+
+    async def _no_ideas_run(self, bodies, previous_html, **kwargs) -> str:
+        await self._write_back(previous_html, **kwargs).ideas(test_ideas=self.NO_IDEAS)
+        return bodies[-1]
+
+    async def test_repeated_runs_without_ideas_leave_one_notice(self, bodies):
+        html = "<html><body><p>Old</p></body></html>"
+        for _ in range(4):
+            html = await self._no_ideas_run(bodies, html)
+
+        assert html.count("No new test ideas were generated.") == 1
+        assert html.count("AI Test Ideas - ") == 1
+        assert "<p>Old</p>" in html
+
+    async def test_the_notice_follows_the_kept_description(self, bodies):
+        html = await self._no_ideas_run(bodies, "<html><body><p>Old</p></body></html>")
+        html = await self._no_ideas_run(bodies, html)
+
+        assert html.index("<p>Old</p>") < html.index("No new test ideas were generated.")
+
+    async def test_a_notice_alone_is_replaced_without_leftover_breaks(self, bodies):
+        first = await self._no_ideas_run(bodies, "")
+        second = await self._no_ideas_run(bodies, first)
+
+        assert second.count("No new test ideas were generated.") == 1
+        body = second.split("<body>", 1)[1]
+        assert body.lstrip().startswith("<b>AI Test Ideas - ")
+
+    async def test_a_german_notice_is_replaced_by_an_english_run(self, bodies):
+        await self._write_back("<p>Alt</p>", LanguageOption.GERMAN).ideas(
+            test_ideas=self.NO_IDEAS_DE
+        )
+        html = await self._no_ideas_run(bodies, bodies[-1])
+
+        assert "Es wurden keine neuen Testideen erzeugt." not in html
+        assert "KI-Testideen" not in html
+        assert html.count("No new test ideas were generated.") == 1
+        assert "<p>Alt</p>" in html
+
+    async def test_created_test_case_sets_remove_the_notice(self, bodies):
+        html = await self._no_ideas_run(bodies, "<html><body><p>Old</p></body></html>")
+        html = await self._no_ideas_run(bodies, html)
+
+        await self._write_back(html).previous()
+
+        assert bodies[-1] == "<html><body><p>Old</p></body></html>"
+
+    async def test_written_ideas_replace_the_notice(self, bodies):
+        html = await self._no_ideas_run(bodies, "<html><body><p>Old</p></body></html>")
+
+        await self._write_back(html).ideas(test_ideas="Test ideas for:\n\n1 Test case: Edge")
+
+        assert "No new test ideas were generated." not in bodies[-1]
+        assert "1 Test case: Edge" in bodies[-1]
+        assert "<p>Old</p>" in bodies[-1]
+
+    async def test_earlier_written_ideas_stay(self, bodies):
+        await self._write_back("<p>Old</p>").ideas(
+            test_ideas="Test ideas for:\n\n1 Test case: Edge"
+        )
+        html = await self._no_ideas_run(bodies, bodies[-1])
+
+        assert "1 Test case: Edge" in html
+        assert html.count("No new test ideas were generated.") == 1
+
+    async def test_a_failed_run_keeps_the_notice(self, bodies):
+        html = await self._no_ideas_run(bodies, "<html><body><p>Old</p></body></html>")
+
+        await self._write_back(html).failed()
+
+        assert "No new test ideas were generated." in bodies[-1]
 
 
 class TestMaxRequirements:

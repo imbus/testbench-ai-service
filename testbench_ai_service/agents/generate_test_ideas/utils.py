@@ -9,6 +9,7 @@ from pathlib import Path
 from requests import HTTPError
 from testbench_cli_reporter.testbench import Connection as TBConnection
 
+from testbench_ai_service.agents.generate_test_ideas.context import GENERATED_IDEAS_BLOCK
 from testbench_ai_service.agents.generate_test_ideas.description import description_blocks
 from testbench_ai_service.agents.generate_test_ideas.model import (
     Requirement,
@@ -44,6 +45,34 @@ AGENT_KEY = "generate_test_ideas"
 CREATE_TEST_CASE_SETS_MIN_VERSION = [5, 0]
 FORBIDDEN_NAME_CHARS = re.compile(r"[/.,'<;>&]")
 NAME_MAX_CHARS = 255
+#: A generated block together with the two line breaks the templates put before it.
+GENERATED_BLOCK_WITH_BREAKS = re.compile(
+    r"(?:\s*<br\s*/?>){0,2}\s*" + GENERATED_IDEAS_BLOCK.pattern, GENERATED_IDEAS_BLOCK.flags
+)
+
+
+def without_no_ideas_notice(html: str) -> str:
+    """Remove the "no new test ideas" blocks earlier runs wrote into a description.
+
+    A block is recognised by the layout of ``template.jinja`` and the notice in any
+    language, so a run in English also replaces a German one. The line breaks the
+    template put before a block go with it. Blocks with ideas are left alone.
+
+    Args:
+        html: A theme description without body tags.
+
+    Returns:
+        The description without such blocks and without surrounding whitespace.
+    """
+    notices = [
+        escape_html(get_translation("generate_test_ideas.run.no_ideas", language))
+        for language in LanguageOption
+    ]
+
+    def _drop(match: re.Match[str]) -> str:
+        return "" if any(notice in match.group() for notice in notices) else match.group()
+
+    return GENERATED_BLOCK_WITH_BREAKS.sub(_drop, html).strip()
 
 
 @dataclass(frozen=True)
@@ -78,6 +107,10 @@ class ThemeWriteBack:
     user when ``keep_locked``, otherwise not at all -- the ``keep_locked`` variant of
     the three-state pattern.
 
+    A run that ends well replaces the "no new test ideas" notice of an earlier run
+    (see :func:`without_no_ideas_notice`), so the theme carries at most one. The
+    writes while running or after a failure keep the description as it was.
+
     Attributes:
         target: Project, user and templates.
         spec_key: The theme specification to patch.
@@ -102,18 +135,23 @@ class ThemeWriteBack:
                 escaped here.
         """
         await self._patch(
-            self._render("template.jinja", description=escape_html(test_ideas)),
+            self._render(
+                "template.jinja",
+                previous=self._previous_without_notice,
+                description=escape_html(test_ideas),
+            ),
             locker=self._locker_after_run,
         )
 
     async def previous(self) -> None:
-        """Put back exactly the previous description, without any test ideas.
+        """Put back the previous description, without any test ideas.
 
         Used when the ideas became test case sets: they live in the sets, so the
-        theme keeps only what it said before the run.
+        theme keeps only what it said before the run, less an earlier "no new test
+        ideas" notice that the new sets have made wrong.
         """
         await self._patch(
-            add_html_body_tags(self.previous_description), locker=self._locker_after_run
+            add_html_body_tags(self._previous_without_notice), locker=self._locker_after_run
         )
 
     async def failed(self) -> None:
@@ -124,8 +162,13 @@ class ThemeWriteBack:
     def _locker_after_run(self) -> str | None:
         return self.target.user_key if self.keep_locked else None
 
-    def _render(self, template_name: str, **values: object) -> str:
-        previous = self.previous_description
+    @property
+    def _previous_without_notice(self) -> str:
+        return without_no_ideas_notice(self.previous_description)
+
+    def _render(self, template_name: str, previous: str | None = None, **values: object) -> str:
+        if previous is None:
+            previous = self.previous_description
         return self.target.render(
             template_name,
             {"previous_description": previous if has_visible_text(previous) else None, **values},

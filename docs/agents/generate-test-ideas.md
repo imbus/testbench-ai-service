@@ -148,6 +148,8 @@ The theme's own description is left exactly as it was.
 created. The theme's description then gets an *AI Test Ideas* block with
 *No new test ideas were generated.* (German: *Es wurden keine neuen Testideen
 erzeugt.*). The job still succeeds: all requirements may simply be covered.
+The theme keeps at most one such block: the next run without new ideas
+replaces it, and a run that creates test case sets removes it.
 
 **Before TestBench 5.0**, or with `create_test_case_sets = false`, the ideas
 are written as one text block into the theme's description instead, grouped
