@@ -2,6 +2,7 @@
 
 from testbench_ai_service.agents.generate_test_ideas.context import (
     assemble_context,
+    earlier_ideas,
     html_text,
     render_existing_tests,
     render_linked_requirements,
@@ -157,6 +158,28 @@ class TestStripGeneratedIdeas:
         assert strip_generated_ideas(html) == html
 
 
+class TestEarlierIdeas:
+    def test_returns_the_heading_and_ideas_of_each_block(self):
+        assert earlier_ideas(DESCRIPTION_WITH_IDEAS) == [
+            "AI Test Ideas - 2026-09-28 12:27:27\n1 Test case: Discount of 0%\n   Details"
+        ]
+
+    def test_keeps_the_line_breaks_and_unescapes_the_text(self):
+        description = (
+            "<b>AI Test Ideas - 1</b><br/>"
+            "<div style='white-space: pre-wrap;'>1 Test case: A &amp; B\n   Steps</div>"
+            "<div style='padding-top: 5px;'><div>AI</div></div>"
+        )
+
+        assert earlier_ideas(description) == ["AI Test Ideas - 1\n1 Test case: A & B\n   Steps"]
+
+    def test_returns_every_block_in_order(self):
+        assert len(earlier_ideas(DESCRIPTION_WITH_IDEAS + DESCRIPTION_WITH_IDEAS)) == 2
+
+    def test_is_empty_for_a_description_without_ideas(self):
+        assert earlier_ideas("<html><body><b>Scope</b><br/>Discounts only</body></html>") == []
+
+
 class TestRenderExistingTests:
     def test_renders_the_theme_and_what_is_below_it(self):
         theme_context = ThemeContext(
@@ -206,6 +229,22 @@ class TestRenderExistingTests:
 
         assert render_existing_tests(theme_context).splitlines()[1] == (
             "Current description: Written by a tester."
+        )
+
+    def test_renders_the_earlier_ideas_apart_from_the_description(self):
+        theme_context = ThemeContext(
+            theme=Theme(key="1", title="Discounts", description=DESCRIPTION_WITH_IDEAS),
+            earlier_ideas=earlier_ideas(DESCRIPTION_WITH_IDEAS),
+        )
+
+        assert render_existing_tests(theme_context) == (
+            "Test theme: Discounts\n"
+            "Current description: Written by a tester.\n"
+            "Test ideas earlier runs wrote into the description of this theme "
+            "(not test case sets yet):\n"
+            "- AI Test Ideas - 2026-09-28 12:27:27\n"
+            "    1 Test case: Discount of 0%\n"
+            "       Details"
         )
 
 

@@ -59,6 +59,9 @@ class ThemeContext(BaseModel):
     requirements: list[Requirement] = Field(default_factory=list)
     existing_subthemes: list[str] = Field(default_factory=list)
     existing_test_case_sets: list[ExistingTestCaseSet] = Field(default_factory=list)
+    #: The idea blocks earlier runs wrote into the theme's description, as plain
+    #: text; only set when this run writes its ideas as text too.
+    earlier_ideas: list[str] = Field(default_factory=list)
 
     def direct_subtheme_names(self) -> list[str]:
         """Names of the test themes directly below the target theme, not deeper.

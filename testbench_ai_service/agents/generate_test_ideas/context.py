@@ -5,6 +5,7 @@ the triggering test theme, so no selection or trimming happens here: every targe
 is rendered in full, followed by what the theme already contains.
 """
 
+import html
 import re
 from collections.abc import Callable
 
@@ -38,8 +39,8 @@ DETAIL_ATTRIBUTES: tuple[tuple[str, Callable[[Requirement], str | None]], ...] =
 )
 
 GENERATED_IDEAS_BLOCK = re.compile(
-    r"<b>[^<]*</b>\s*<br\s*/?>\s*"
-    r"<div style=[\"']white-space:\s*pre-wrap;?[\"']>.*?</div>\s*"
+    r"<b>(?P<heading>[^<]*)</b>\s*<br\s*/?>\s*"
+    r"<div style=[\"']white-space:\s*pre-wrap;?[\"']>(?P<ideas>.*?)</div>\s*"
     r"<div style=[\"']padding-top:\s*5px;?[\"']>\s*<div[^>]*>.*?</div>\s*</div>",
     re.DOTALL | re.IGNORECASE,
 )
@@ -57,10 +58,30 @@ def html_text(html: str) -> str:
 def strip_generated_ideas(html: str) -> str:
     """Remove the test idea blocks earlier runs wrote into a description.
 
-    Fed back to the model, its own earlier output would read as existing coverage
-    and be repeated rather than complemented.
+    They are not part of the description proper: in text mode
+    :func:`earlier_ideas` hands them to the model as ideas of their own, and when
+    test case sets are created they are left out.
     """
     return GENERATED_IDEAS_BLOCK.sub("", html)
+
+
+def earlier_ideas(description: str) -> list[str]:
+    """The test idea blocks earlier runs wrote into a description, as plain text.
+
+    Args:
+        description: The theme's description as TestBench stores it.
+
+    Returns:
+        One entry per block that has ideas, in order: its heading, e.g.
+        ``AI Test Ideas - 2026-09-28 12:27:27``, then its ideas with their lines.
+    """
+    blocks = []
+    for match in GENERATED_IDEAS_BLOCK.finditer(description):
+        ideas = html_to_structured_text(f"<pre>{match['ideas']}</pre>")
+        if ideas:
+            heading = " ".join(html.unescape(match["heading"]).split())
+            blocks.append(f"{heading}\n{ideas}" if heading else ideas)
+    return blocks
 
 
 def render_requirement(requirement: Requirement, covered_by: list[str] | None = None) -> str:
@@ -118,6 +139,15 @@ def render_existing_tests(theme_context: ThemeContext) -> str:
     if theme_context.existing_test_case_sets:
         lines.append("Test case sets already below this theme:")
         lines.extend(render_existing_test_case_sets(theme_context))
+    if theme_context.earlier_ideas:
+        lines.append(
+            "Test ideas earlier runs wrote into the description of this theme "
+            "(not test case sets yet):"
+        )
+        for block in theme_context.earlier_ideas:
+            heading, *ideas = block.splitlines()
+            lines.append(f"- {heading}")
+            lines.extend(f"    {line}" if line.strip() else "" for line in ideas)
     return "\n".join(lines)
 
 

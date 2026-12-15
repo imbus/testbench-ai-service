@@ -161,9 +161,13 @@ it by hand.
 You can run the agent on the same theme again, for example after new
 requirements were assigned. The model sees the test case sets that exist below
 the theme, including those created by the earlier run, and is told not to
-repeat what they already cover. Earlier *AI Test Ideas* blocks in the
-description are left out of what the model reads, so it does not count its own
-old ideas as existing tests.
+repeat what they already cover. When the ideas are written as text (before
+TestBench 5.0 or with `create_test_case_sets = false`), the earlier *AI Test
+Ideas* blocks in the description count as existing ideas: the model reads them
+apart from the rest of the description and is told not to repeat them, so the
+new block only adds what they leave out. When test case sets are created,
+earlier blocks are left out of what the model reads, so their ideas can still
+become test case sets.
 
 ### Troubleshooting
 
@@ -222,7 +226,7 @@ To create the test case sets (TestBench 5.0 and later), the token also needs `Mo
 4. The theme is marked as in progress: its description is replaced by a *"generation started"* marker (the previous description is kept below it), and the triggering user is set as locker and reviewer.
 5. The service collects the context for the prompt:
    - **Requirement details.** If an `rm_service_url` is configured, each requirement's description, status, priority, owner and documents are fetched from the RM service. Every baseline of the requirement's repository in the TOV is tried, and the first one that knows the requirement wins. TestBench lists a TOV's baselines only on its legacy API, which a JWT cannot use, so with a JWT (or if that lookup fails) the service searches the RM service's own baselines instead: those of the projects in `rm_projects`, in that order, or of every RM project if it is unset. Within a project the `CURRENT` baseline is tried first. The match is on the requirement's ID and version, so a baseline other than the one the TOV references may answer. If the RM service is not configured, cannot be reached, or does not know a requirement, that requirement falls back to its TOV data (without a description). This never makes the run fail.
-   - **Existing tests.** The theme's own attributes (path, priority, tags, user-defined fields, description, review comment), the subthemes below it, and every test case set below it with a short description and the requirements it is linked to. A linked requirement of the theme is named by its identifier; links to requirements outside the theme are only counted.
+   - **Existing tests.** The theme's own attributes (path, priority, tags, user-defined fields, description, review comment), the subthemes below it, and every test case set below it with a short description and the requirements it is linked to. A linked requirement of the theme is named by its identifier; links to requirements outside the theme are only counted. When the ideas will be written as text, also the *AI Test Ideas* blocks earlier runs wrote into the description.
 6. The model is asked through the prompt's step chain (see [Steps](#steps)). The shipped prompt has two steps:
    - **Grouping.** The model reads all requirements of the theme and answers in plain text which of them have to be looked at together.
    - **Ideas.** The model reads the requirements, the existing tests and the grouping, and answers the test ideas for all requirements at once. This answer is JSON, which is validated against a schema. If it is invalid, the model is asked once more to repair it.

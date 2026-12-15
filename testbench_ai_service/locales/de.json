@@ -39,6 +39,7 @@
     "generate_test_ideas.job.step.chain_other": "KI-Schritt '{step}'",
     "generate_test_ideas.job.step.check": "Testideen prüfen",
     "generate_test_ideas.job.context_loaded": "{themes} Testthemen und {sets} Testfallsätze sind bereits unter dem Testthema",
+    "generate_test_ideas.job.earlier_ideas_loaded": "{count} KI-Testideen-Blöcke früherer Läufe stehen bereits in der Beschreibung des Testthemas",
     "generate_test_ideas.job.answer": "Antwort der KI",
     "generate_test_ideas.job.ideas_answered": "Die KI hat {count} Testideen vorgeschlagen",
     "generate_test_ideas.job.ideas_kept": "{kept} von {total} Testideen übernommen",
