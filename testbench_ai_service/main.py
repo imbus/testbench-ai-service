@@ -14,6 +14,7 @@ from testbench_ai_service import __version__
 from testbench_ai_service.agents.routes import get_agent_routers
 from testbench_ai_service.config import AppConfig
 from testbench_ai_service.exceptions import http_exception_handler
+from testbench_ai_service.jobs.claims import RootClaims
 from testbench_ai_service.jobs.routes import router as jobs_router
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.jobs.view import JobViewStore
@@ -143,6 +144,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     app.state.config_path = Path(getattr(config, "loaded_from", None) or "config.toml")
     app.state.started_at = datetime.now(timezone.utc)
     app.state.task_registry = TaskRegistry()
+    app.state.root_claims = RootClaims()
     app.state.prompt_test_flight = SingleFlight()
     app.state.usage_store = UsageStore(resolve_usage_file(config.usage_file, app.state.config_path))
 

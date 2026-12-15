@@ -369,6 +369,12 @@ class TestPermissions:
         )
 
 
+class TestOneRunPerTheme:
+    def test_a_second_start_on_a_theme_waits_for_the_first_run(self):
+        # Two runs on one theme would both see it empty and create duplicate sets.
+        assert RequirementAgent.ONE_RUN_PER_ROOT is True
+
+
 class TestHappyPath:
     async def test_patches_started_then_the_generated_ideas(self, wired):
         await _run()

@@ -58,6 +58,10 @@ class Agent(ABC):
     ALLOWED_ROLES: ClassVar[frozenset[GlobalHumanRole | ProjectRole] | None] = None
     ARGS_CLASS: ClassVar[type[AgentArgs]] = AgentArgs
     USES_LLM: ClassVar[bool] = True
+    #: Refuse a start (409) while a run of this agent on the same root is still
+    #: going, e.g. because the run writes the root and two runs would not see
+    #: each other's changes.
+    ONE_RUN_PER_ROOT: ClassVar[bool] = False
 
     def __init__(self, args: AgentArgs | None = None):
         """

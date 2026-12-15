@@ -54,6 +54,7 @@
     "routes.error.insufficient_role": "Insufficient role to execute the AI agent.\nYou need one of the following roles:\n{allowed_roles}",
     "routes.error.unsupported_testbench_version": "Your current TestBench version {server_version} is not supported. The AI Agent requires version {required_version}.",
     "routes.error.precheck_failed": "The precheck failed.",
+    "routes.error.root_busy": "The AI agent is already running on this element. Wait until it has finished, then start it again.",
     "roles.Administrator": "Administrator",
     "roles.ProjectAdministrator": "Project Administrator",
     "roles.ProjectUser": "Project User",

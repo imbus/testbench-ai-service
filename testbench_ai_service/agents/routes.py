@@ -20,6 +20,7 @@ from testbench_ai_service.exceptions import (
     handle_requests_http_error,
     handle_requests_transport_error,
 )
+from testbench_ai_service.jobs.claims import RootClaim, RootClaims, get_root_claims
 from testbench_ai_service.jobs.handle import PrecheckRecorder, job_scope
 from testbench_ai_service.jobs.store import JobStore, get_job_store
 from testbench_ai_service.llm.factory import LLMFactory
@@ -69,7 +70,10 @@ TRIGGER_AGENT_ROUTE_KWARGS: dict = {
         },
         409: {
             "model": HTTPError,
-            "description": "Conflict: The precheck failed.",
+            "description": (
+                "Conflict: The precheck failed, or the agent is still running on the "
+                "same element and runs only once at a time there."
+            ),
         },
     },
 }
@@ -118,6 +122,7 @@ async def trigger_agent_execution(
     registry: TaskRegistry,
     usage_store: UsageStore,
     job_store: JobStore,
+    root_claims: RootClaims,
     only_project: str | None = None,
 ) -> TriggerAgentResponse:
     """Execute the trigger flow shared by all agent endpoints.
@@ -137,6 +142,7 @@ async def trigger_agent_execution(
         registry:         The console's in-flight task registry.
         usage_store:      Where the run's token usage is counted.
         job_store:        Where the run is recorded as a job.
+        root_claims:      The roots an agent with ``ONE_RUN_PER_ROOT`` is running on.
         only_project:     For a fork's own endpoint, the one project it serves.
 
     Returns:
@@ -145,7 +151,8 @@ async def trigger_agent_execution(
 
     Raises:
         HTTPException 404: If the agent is disabled for the resolved project.
-        HTTPException 409: If the agent-specific precheck fails.
+        HTTPException 409: If the agent-specific precheck fails, or the agent runs
+            once per root and a run on this root has not ended yet.
     """
     logger.debug(
         "trigger_agent_execution called for agent '%s', authenticated via %s",
@@ -182,6 +189,71 @@ async def trigger_agent_execution(
         msg = get_translation("routes.error.insufficient_permissions", context.language)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
+    claim = _claim_root(agent_key, agent, context, root_claims)
+    try:
+        job_id, precheck_result = await _precheck_and_schedule(
+            agent_key,
+            agent,
+            context,
+            background_tasks,
+            conn=conn,
+            llm_factory=llm_factory,
+            registry=registry,
+            usage_store=usage_store,
+            job_store=job_store,
+            claim=claim,
+        )
+    except BaseException:
+        if claim is not None:
+            claim.release()
+        raise
+
+    return TriggerAgentResponse(status="accepted", warnings=precheck_result.warnings, job_id=job_id)
+
+
+def _claim_root(
+    agent_key: str, agent: Agent, context: ExecutionContext, root_claims: RootClaims
+) -> RootClaim | None:
+    """Claim the root for an agent that runs once per root; ``None`` for any other.
+
+    Raises:
+        HTTPException 409: A run of the agent on this root has not ended yet.
+    """
+    if getattr(agent, "ONE_RUN_PER_ROOT", False) is not True:
+        return None
+    root = context.root_uid or context.root_key or ""
+    claim = root_claims.try_claim((agent_key, context.project_key, root))
+    if claim is None:
+        logger.info(
+            "Agent '%s' is still running on '%s' in project '%s', refusing another start",
+            agent_key,
+            root,
+            context.project_name,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=get_translation("routes.error.root_busy", context.language),
+        )
+    return claim
+
+
+async def _precheck_and_schedule(
+    agent_key: str,
+    agent: Agent,
+    context: ExecutionContext,
+    background_tasks: BackgroundTasks,
+    *,
+    conn: TBConnection,
+    llm_factory: LLMFactory,
+    registry: TaskRegistry,
+    usage_store: UsageStore,
+    job_store: JobStore,
+    claim: RootClaim | None,
+) -> tuple[str, PrecheckResult]:
+    """Run the precheck, record the job and schedule the run; returns the job ID.
+
+    The run releases *claim* when it ends.
+    """
     precheck_log = PrecheckRecorder(get_translation("jobs.step.precheck", context.language))
     with job_scope(precheck_log):
         precheck_result = await _checked_precheck(agent_key, agent, context, conn)
@@ -205,6 +277,7 @@ async def trigger_agent_execution(
     background_tasks.add_task(
         _tracked_run_agent,
         registry,
+        claim,
         agent_key=agent_key,
         agent=agent,
         context=context,
@@ -218,7 +291,7 @@ async def trigger_agent_execution(
     )
     logger.debug("Scheduled background task for agent '%s'", agent_key)
 
-    return TriggerAgentResponse(status="accepted", warnings=precheck_result.warnings, job_id=job_id)
+    return job_id, precheck_result
 
 
 async def _checked_precheck(
@@ -299,14 +372,21 @@ async def _checked_precheck(
     return precheck_result
 
 
-async def _tracked_run_agent(registry: TaskRegistry, agent_key: str, **kwargs) -> None:
+async def _tracked_run_agent(
+    registry: TaskRegistry, claim: RootClaim | None, agent_key: str, **kwargs
+) -> None:
     """Run an agent while the console's in-flight registry counts it.
 
     A wrapper rather than a change to run_agent(): the console is an
-    observer here, and tasks.py should not have to know it exists.
+    observer here, and tasks.py should not have to know it exists. The root
+    *claim*, if any, is given back however the run ends.
     """
-    async with registry.track(agent_key):
-        await run_agent(agent_key=agent_key, **kwargs)
+    try:
+        async with registry.track(agent_key):
+            await run_agent(agent_key=agent_key, **kwargs)
+    finally:
+        if claim is not None:
+            claim.release()
 
 
 def validate_template_and_agent_vars(context, agent):
@@ -388,6 +468,7 @@ def create_agent_router(
         registry: TaskRegistry = Depends(get_task_registry),
         usage_store: UsageStore = Depends(get_usage_store),
         job_store: JobStore = Depends(get_job_store),
+        root_claims: RootClaims = Depends(get_root_claims),
     ) -> TriggerAgentResponse:
         return await trigger_agent_execution(
             agent_key=agent_key,
@@ -400,6 +481,7 @@ def create_agent_router(
             registry=registry,
             usage_store=usage_store,
             job_store=job_store,
+            root_claims=root_claims,
             only_project=only_project,
         )
 

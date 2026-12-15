@@ -23,6 +23,7 @@ from testbench_ai_service.exceptions import (
     handle_requests_http_error,
     handle_requests_transport_error,
 )
+from testbench_ai_service.jobs.claims import RootClaims, get_root_claims
 from testbench_ai_service.jobs.store import JobStore, get_job_store
 from testbench_ai_service.llm.factory import LLMFactory
 from testbench_ai_service.models.agent import (
@@ -206,6 +207,7 @@ async def trigger_agent(
     registry: TaskRegistry = Depends(get_task_registry),
     usage_store: UsageStore = Depends(get_usage_store),
     job_store: JobStore = Depends(get_job_store),
+    root_claims: RootClaims = Depends(get_root_claims),
 ) -> TriggerAgentResponse:
     return await trigger_agent_execution(
         agent_key=agent_key,
@@ -218,4 +220,5 @@ async def trigger_agent(
         registry=registry,
         usage_store=usage_store,
         job_store=job_store,
+        root_claims=root_claims,
     )

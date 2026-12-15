@@ -54,6 +54,7 @@
     "routes.error.insufficient_role": "Unzureichende Rolle zum Ausführen des KI-Agenten.\nSie benötigen eine der folgenden Rollen:\n{allowed_roles}",
     "routes.error.unsupported_testbench_version": "Ihre aktuelle TestBench-Version {server_version} wird nicht unterstützt. Für den KI-Agenten ist Version {required_version} erforderlich.",
     "routes.error.precheck_failed": "Die Vorabprüfung ist fehlgeschlagen.",
+    "routes.error.root_busy": "Der KI-Agent läuft bereits auf diesem Element. Warten Sie, bis er fertig ist, und starten Sie ihn dann erneut.",
     "roles.Administrator": "Administrator",
     "roles.ProjectAdministrator": "Projektadministrator",
     "roles.ProjectUser": "Projektmitarbeiter",

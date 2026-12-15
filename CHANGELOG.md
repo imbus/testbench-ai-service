@@ -330,6 +330,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - The Test Idea Generator no longer piles up *No new test ideas were generated* blocks in a
   theme's description. A run without new ideas replaces the notice of an earlier run, and a run
   that creates test case sets or writes ideas removes it; a failed run leaves it as it was.
+- The test idea generator (`generate_test_ideas`) now runs only once at a time per test theme. A
+  second start on a theme whose run has not ended yet is refused with `409 Conflict` and a
+  localized message, before the precheck. Before, both starts were accepted, both runs saw the
+  theme without test case sets and created their own -- duplicate ideas in different words --
+  and depending on which run ended last the theme kept the *"generation started"* marker and the
+  result of one run was lost. Other agents opt in with the class attribute `ONE_RUN_PER_ROOT`.
+  Documented in `docs/agents/generate-test-ideas.md` and `docs/agents/custom-agent.md`.
 - Write-back templates and prompt message templates are now rendered in a sandboxed Jinja
   environment at run time, as the console's preview already was. Before, an edited template
   could reach Python internals and run code in the service process.

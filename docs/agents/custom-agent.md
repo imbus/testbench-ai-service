@@ -70,6 +70,9 @@ class RiskAssessor(Agent):
     )
     # The project roles that may trigger the agent; None skips the role check.
     ALLOWED_ROLES = frozenset({ProjectRole.TestManager, ProjectRole.TestDesigner})
+    # Optional: True refuses a start (409 Conflict) while a run of this agent on the
+    # same root element (root_uid or root_key) has not ended yet.
+    ONE_RUN_PER_ROOT = False
 
     async def precheck(
         self,

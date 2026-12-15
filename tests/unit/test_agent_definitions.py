@@ -132,6 +132,7 @@ class TestEndpoints:
                 registry=MagicMock(),
                 usage_store=MagicMock(),
                 job_store=MagicMock(),
+                root_claims=MagicMock(),
                 only_project="Car",
             )
 

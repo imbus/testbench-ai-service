@@ -9,7 +9,8 @@ description.
 ``precheck`` refuses a trigger that cannot produce ideas (not a test theme, locked by
 or the responsibility of someone else, no or too many requirements) with a translated
 warning, so the user sees why (409) instead of an accepted run that silently writes
-nothing. The requirements it loaded are handed to ``run`` on the instance:
+nothing. While a run on the theme is still going, the route refuses another start
+(``ONE_RUN_PER_ROOT``). The requirements it loaded are handed to ``run`` on the instance:
 ``load_agent`` builds one per request.
 
 ``run`` reads the theme again and repeats the lock and responsibility checks, since
@@ -94,6 +95,10 @@ class RequirementAgent(Agent):
             ProjectRole.TestDesigner,
         }
     )
+    # Two runs on one theme would both see it without test case sets and both
+    # create theirs, and the later one would restore the description the earlier
+    # one replaced.
+    ONE_RUN_PER_ROOT = True
 
     def __init__(self, args: RequirementAgentArgs | None = None):
         super().__init__(args)

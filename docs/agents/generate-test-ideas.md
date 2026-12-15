@@ -172,6 +172,7 @@ old ideas as existing tests.
 | *Trigger the test idea generator on a test theme.* | It was started on a test case set, a requirement or the root.                        | Select a test theme.                                                             |
 | *No requirements are assigned below test theme …*                           | Nothing to derive ideas from.                                                        | Assign requirements to the theme or its test case sets.                          |
 | *Test theme … has N requirements, more than the M allowed.*                 | The theme is larger than `max_requirements`.                                         | Start it on a subtheme, or ask your administrator to raise the limit.            |
+| *The AI agent is already running on this element. …*                       | A test idea run on this theme has not finished yet (started by you or someone else). | Wait until its job has finished, then start the agent again if you still need to. |
 | *Test theme … is locked by another user.*                                   | Another user has the theme locked.                                                   | Ask them to release the lock.                                                    |
 | *… because '…' is entered as the responsible person.*                       | Someone else is the responsible person of the theme's specification.                 | Clear the responsible person, enter yourself, or let that person start it.       |
 | *… because someone else is entered as the responsible person.*              | Another user is the responsible person, but TestBench did not return their name.     | As above; look up the responsible person in TestBench.                           |
@@ -212,7 +213,7 @@ To create the test case sets (TestBench 5.0 and later), the token also needs `Mo
 ## How it works
 
 1. The request must contain a `tov_key` and a `root_uid`, and the `root_uid` must name a **test theme**. If a `cycle_key` is given, the requirements are loaded from that cycle instead of the TOV. The active TestBench UI `filtering` is applied too.
-2. Before accepting the request, the service loads the test structure below the theme and checks it:
+2. Before accepting the request, the service checks that no other test idea run on the same theme is still going: only one runs per theme at a time, because two runs would both see the theme without test case sets and both create their own. A second start is refused until the first job has ended, however it ends. The service then loads the test structure below the theme and checks it:
    - The theme has a specification to write into.
    - The theme is not locked by another user.
    - No other user is entered as **responsible** for the theme's specification. A theme without a responsible person, or with the triggering user as responsible, is processed.
