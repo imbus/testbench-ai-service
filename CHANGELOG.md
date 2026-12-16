@@ -327,6 +327,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Without a built web console, unknown addresses under `/admin/api/` are answered with `404` instead
+  of the placeholder page and `200`.
 - The Test Idea Generator no longer piles up *No new test ideas were generated* blocks in a
   theme's description. A run without new ideas replaces the notice of an earlier run, and a run
   that creates test case sets or writes ideas removes it; a failed run leaves it as it was.
