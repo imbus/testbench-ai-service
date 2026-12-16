@@ -11,7 +11,7 @@ import pytest
 from testbench2robotframework.json_reader import TestBenchJsonReader
 
 from testbench_ai_service.agents.test_case_set_reviewer.agent import TestCaseSetReviewer
-from testbench_ai_service.config import DEFAULT_AGENTS, AppConfig
+from testbench_ai_service.config import AppConfig
 from testbench_ai_service.jobs.handle import PrecheckRecorder, current_job
 from testbench_ai_service.jobs.store import JobStore
 from testbench_ai_service.llm.base import LLMClient, NoLLMClient
@@ -28,7 +28,7 @@ from testbench_ai_service.models.testbench import (
     SpecificationDetailsForUpdate,
 )
 from testbench_ai_service.tasks import run_agent
-from testbench_ai_service.utils.config import get_llm_config
+from testbench_ai_service.utils.config import get_llm_config, get_prompt_config
 from testbench_ai_service.utils.html_utils import has_visible_text, strip_html_body_tags
 from testbench_ai_service.utils.i18n import get_translation, load_translations
 from testbench_ai_service.utils.testbench_helpers import test_case_set_as_str as _tcs_as_str
@@ -61,13 +61,12 @@ class TestRunAgentReviewTask:
         # ── Config ────────────────────────────────────────────────────────────
         # Built before the reviewer class is patched: AppConfig validation inspects the
         # agent module for its real agent class.
-        self.prompt_config = DEFAULT_AGENTS["test_case_set_reviewer"].prompt
         with patch("testbench_ai_service.config.validate_tb_server_url"):
             self.app_config = AppConfig(tb_server_url=self.mock_tb_connection.server_url)
-        self.app_config.agents["test_case_set_reviewer"].prompt = self.prompt_config
+        self.prompt_config = get_prompt_config("test_case_set_reviewer", self.app_config)
 
         # ── Reviewer mock ─────────────────────────────────────────────────────
-        self.mock_reviewer_class = mocker.patch(
+        reviewer_patcher = patch(
             "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
         )
         self.mock_reviewer_class = reviewer_patcher.start()
@@ -342,6 +341,8 @@ class TestRunAgentReviewTask:
         llm_config: LLMConfig,
         prompt_config: PromptConfig,
         agent_data: dict | None = None,
+        *,
+        purpose: str | None = None,
     ):
         tcs_str = (agent_data or {}).get("test_case_set", "")
         for uid, s in self.tcs_strings.items():

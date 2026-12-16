@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from testbench_ai_service.agents.generate_test_ideas.model import RequirementAgentArgs
 from testbench_ai_service.models.agent import AgentArgs
-from testbench_ai_service.models.config import AgentConfig, PromptConfig
+from testbench_ai_service.models.config import AgentConfig
 from testbench_ai_service.webui.agent_args import describe_agent_args, describe_args_schema
 
 
@@ -102,9 +102,9 @@ class TestDescribeArgsSchema:
 def _agent(class_path: str) -> AgentConfig:
     return AgentConfig(
         enabled=True,
+        agent_file=Path("x/agent.yaml"),
         endpoint_path="/x",
         class_path=class_path,
-        prompt=PromptConfig(file=Path("x.yaml")),
     )
 
 
@@ -150,10 +150,8 @@ class TestRoute:
         app = make_app(
             agents={
                 "generate_test_ideas": {
-                    "enabled": False,
-                    "endpoint_path": "/generate-test-ideas",
-                    "class_path": "testbench_ai_service.agents.generate_test_ideas.agent.RequirementAgent",
-                    "prompt": {"file": "generate_test_ideas/prompt.yaml"},
+                    "enabled": True,
+                    "agent_file": "generate_test_ideas/agent.yaml",
                 }
             }
         )
