@@ -33,6 +33,20 @@ npm run dev                                 # proxies /admin/api to a service on
   Otherwise Windows' path limit silently breaks the `anthropic` package.
 - `npm run format:check` flags every file in a CRLF checkout; add `-- --end-of-line auto`.
 
+## Routines
+
+Pick the routine that fits the request and start it without being asked. Say in one line which one you
+chose. If a skill is not installed, do the same steps without it.
+
+| Request | Steps |
+| --- | --- |
+| New feature or idea | `mattpocock-skills:grilling` and `mattpocock-skills:domain-modeling` -> plan, wait for approval -> `mattpocock-skills:tdd` |
+| Bug, failing test, slowness | `mattpocock-skills:diagnosing-bugs` -> failing test -> fix |
+| Refactoring | related tests green first -> change in small steps -> `simplify` |
+| Merge | `code-review`, see "Before every merge" |
+
+Skip the routine for questions, text changes and edits of a few lines, or when the user says so.
+
 ## Definition of done
 
 1. New behavior and bug fixes have a test that fails without the change.
