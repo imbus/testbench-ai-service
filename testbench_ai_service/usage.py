@@ -14,13 +14,20 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import Request
 
-from testbench_ai_service.llm.base import LLMClient, LLMResult, TokenUsage
+from testbench_ai_service.llm.base import (
+    LLMClient,
+    LLMResult,
+    StructuredResult,
+    TokenUsage,
+    spent_usage,
+)
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.prompt import Message
+from testbench_ai_service.utils.structured_output import StructuredOutputError
 
 #: The file name used when ``usage_file`` is not configured.
 USAGE_FILE_NAME = "usage.sqlite"
@@ -156,6 +163,9 @@ class UsageStore:
         ]
 
 
+T = TypeVar("T")
+
+
 class UsageRecordingClient(LLMClient):
     """An LLM client that adds every successful call to a ``UsageStore``.
 
@@ -178,6 +188,29 @@ class UsageRecordingClient(LLMClient):
         self, model: str, messages: list[Message], **kwargs: Any
     ) -> LLMResult:
         result = await self.inner.query_llm_with_usage(model=model, messages=messages, **kwargs)
+        await self.store.record_async(self.provider, model, result.usage)
+        return result
+
+    def supports_structured_output(self, model: str) -> bool:
+        return self.inner.supports_structured_output(model)
+
+    async def query_structured_with_usage(
+        self, model: str, messages: list[Message], output_type: type[T], **kwargs: Any
+    ) -> StructuredResult[T]:
+        """Counted as one call, however many corrections the answer took.
+
+        A failed call is counted if answers were delivered before it failed: unlike
+        those of a failed request, their tokens were spent.
+        """
+        try:
+            result = await self.inner.query_structured_with_usage(
+                model=model, messages=messages, output_type=output_type, **kwargs
+            )
+        except Exception as e:
+            usage = spent_usage(e)
+            if usage is not None or isinstance(e, StructuredOutputError):
+                await self.store.record_async(self.provider, model, usage)
+            raise
         await self.store.record_async(self.provider, model, result.usage)
         return result
 

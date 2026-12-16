@@ -5,6 +5,7 @@ import pytest
 from testbench_ai_service.llm.azure_auth import EntraIdCredentials
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider, RoutingFamily
 from testbench_ai_service.llm.factory import LLMFactory
+from testbench_ai_service.llm.pydantic_ai import PydanticAIClient
 from testbench_ai_service.models.config import LLMConfig
 
 
@@ -22,6 +23,8 @@ def _make_llm_config(
     config.auth_method = auth_method
     config.timeout = None
     config.max_retries = None
+    config.providers = None
+    config.settings = None
     return config
 
 
@@ -555,3 +558,127 @@ class TestHasProjectCredential:
         assert not factory.has_project_credential(
             "Car Configurator", LLMProvider.OPENAI, LLMConfig()
         )
+
+
+def _make_pydantic_ai_config(model="ollama:qwen3", providers=None, settings=None):
+    config = _make_llm_config(provider=LLMProvider.PYDANTIC_AI, model=model)
+    config.providers = providers
+    config.settings = settings
+    return config
+
+
+class TestLLMFactoryPydanticAI:
+    """Provider 'pydantic_ai': one base client per project, keys looked up lazily from env."""
+
+    def test_global_client_needs_no_api_key_at_startup(self, monkeypatch):
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        monkeypatch.delenv("PYDANTIC_AI_API_KEY", raising=False)
+        factory = LLMFactory()
+
+        factory.init_clients([_make_pydantic_ai_config(model="openai:gpt-4o")])
+
+        assert isinstance(
+            factory._clients[(LLMProvider.PYDANTIC_AI, AzureAuthMethod.API_KEY)],
+            PydanticAIClient,
+        )
+
+    def test_every_project_gets_its_own_base_client(self):
+        factory = LLMFactory()
+        config = _make_pydantic_ai_config()
+
+        alpha = factory.get_client(config, project_name="Alpha")
+        beta = factory.get_client(config, project_name="Beta")
+
+        assert alpha.project_name == "Alpha"
+        assert beta.project_name == "Beta"
+        assert alpha._provider_cache is not beta._provider_cache
+
+    def test_requests_of_one_project_share_providers(self):
+        factory = LLMFactory()
+        config = _make_pydantic_ai_config()
+
+        first = factory.get_client(config, project_name="Alpha")
+        second = factory.get_client(config, project_name="Alpha")
+
+        assert first is not second
+        assert first._provider_cache is second._provider_cache
+
+    def test_request_settings_do_not_stick_to_the_cached_client(self):
+        factory = LLMFactory()
+
+        hot = factory.get_client(
+            _make_pydantic_ai_config(settings={"temperature": 1}), project_name="Alpha"
+        )
+        default = factory.get_client(_make_pydantic_ai_config(), project_name="Alpha")
+
+        assert hot.settings == {"temperature": 1}
+        assert default.settings == {}
+
+    def test_base_client_is_built_from_config(self):
+        factory = LLMFactory()
+        config = _make_pydantic_ai_config(
+            providers={"ollama": {"base_url": "http://localhost:11434/v1"}}
+        )
+        config.timeout = 120
+
+        client = factory.get_client(config, project_name="Alpha")
+
+        assert client.model == "ollama:qwen3"
+        assert client.providers == {"ollama": {"base_url": "http://localhost:11434/v1"}}
+        assert client.settings == {"timeout": 120}
+
+    def test_deployment_mapping_is_ignored_with_one_warning(self, caplog):
+        factory = LLMFactory()
+        config = _make_pydantic_ai_config(model="azure:gpt-4o-prod")
+        config.model_extra = {"deployment_mapping": {"gpt-4o-prod": "gpt-4o"}}
+
+        with caplog.at_level("WARNING", logger="testbench_ai_service"):
+            factory.get_client(config, project_name="Alpha")
+            factory.get_client(config, project_name="Alpha")
+
+        warnings = [r for r in caplog.records if "deployment_mapping" in r.getMessage()]
+        assert len(warnings) == 1
+
+    @pytest.mark.parametrize("model", ["gpt-4o", "o3", "claude-sonnet-4-5", "qwen3"])
+    def test_prompt_model_is_never_rerouted(self, model):
+        config = _make_pydantic_ai_config()
+        assert LLMFactory()._resolve_provider(config, model) == LLMProvider.PYDANTIC_AI
+
+    def test_model_without_prefix_is_rejected(self):
+        config = _make_pydantic_ai_config(model=None)
+
+        with pytest.raises(ValueError, match="no provider prefix"):
+            LLMFactory().get_client(config, prompt_model="gpt-4o")
+
+    def test_config_model_takes_precedence_over_prompt_model(self):
+        config = _make_pydantic_ai_config(model="openai:gpt-4o")
+
+        client = LLMFactory().get_client(config, prompt_model="gpt-4o")
+
+        assert client.model == "openai:gpt-4o"
+
+    async def test_close_clients_closes_project_providers(self):
+        factory = LLMFactory()
+        config = _make_pydantic_ai_config(
+            providers={"ollama": {"base_url": "http://localhost:11434/v1"}}
+        )
+        client = factory.get_client(config, project_name="Alpha")
+        sdk_client = client.get_model("ollama:qwen3").client
+        assert not sdk_client.is_closed()
+
+        await factory.close_clients()
+
+        assert sdk_client.is_closed()
+
+    def test_project_credential_is_found_by_the_model_prefix(self, monkeypatch):
+        monkeypatch.setenv("CAR_CONFIGURATOR_OPENAI_API_KEY", "sk-project")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-global")
+        config = LLMConfig(provider=LLMProvider.PYDANTIC_AI)
+
+        def scoped(model):
+            return LLMFactory().has_project_credential(
+                "Car Configurator", LLMProvider.PYDANTIC_AI, config, model
+            )
+
+        assert scoped("openai-chat:gpt-4o")
+        assert not scoped("anthropic:claude-sonnet-5-5")

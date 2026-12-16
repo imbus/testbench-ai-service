@@ -3,11 +3,11 @@ import json
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from testbench_ai_service.llm.base import LLMResult, TokenUsage
+from testbench_ai_service.llm.base import LLMProvider, LLMResult, TokenUsage
 from testbench_ai_service.log import build_activity_handler
 from testbench_ai_service.log import logger as service_logger
 
@@ -213,7 +213,7 @@ class TestSingleFlightOverTheWire:
     async def test_a_second_concurrent_run_for_one_session_is_refused(self, app, tb_connection):
         """Two genuinely overlapping requests: the second is refused with 409.
 
-        Uses httpx.ASGITransport rather than TestClient. TestClient drives the
+        Uses httpx2.ASGITransport rather than TestClient. TestClient drives the
         app on a single shared event loop, so a request held open by a
         synchronous wait starves that loop and the "concurrent" request never
         starts -- it would pass or fail for reasons unrelated to SingleFlight.
@@ -230,8 +230,8 @@ class TestSingleFlightOverTheWire:
         app.state.llm_factory.get_client = MagicMock(return_value=fake)
         app.state.llm_factory.has_project_credential = MagicMock(return_value=False)
 
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://t") as client:
             with patch("testbench_ai_service.webui.auth.TBConnection", return_value=tb_connection):
                 signed_in = await client.post(
                     "/admin/api/session", json={"username": "a", "password": "p"}
@@ -283,6 +283,22 @@ class TestFailures:
         )
         login(roles=["Administrator"])
         response = client.post("/admin/api/prompts/test", json=body(), headers=csrf(client))
+        assert response.status_code == 502
+        assert "sk-secret-value" not in response.text
+        assert "***" in response.text
+
+    def test_a_pydantic_ai_key_is_masked_by_the_model_prefix(
+        self, client, login, app, fake_client, monkeypatch
+    ):
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-secret-value")
+        app.state.llm_factory.resolve_provider = MagicMock(return_value=LLMProvider.PYDANTIC_AI)
+        fake_client.query_llm_with_usage = AsyncMock(
+            side_effect=RuntimeError("401 bad key sk-secret-value")
+        )
+        login(roles=["Administrator"])
+        response = client.post(
+            "/admin/api/prompts/test", json=body(model="openai-chat:gpt-4o"), headers=csrf(client)
+        )
         assert response.status_code == 502
         assert "sk-secret-value" not in response.text
         assert "***" in response.text

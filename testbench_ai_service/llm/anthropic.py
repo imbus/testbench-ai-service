@@ -3,9 +3,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from anthropic import DEFAULT_MAX_RETRIES, NOT_GIVEN, AsyncAnthropic, NotGiven
+from anthropic import DEFAULT_MAX_RETRIES, NOT_GIVEN, AsyncAnthropic, NotGiven, Timeout
 from anthropic.types import MessageParam
-from httpx import Timeout
 
 from testbench_ai_service.llm.base import (
     LLMClient,

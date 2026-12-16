@@ -396,11 +396,50 @@ def get_prompt_config(
     return prompt_config
 
 
+# Projects already warned about ignored request 'providers' (None = global client).
+_warned_request_providers: set[str | None] = set()
+
+
+def _merge_providers(
+    default: dict[str, dict] | None, override: dict[str, dict] | None
+) -> dict[str, dict]:
+    """
+    Merge provider configs per provider name; keys in 'override' win within a provider.
+    """
+    merged = {name: dict(args) for name, args in (default or {}).items()}
+    for name, args in (override or {}).items():
+        merged[name] = {**merged.get(name, {}), **(args or {})}
+    return merged
+
+
+def _warn_ignored_request_providers(project_name: str | None) -> None:
+    """
+    Warn once per client that request 'providers' are ignored.
+
+    A request must not point the server's API keys at another host, and the
+    cached client per project must not depend on whichever request came first.
+    """
+    if project_name in _warned_request_providers:
+        return
+    _warned_request_providers.add(project_name)
+    logger.warning(
+        "Ignoring 'providers' in the request's LLM configuration%s. Providers can only be "
+        "set in the global or project configuration.",
+        f" for project '{project_name}'" if project_name else "",
+    )
+
+
 def _overlay_llm_config(base: LLMConfig, override: LLMConfig) -> LLMConfig:
-    """Apply the fields *override* states onto *base*, ``agent_models`` key by key."""
+    """Apply the fields *override* states onto *base*.
+
+    ``agent_models`` is merged key by key and ``providers`` per provider name, so
+    a project setting 'azure' keeps the global 'ollama'.
+    """
     update = override.model_dump(exclude_unset=True)
     if "agent_models" in update:
         update["agent_models"] = {**base.agent_models, **update["agent_models"]}
+    if "providers" in update:
+        update["providers"] = _merge_providers(base.providers, update["providers"])
     return base.model_copy(update=update)
 
 
@@ -446,7 +485,11 @@ def get_llm_config(
 
     # Override with request config if provided
     if request_config:
+        if request_config.providers is not None:
+            _warn_ignored_request_providers(project_name)
+        global_and_project_providers = llm_config.providers
         llm_config = _overlay_llm_config(llm_config, request_config)
+        llm_config.providers = global_and_project_providers
 
     if agent_key is not None and (agent_model := llm_config.agent_models.get(agent_key)):
         llm_config = llm_config.model_copy(update={"model": agent_model})

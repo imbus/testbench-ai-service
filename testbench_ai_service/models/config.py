@@ -17,6 +17,7 @@ ALLOWED_ROUTING: dict[LLMProvider, frozenset[RoutingFamily]] = {
     LLMProvider.ANTHROPIC: frozenset(
         {RoutingFamily.ADAPTIVE, RoutingFamily.BUDGET, RoutingFamily.FALLBACK}
     ),
+    LLMProvider.PYDANTIC_AI: frozenset({RoutingFamily.FALLBACK}),
     LLMProvider.CUSTOM: frozenset({RoutingFamily.FALLBACK}),
 }
 
@@ -67,6 +68,9 @@ class LLMConfig(BaseModel):
             "'model'; a project or request table overrides it agent by agent."
         ),
     )
+
+    providers: dict[str, dict] | None = None
+    settings: dict | None = None
 
     model_config = ConfigDict(extra="allow")
 

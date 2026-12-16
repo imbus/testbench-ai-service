@@ -602,3 +602,60 @@ class TestCreateDefaultConfigFile:
 
     def test_the_built_in_defaults_stay_without_it(self):
         assert "generate_test_ideas" not in AppConfig().agents
+
+
+class TestGetLLMConfigProviders:
+    """'providers' merge per provider name for projects and are never taken from a request."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.config = MagicMock()
+        self.config.llm_config = LLMConfig(
+            provider=LLMProvider.PYDANTIC_AI,
+            providers={
+                "ollama": {"base_url": "http://global-ollama/v1"},
+                "azure": {"azure_endpoint": "https://global.openai.azure.com"},
+            },
+        )
+        self.config.projects = {}
+        config_module._warned_request_providers.clear()
+
+    def test_project_providers_are_merged_per_provider(self):
+        self.config.projects["proj1"] = ProjectConfig(
+            llm_config=LLMConfig(
+                provider=LLMProvider.PYDANTIC_AI,
+                providers={"azure": {"azure_endpoint": "https://proj1.openai.azure.com"}},
+            )
+        )
+
+        result = get_llm_config(self.config, project_name="proj1")
+
+        assert result.providers == {
+            "ollama": {"base_url": "http://global-ollama/v1"},
+            "azure": {"azure_endpoint": "https://proj1.openai.azure.com"},
+        }
+
+    def test_request_providers_are_ignored_with_one_warning_per_project(self, caplog):
+        request_config = LLMConfig(
+            provider=LLMProvider.PYDANTIC_AI,
+            providers={"ollama": {"base_url": "https://attacker.example"}},
+            settings={"temperature": 1},
+        )
+
+        with caplog.at_level("WARNING", logger="testbench_ai_service"):
+            first = get_llm_config(self.config, "proj1", request_config=request_config)
+            get_llm_config(self.config, "proj1", request_config=request_config)
+
+        assert first.providers["ollama"] == {"base_url": "http://global-ollama/v1"}
+        assert first.settings == {"temperature": 1}
+        warnings = [r for r in caplog.records if "'providers'" in r.getMessage()]
+        assert len(warnings) == 1
+
+
+def test_extra_models_accept_the_pydantic_ai_provider():
+    config = LLMConfig(
+        provider=LLMProvider.PYDANTIC_AI,
+        extra_models={"ollama:qwen3": {"provider": "pydantic_ai", "routing": "fallback"}},
+    )
+
+    assert config.extra_models["ollama:qwen3"].provider is LLMProvider.PYDANTIC_AI

@@ -1,0 +1,383 @@
+import copy
+import inspect
+import os
+from typing import Any, TypeVar, cast
+
+import pydantic_ai
+from pydantic import BaseModel, ValidationError
+from pydantic_ai import Agent, capture_run_messages
+from pydantic_ai.direct import model_request
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    SystemPromptPart,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
+from pydantic_ai.models import Model, infer_model
+from pydantic_ai.providers import Provider, infer_provider_class
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.usage import RequestUsage, RunUsage
+
+from testbench_ai_service.llm.base import (
+    LLMClient,
+    LLMResult,
+    StructuredResult,
+    TokenUsage,
+    attach_spent_usage,
+)
+from testbench_ai_service.log import logger
+from testbench_ai_service.models.prompt import Message
+from testbench_ai_service.utils.naming import normalize_project_name
+from testbench_ai_service.utils.structured_output import (
+    StructuredOutputError,
+    parse_structured_output,
+)
+
+# Keep the agent's start banner out of the service's terminal output.
+pydantic_ai.BANNER_ENABLED = False
+
+T = TypeVar("T")
+
+# Model prefixes that use the same service, and so the same API key, as another
+# prefix. Every other prefix is its own key type, e.g. "anthropic" or "ollama".
+_KEY_TYPES = {
+    "openai-chat": "openai",
+    "openai-responses": "openai",
+    "azure": "azure_openai",
+}
+
+# What providers call the reasoning part of the output tokens in their usage details.
+_REASONING_DETAILS = ("reasoning_tokens", "thoughts_tokens", "thinking_tokens")
+
+
+class MissingAPIKeyError(ValueError):
+    """No API key for a provider that needs one was found in the environment."""
+
+
+def api_key_env_stem(provider_name: str) -> str:
+    """
+    Return the env var stem of the key for ``provider_name``.
+
+    The stem names the service behind the prefix, not the prefix itself:
+    "openai", "openai-chat" and "openai-responses" all map to "OPENAI";
+    "azure" maps to "AZURE_OPENAI", the name the service uses for Azure keys.
+    """
+    return normalize_project_name(_KEY_TYPES.get(provider_name, provider_name))
+
+
+def api_key_env_names(provider_name: str, project_name: str | None = None) -> list[str]:
+    """Return the env vars searched for the key of ``provider_name``, the project's first."""
+    stem = api_key_env_stem(provider_name)
+    names = [f"{stem}_API_KEY"]
+    if project_name:
+        names.insert(0, f"{normalize_project_name(project_name)}_{stem}_API_KEY")
+    return names
+
+
+def model_provider(model: str) -> str:
+    """Return the provider prefix of a "<provider>:<model_name>" string."""
+    return model.split(":", 1)[0]
+
+
+class PydanticAIClient(LLMClient):
+    """Generic LLM client for every provider pydantic-ai supports.
+
+    The model is given as "<provider>:<model_name>", e.g. "ollama:qwen3",
+    "openai:gpt-4o" or "azure:<deployment>". The non-secret kwargs for each
+    provider come from ``providers``, keyed by the same prefix:
+
+        providers = {
+            "ollama": {"base_url": "http://ollama.internal:11434/v1"},
+            "azure": {"azure_endpoint": "...", "api_version": "2024-10-21"},
+        }
+
+    API keys come only from the environment, looked up when a provider is first
+    used: '{PROJECT}_{TYPE}_API_KEY' first if a project is set, then
+    '{TYPE}_API_KEY', where TYPE is ``api_key_env_stem(prefix)``. Without a key
+    the provider falls back to its own defaults (e.g. an Ollama without auth).
+
+    Providers are created lazily on first use and reused afterwards, also by the
+    per-request copies from ``with_request_config``.
+    """
+
+    def __init__(
+        self,
+        *,
+        model: str = "",
+        providers: dict[str, dict[str, Any]] | None = None,
+        settings: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        project_name: str | None = None,
+        **kwargs: Any,
+    ):
+        self.model = model
+        self.project_name = project_name
+        self.providers = self._without_api_keys(providers or {})
+        self.settings = self._build_settings(settings, timeout, max_retries)
+        self._provider_cache: dict[str, Provider[Any]] = {}
+
+    @staticmethod
+    def _build_settings(
+        settings: dict[str, Any] | None, timeout: float | None, max_retries: int | None
+    ) -> ModelSettings:
+        result = cast(ModelSettings, dict(settings or {}))
+        if timeout is not None:
+            result.setdefault("timeout", timeout)
+        if max_retries is not None:
+            result.setdefault("max_retries", max_retries)  # type: ignore[typeddict-item]
+        return result
+
+    def _without_api_keys(self, providers: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """Drop 'api_key' from the provider config, warning once: keys come only from env."""
+        result = {}
+        for provider_name, config_args in providers.items():
+            args = dict(config_args)
+            if args.pop("api_key", None) is not None:
+                logger.warning(
+                    "Ignoring 'api_key' in the config of provider '%s'. Set the API key in "
+                    "the environment variable %s instead.",
+                    provider_name,
+                    " or ".join(f"'{name}'" for name in self.api_key_env_names(provider_name)),
+                )
+            result[provider_name] = args
+        return result
+
+    def with_request_config(
+        self,
+        model: str = "",
+        settings: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+    ) -> "PydanticAIClient":
+        """
+        Return a copy with this request's model and settings.
+
+        The copy shares the providers and their connections with this client, so
+        request settings apply per call without changing the cached client.
+        """
+        derived = copy.copy(self)
+        derived.model = model
+        derived.settings = self._build_settings(settings, timeout, max_retries)
+        return derived
+
+    def api_key_env_names(self, provider_name: str) -> list[str]:
+        """Return the env vars searched for the key of ``provider_name``, in order."""
+        return api_key_env_names(provider_name, self.project_name)
+
+    def _find_api_key(self, provider_name: str) -> str | None:
+        for env_name in self.api_key_env_names(provider_name):
+            api_key = os.getenv(env_name)
+            if api_key:
+                return api_key
+        return None
+
+    def provider_args(self, provider_name: str) -> dict[str, Any]:
+        """Return the constructor kwargs for ``provider_name``, with its key from env."""
+        args = dict(self.providers.get(provider_name, {}))
+        api_key = self._find_api_key(provider_name)
+        if api_key:
+            provider_cls = infer_provider_class(provider_name)
+            if "api_key" in inspect.signature(provider_cls.__init__).parameters:
+                args["api_key"] = api_key
+        return args
+
+    def _get_provider(self, provider_name: str) -> Provider[Any]:
+        """Build the provider with its configured kwargs, cached per name."""
+        if provider_name not in self._provider_cache:
+            provider_cls = infer_provider_class(provider_name)
+            args = self.provider_args(provider_name)
+            try:
+                provider = provider_cls(**args)
+            except UserError as e:
+                # pydantic-ai names the missing key's env var, e.g. 'OPENAI_API_KEY'.
+                stem = api_key_env_stem(provider_name)
+                if "api_key" not in args and f"{stem}_API_KEY" in str(e):
+                    names = " or ".join(f"'{n}'" for n in self.api_key_env_names(provider_name))
+                    raise MissingAPIKeyError(
+                        f"No API key found for provider '{provider_name}'. "
+                        f"Please set the environment variable {names}."
+                    ) from e
+                raise
+            self._provider_cache[provider_name] = provider
+        return self._provider_cache[provider_name]
+
+    def get_model(self, model: str | None = None) -> Model:
+        """Resolve a "<provider>:<model_name>" string to a configured Model."""
+        model_name = model or self.model
+        if not model_name:
+            raise ValueError("No model given. Expected '<provider>:<model_name>'.")
+        return infer_model(model_name, provider_factory=self._get_provider)
+
+    @staticmethod
+    def _to_model_messages(messages: list[Message]) -> list[ModelMessage]:
+        """Convert the service's Message list into pydantic-ai message history."""
+        result: list[ModelMessage] = []
+        for message in messages:
+            if message.role == "assistant":
+                result.append(ModelResponse(parts=[TextPart(content=message.content)]))
+                continue
+            part = (
+                SystemPromptPart(content=message.content)
+                if message.role == "system"
+                else UserPromptPart(content=message.content)
+            )
+            if result and isinstance(result[-1], ModelRequest):
+                result[-1].parts = [*result[-1].parts, part]
+            else:
+                result.append(ModelRequest(parts=[part]))
+        return result
+
+    async def query_llm(self, model: str, messages: list[Message], *args, **kwargs) -> str:
+        """Send ``messages`` to ``model`` and return the response text.
+
+        Extra kwargs that are valid model settings (e.g. ``temperature``)
+        override the client-level settings for this call.
+        """
+        result = await self.query_llm_with_usage(model, messages, *args, **kwargs)
+        return result.text
+
+    async def query_llm_with_usage(
+        self, model: str, messages: list[Message], *args, **kwargs
+    ) -> LLMResult:
+        """Like ``query_llm``, but also return the token usage, if the provider reported any."""
+        response = await model_request(
+            self.get_model(model),
+            self._to_model_messages(messages),
+            model_settings=self._request_settings(kwargs),
+        )
+        return LLMResult(text=response.text or "", usage=self._token_usage(response.usage))
+
+    @staticmethod
+    def _token_usage(usage: RequestUsage | RunUsage) -> TokenUsage | None:
+        if not usage.input_tokens and not usage.output_tokens:
+            return None
+        return TokenUsage(
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            reasoning_tokens=next(
+                (usage.details[key] for key in _REASONING_DETAILS if key in usage.details), None
+            ),
+        )
+
+    def supports_structured_output(self, model: str) -> bool:
+        """Every model does: pydantic-ai falls back to tool calls or the prompt."""
+        return True
+
+    async def query_structured(
+        self,
+        model: str,
+        messages: list[Message],
+        output_type: type[T],
+        *,
+        output_retries: int = 1,
+        **kwargs: Any,
+    ) -> T:
+        """Send ``messages`` to ``model`` and return the answer as a validated ``output_type``.
+
+        The schema is sent along in the way the model supports best (tool call, native
+        JSON schema or prompt), so the prompt does not have to describe it. An invalid
+        answer is sent back with the validation error up to ``output_retries`` times.
+
+        Args:
+            model: The model as "<provider>:<model_name>".
+            messages: The prompt; the last message must not be an assistant message.
+            output_type: The type to return, usually a Pydantic model.
+            output_retries: How often the model may correct an invalid answer. Unlike the
+                ``max_retries`` setting, this does not concern failed HTTP requests.
+            **kwargs: Model settings for this call, as in ``query_llm``.
+
+        Raises:
+            StructuredOutputError: No valid answer, e.g. still invalid after the retries,
+                cut off by ``max_tokens`` or blocked by a content filter.
+        """
+        result = await self.query_structured_with_usage(
+            model, messages, output_type, output_retries=output_retries, **kwargs
+        )
+        return result.output
+
+    async def query_structured_with_usage(
+        self,
+        model: str,
+        messages: list[Message],
+        output_type: type[T],
+        *,
+        output_retries: int = 1,
+        **kwargs: Any,
+    ) -> StructuredResult[T]:
+        """Like ``query_structured``, but also return the usage of all requests it took."""
+        # The agent would take a trailing assistant message for the model's own answer.
+        if not messages or messages[-1].role == "assistant":
+            raise ValueError("The last message must be a user or system message.")
+
+        agent = Agent(
+            self.get_model(model),
+            output_type=output_type,
+            retries={"output": output_retries},
+        )
+        usage = RunUsage()
+        with capture_run_messages() as run_messages:
+            try:
+                result = await agent.run(
+                    message_history=self._to_model_messages(messages),
+                    model_settings=self._request_settings(kwargs),
+                    usage=usage,
+                )
+                output = result.output
+            except Exception as e:
+                # Some API errors are also an UnexpectedModelBehavior; they are not about the output.
+                if isinstance(e, ModelAPIError) or not isinstance(e, UnexpectedModelBehavior):
+                    attach_spent_usage(e, self._token_usage(usage))
+                    raise
+                raw = self._last_answer(run_messages)
+                parsed = self._parse_text_answer(raw, output_type)
+                if parsed is None:
+                    type_name = getattr(output_type, "__name__", str(output_type))
+                    invalid = StructuredOutputError(
+                        f"Model '{model}' returned no valid {type_name}: {e}", raw_response=raw
+                    )
+                    attach_spent_usage(invalid, self._token_usage(usage))
+                    raise invalid from e
+                output = parsed
+        return StructuredResult(
+            output=output, usage=self._token_usage(usage), requests=usage.requests
+        )
+
+    @staticmethod
+    def _parse_text_answer(raw: str, output_type: type[T]) -> T | None:
+        """Accept valid JSON written as text by a model that does not call the output tool."""
+        if not (isinstance(output_type, type) and issubclass(output_type, BaseModel)):
+            return None
+        try:
+            return cast(T, parse_structured_output(raw, output_type))
+        except ValidationError:
+            return None
+
+    @staticmethod
+    def _last_answer(messages: list[ModelMessage]) -> str:
+        """Return the model's last answer as text: its tool arguments or its plain text."""
+        for message in reversed(messages):
+            if isinstance(message, ModelResponse):
+                calls = [p.args_as_json_str() for p in message.parts if isinstance(p, ToolCallPart)]
+                return "\n".join(calls) or message.text or ""
+        return ""
+
+    def _request_settings(self, overrides: dict[str, Any]) -> ModelSettings:
+        """Return the client settings, overridden by the valid model settings in ``overrides``."""
+        settings = ModelSettings(**self.settings)
+        settings.update(
+            {k: v for k, v in overrides.items() if k in ModelSettings.__annotations__}  # type: ignore[typeddict-item]
+        )
+        return settings
+
+    async def close(self):
+        """Close all providers created by this client and its per-request copies."""
+        for provider in self._provider_cache.values():
+            # A provider closes its HTTP client when it is exited, which needs an entry first.
+            async with provider:
+                pass
+        self._provider_cache.clear()

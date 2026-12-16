@@ -1,3 +1,4 @@
+import os
 import re
 from typing import Any
 
@@ -10,10 +11,13 @@ from testbench_ai_service.llm.azure_auth import (
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMClient, LLMProvider, RoutingFamily
 from testbench_ai_service.llm.credentials import get_api_key, get_project_api_key, uses_entra_id
 from testbench_ai_service.llm.openai import AzureOpenAIClient, OpenAIClient
+from testbench_ai_service.llm.pydantic_ai import PydanticAIClient, api_key_env_names, model_provider
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.config import LLMConfig, resolved_extra_models
 from testbench_ai_service.utils.import_utils import load_class_from_path
 from testbench_ai_service.utils.naming import normalize_project_name
+
+Credential = str | EntraIdCredentials | None
 
 
 class LLMFactory:
@@ -52,6 +56,8 @@ class LLMFactory:
         If not already created, it retrieves the API key for the provider, creates the client, caches it and returns it.
         """
         provider = self._resolve_provider(config, prompt_model)
+        if provider == LLMProvider.PYDANTIC_AI:
+            return self._get_pydantic_ai_client(config, prompt_model, project_name)
 
         # If a project name is provided, handle project-specific client retrieval/creation
         if project_name is not None:
@@ -76,7 +82,11 @@ class LLMFactory:
         return self._clients[global_key]
 
     def has_project_credential(
-        self, project_name: str, provider: LLMProvider, config: LLMConfig
+        self,
+        project_name: str,
+        provider: LLMProvider,
+        config: LLMConfig,
+        model: str | None = None,
     ) -> bool:
         """Whether a project-specific credential exists for this provider.
 
@@ -86,7 +96,13 @@ class LLMFactory:
         that raises is reported as "no project credential" rather than
         propagating: this is a reporting aid, and the real failure surfaces on
         the call itself.
+
+        For PYDANTIC_AI the key depends on the provider prefix of *model*.
         """
+        if provider == LLMProvider.PYDANTIC_AI:
+            if model is None:
+                return False
+            return bool(os.getenv(api_key_env_names(model_provider(model), project_name)[0]))
         try:
             return self._get_project_credential(project_name, provider, config) is not None
         except Exception:
@@ -123,7 +139,11 @@ class LLMFactory:
         When the model is an OpenAI model (gpt-* or o-series), the configured provider is
         preserved if it is OPENAI or AZURE_OPENAI, so Azure deployments are routed correctly.
         For Claude models the provider is always ANTHROPIC regardless of config.
+        PYDANTIC_AI is never rerouted: it serves every model through its
+        "<provider>:<model_name>" prefix, OpenAI and Claude models included.
         """
+        if config.provider == LLMProvider.PYDANTIC_AI:
+            return LLMProvider.PYDANTIC_AI
         if prompt_model is not None:
             if self._is_openai_model(prompt_model):
                 if config.provider == LLMProvider.AZURE_OPENAI:
@@ -157,9 +177,73 @@ class LLMFactory:
         """
         return uses_entra_id(provider, config)
 
-    def _get_credential(
-        self, provider: LLMProvider, config: LLMConfig
-    ) -> str | EntraIdCredentials | None:
+    def _get_pydantic_ai_client(
+        self, config: LLMConfig, prompt_model: str | None, project_name: str | None
+    ) -> LLMClient:
+        """
+        Return a per-request PydanticAIClient for the project, or the global one.
+
+        One base client is cached per project (and one globally) and holds the
+        providers with their connections. API keys are not resolved here: the
+        client looks them up lazily per provider type, project key first. Each
+        call gets a copy carrying this request's model and settings, so request
+        settings never leak into the cached client.
+        """
+        # Same precedence as 'Agent.get_ai_response': config model over prompt model.
+        self._check_pydantic_ai_model(config.model or prompt_model)
+
+        base: LLMClient
+        if project_name is not None:
+            key = (project_name, LLMProvider.PYDANTIC_AI)
+            if key not in self._project_clients:
+                self._project_clients[key] = self._create_pydantic_ai_client(config, project_name)
+            base = self._project_clients[key]
+        else:
+            global_key = (LLMProvider.PYDANTIC_AI, config.auth_method)
+            if global_key not in self._clients:
+                self._clients[global_key] = self._create_pydantic_ai_client(config, None)
+            base = self._clients[global_key]
+
+        assert isinstance(base, PydanticAIClient)
+        return base.with_request_config(
+            model=config.model or "",
+            settings=config.settings,
+            timeout=config.timeout,
+            max_retries=config.max_retries,
+        )
+
+    def _create_pydantic_ai_client(
+        self, config: LLMConfig, project_name: str | None
+    ) -> PydanticAIClient:
+        """
+        Create the cached base PydanticAIClient for a project (or globally).
+        """
+        if (config.model_extra or {}).get("deployment_mapping") is not None:
+            logger.warning(
+                "Ignoring 'deployment_mapping' for provider 'pydantic_ai'%s. Use the Azure "
+                "deployment name in the model instead, e.g. 'azure:<deployment>'.",
+                f" (project '{project_name}')" if project_name else "",
+            )
+        return PydanticAIClient(
+            model=config.model or "",
+            providers=config.providers,
+            settings=config.settings,
+            project_name=project_name,
+            timeout=config.timeout,
+            max_retries=config.max_retries,
+        )
+
+    def _check_pydantic_ai_model(self, model: str | None) -> None:
+        """
+        Reject models without the "<provider>:" prefix pydantic-ai needs to pick a provider.
+        """
+        if model is not None and ":" not in model:
+            raise ValueError(
+                f"Model '{model}' has no provider prefix. Provider 'pydantic_ai' expects "
+                "'<provider>:<model_name>', e.g. 'openai:gpt-4o' or 'ollama:qwen3'."
+            )
+
+    def _get_credential(self, provider: LLMProvider, config: LLMConfig) -> Credential:
         """
         Load the global credential for the provider: Entra ID credentials or an API key.
         """
@@ -169,7 +253,7 @@ class LLMFactory:
 
     def _get_project_credential(
         self, project_name: str, provider: LLMProvider, config: LLMConfig
-    ) -> str | EntraIdCredentials | None:
+    ) -> Credential:
         """
         Load the project-specific credential, or None to fall back to the global one.
         """
@@ -181,7 +265,7 @@ class LLMFactory:
         self,
         provider: LLMProvider,
         config: LLMConfig,
-        credential: str | EntraIdCredentials | None,
+        credential: Credential,
     ) -> LLMClient:
         """
         Create an LLM client instance using the given LLMConfig and credential.
@@ -206,7 +290,7 @@ class LLMFactory:
 
         raise NotImplementedError(f"Unsupported LLM provider: '{provider}'.")
 
-    def _as_api_key(self, credential: str | EntraIdCredentials | None) -> str | None:
+    def _as_api_key(self, credential: Credential) -> str | None:
         """
         Narrow a credential to an API key, rejecting Entra ID credentials.
         """
@@ -217,7 +301,7 @@ class LLMFactory:
     def _create_azure_client(
         self,
         config: LLMConfig,
-        credential: str | EntraIdCredentials | None,
+        credential: Credential,
         common_kwargs: dict[str, Any],
     ) -> LLMClient:
         """
@@ -242,7 +326,7 @@ class LLMFactory:
                 credential.client_id,
             )
         else:
-            api_key = credential
+            api_key = self._as_api_key(credential)
             logger.info(
                 "Azure OpenAI client for endpoint '%s' authenticates via API key.",
                 config.azure_endpoint,

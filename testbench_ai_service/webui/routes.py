@@ -14,6 +14,7 @@ from testbench_ai_service.jobs.models import JobDetail, JobStatus, JobSummary
 from testbench_ai_service.jobs.store import JobStore, get_job_store
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider
 from testbench_ai_service.llm.factory import LLMFactory
+from testbench_ai_service.llm.pydantic_ai import api_key_env_names, model_provider
 from testbench_ai_service.log import get_log_level_int, log_context, logger
 from testbench_ai_service.models.config import LLMConfig
 from testbench_ai_service.models.logging import LogLevel
@@ -777,7 +778,7 @@ def render_prompt_preview(
     )
 
 
-def _credential_values(provider: LLMProvider, project: str | None) -> list[str]:
+def _credential_values(provider: LLMProvider, project: str | None, model: str) -> list[str]:
     """Every credential value a run for this provider could have used.
 
     Returned so the 502 path can mask each one (design D9). Values never leave
@@ -785,6 +786,9 @@ def _credential_values(provider: LLMProvider, project: str | None) -> list[str]:
     An unknown provider (CUSTOM has no variable) yields an empty list, and
     scrub_all then leaves the message untouched.
     """
+    if provider is LLMProvider.PYDANTIC_AI:
+        names = api_key_env_names(model_provider(model), project)
+        return [value for value in map(os.environ.get, names) if value]
     name = PROVIDER_KEY_NAMES.get(provider)
     if name is None:
         return []
@@ -854,7 +858,7 @@ async def run_prompt_test(
     factory: LLMFactory = request.app.state.llm_factory
 
     provider = factory.resolve_provider(llm_config, body.model)
-    secrets = _credential_values(provider, body.project)
+    secrets = _credential_values(provider, body.project, body.model)
 
     try:
         client = factory.get_client(
@@ -869,7 +873,7 @@ async def run_prompt_test(
 
     scope = "global"
     if body.project is not None and factory.has_project_credential(
-        body.project, provider, llm_config
+        body.project, provider, llm_config, body.model
     ):
         scope = "project"
 

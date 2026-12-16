@@ -7,7 +7,12 @@ import requests
 
 from testbench_ai_service.jobs.handle import JobHandle, job_scope
 from testbench_ai_service.jobs.store import JobStore
-from testbench_ai_service.llm.base import LLMResult, TokenUsage
+from testbench_ai_service.llm.base import (
+    LLMResult,
+    StructuredResult,
+    TokenUsage,
+    attach_spent_usage,
+)
 from testbench_ai_service.llm.job_log import JobLoggingClient, llm_purpose
 from testbench_ai_service.middlewares import (
     OutboundRequestLoggingMiddleware,
@@ -157,3 +162,35 @@ class TestTestBenchCalls:
                 "RM service",
                 "RM service",
             )
+
+
+async def test_a_structured_call_logs_its_tokens_and_corrections(job):
+    inner = MagicMock()
+    inner.query_structured_with_usage = AsyncMock(
+        return_value=StructuredResult(output=[1, 2], usage=TokenUsage(20, 4), requests=2)
+    )
+    client = JobLoggingClient(inner)
+    await job.step("run")
+
+    with job_scope(job):
+        await client.query_structured_with_usage(model="m1", messages=MESSAGES, output_type=list)
+
+    sent, answered = await _lines(job)
+    assert sent[1] == "AI call #1: sent to m1, 2 messages, 5 characters"
+    assert answered[1].endswith(" s, 6 characters, 20 input / 4 output tokens, 2 requests")
+
+
+async def test_a_failed_structured_call_logs_the_tokens_it_spent(job):
+    error = RuntimeError("no valid answer")
+    attach_spent_usage(error, TokenUsage(20, 4))
+    inner = MagicMock()
+    inner.query_structured_with_usage = AsyncMock(side_effect=error)
+    client = JobLoggingClient(inner)
+    await job.step("run")
+
+    with job_scope(job), pytest.raises(RuntimeError):
+        await client.query_structured_with_usage(model="m1", messages=MESSAGES, output_type=list)
+
+    _, (level, message) = await _lines(job)
+    assert level == "error"
+    assert message.endswith(" s, 20 input / 4 output tokens: RuntimeError('no valid answer')")

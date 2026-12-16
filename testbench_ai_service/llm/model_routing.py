@@ -6,10 +6,12 @@ query to the client for the model the query names.
 """
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypeVar
 
-from testbench_ai_service.llm.base import LLMClient, LLMResult
+from testbench_ai_service.llm.base import LLMClient, LLMResult, StructuredResult
 from testbench_ai_service.models.prompt import Message
+
+T = TypeVar("T")
 
 
 class ModelRoutingClient(LLMClient):
@@ -37,6 +39,16 @@ class ModelRoutingClient(LLMClient):
     ) -> LLMResult:
         return await self.client(model).query_llm_with_usage(
             model=model, messages=messages, **kwargs
+        )
+
+    def supports_structured_output(self, model: str) -> bool:
+        return self.client(model).supports_structured_output(model)
+
+    async def query_structured_with_usage(
+        self, model: str, messages: list[Message], output_type: type[T], **kwargs: Any
+    ) -> StructuredResult[T]:
+        return await self.client(model).query_structured_with_usage(
+            model=model, messages=messages, output_type=output_type, **kwargs
         )
 
     async def close(self) -> None:

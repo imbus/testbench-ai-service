@@ -10,6 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- **LLM provider `pydantic_ai`**: one client for the providers that pydantic-ai supports, with the
+  model given as `<provider>:<model>`, for example `ollama:qwen3`, `openai:gpt-4o` or
+  `azure:<deployment>`. `[testbench-ai-service.llm_config]` gains `providers` (connection settings
+  per provider such as `base_url`; a project's entries are merged over the global ones, those of a
+  request are ignored) and `settings` (model settings such as `temperature`). API keys come only
+  from the environment: `{PROJECT}_{PROVIDER}_API_KEY`, then `{PROVIDER}_API_KEY`. Providers such
+  as Google, Mistral, Groq and Bedrock need their pydantic-ai extra installed. Microsoft Entra ID
+  and `deployment_mapping` are not supported, and the console does not offer the provider yet.
+- **Structured output** for `pydantic_ai`: an answer an agent validates against a Pydantic model
+  (`get_structured_ai_response`, in a step chain the last step) is requested with the model's JSON
+  schema instead of through the prompt alone. A custom client can do the same by implementing
+  `supports_structured_output` and `query_structured_with_usage`. Other providers are unchanged.
 - **Test case description template** for the test idea generator (`generate_test_ideas`): the
   `Test Ideas` variant takes a prompt variable `test_case_template`, and every generated test
   case description follows its sections, labels and order. It defaults to a template with a

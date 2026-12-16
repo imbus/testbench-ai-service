@@ -2,15 +2,25 @@
 
 import itertools
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
 
 from testbench_ai_service.jobs.handle import current_job
-from testbench_ai_service.llm.base import LLMClient, LLMResult, TokenUsage
+from testbench_ai_service.llm.base import (
+    LLMClient,
+    LLMResult,
+    StructuredResult,
+    TokenUsage,
+    spent_usage,
+)
 from testbench_ai_service.log import _scrub_credentials
 from testbench_ai_service.models.prompt import Message
+
+T = TypeVar("T")
 
 #: What the running code asks the model, e.g. the answer schema of a prompt step.
 _purpose: ContextVar[str | None] = ContextVar("llm_purpose", default=None)
@@ -32,6 +42,13 @@ def _tokens(usage: TokenUsage | None) -> str:
     return f"{usage.input_tokens} input / {usage.output_tokens} output tokens"
 
 
+def _describe_structured(result: StructuredResult[Any]) -> str:
+    output = result.output
+    text = output.model_dump_json() if isinstance(output, BaseModel) else str(output)
+    corrected = f", {result.requests} requests" if result.requests > 1 else ""
+    return f"{len(text)} characters, {_tokens(result.usage)}{corrected}"
+
+
 class JobLoggingClient(LLMClient):
     """An LLM client that writes one job log line per request and one per answer.
 
@@ -51,6 +68,36 @@ class JobLoggingClient(LLMClient):
     async def query_llm_with_usage(
         self, model: str, messages: list[Message], **kwargs: Any
     ) -> LLMResult:
+        return await self._logged(
+            model,
+            messages,
+            lambda: self.inner.query_llm_with_usage(model=model, messages=messages, **kwargs),
+            lambda result: f"{len(result.text)} characters, {_tokens(result.usage)}",
+        )
+
+    def supports_structured_output(self, model: str) -> bool:
+        return self.inner.supports_structured_output(model)
+
+    async def query_structured_with_usage(
+        self, model: str, messages: list[Message], output_type: type[T], **kwargs: Any
+    ) -> StructuredResult[T]:
+        return await self._logged(
+            model,
+            messages,
+            lambda: self.inner.query_structured_with_usage(
+                model=model, messages=messages, output_type=output_type, **kwargs
+            ),
+            _describe_structured,
+        )
+
+    async def _logged(
+        self,
+        model: str,
+        messages: list[Message],
+        call: Callable[[], Awaitable[T]],
+        describe: Callable[[T], str],
+    ) -> T:
+        """Await *call* between its request line and its answer or error line."""
         purpose = _purpose.get()
         label = f"AI call #{next(self._numbers)}" + (f" ({purpose})" if purpose else "")
         size = sum(len(message.content) for message in messages)
@@ -58,18 +105,20 @@ class JobLoggingClient(LLMClient):
         job.log("info", f"{label}: sent to {model}, {len(messages)} messages, {size} characters")
         start = time.perf_counter()
         try:
-            result = await self.inner.query_llm_with_usage(model=model, messages=messages, **kwargs)
+            result = await call()
         except Exception as error:
             seconds = time.perf_counter() - start
+            usage = spent_usage(error)
+            spent = f", {_tokens(usage)}" if usage is not None else ""
             job.log(
-                "error", _scrub_credentials(f"{label}: failed after {seconds:.1f} s: {error!r}")
+                "error",
+                _scrub_credentials(f"{label}: failed after {seconds:.1f} s{spent}: {error!r}"),
             )
             raise
         seconds = time.perf_counter() - start
         job.log(
             "info",
-            f"{label}: answer after {seconds:.1f} s, {len(result.text)} characters, "
-            f"{_tokens(result.usage)}",
+            f"{label}: answer after {seconds:.1f} s, {describe(result)}",
         )
         return result
 

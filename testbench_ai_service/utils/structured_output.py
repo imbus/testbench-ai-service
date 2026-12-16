@@ -1,7 +1,8 @@
 """Querying an LLM for JSON that is validated against a Pydantic model.
 
-The model is told the schema by the prompt; this module only parses and validates
-what comes back. A reply that does not parse is sent back once together with the
+A client that supports structured output sends the schema along and validates the
+answer itself. For any other client the model is told the schema by the prompt, and
+this module parses and validates what comes back. A reply that does not parse is sent back once together with the
 validation error (a repair retry); if the repaired reply fails too, the caller gets
 a :class:`StructuredOutputError` and decides how to abort.
 """
@@ -80,6 +81,12 @@ async def query_structured(
     Raises:
         StructuredOutputError: The reply failed validation twice.
     """
+    if isinstance(llm_client, LLMClient) and llm_client.supports_structured_output(model):
+        result = await llm_client.query_structured_with_usage(
+            model=model, messages=messages, output_type=schema, **kwargs
+        )
+        return result.output
+
     raw = await llm_client.query_llm(model=model, messages=messages, **kwargs)
     try:
         return parse_structured_output(raw, schema)

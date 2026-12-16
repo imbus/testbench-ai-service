@@ -1,14 +1,18 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any, Generic, TypeVar
 
 from testbench_ai_service.models.prompt import Message
+
+T = TypeVar("T")
 
 
 class LLMProvider(str, Enum):
     OPENAI = "openai"
     AZURE_OPENAI = "azure_openai"
     ANTHROPIC = "anthropic"
+    PYDANTIC_AI = "pydantic_ai"
     CUSTOM = "custom"
 
     def __str__(self):
@@ -63,6 +67,26 @@ class LLMResult:
     usage: TokenUsage | None = None
 
 
+@dataclass(frozen=True)
+class StructuredResult(Generic[T]):
+    """A validated answer, with the usage and number of all requests it took."""
+
+    output: T
+    usage: TokenUsage | None = None
+    requests: int = 1
+
+
+def attach_spent_usage(error: Exception, usage: TokenUsage | None) -> None:
+    """Note on *error* what the answers before it consumed, for whoever counts tokens."""
+    error._llm_spent_usage = usage  # type: ignore[attr-defined]
+
+
+def spent_usage(error: Exception) -> TokenUsage | None:
+    """What a failed call consumed nonetheless, ``None`` when nothing was noted."""
+    usage = getattr(error, "_llm_spent_usage", None)
+    return usage if isinstance(usage, TokenUsage) else None
+
+
 def token_count(value: object) -> int | None:
     """*value* if it is a token count, else ``None``.
 
@@ -110,6 +134,26 @@ class LLMClient(ABC):
         ``query_llm`` keeps working. The built-in clients override this.
         """
         return LLMResult(text=await self.query_llm(model, messages, *args, **kwargs))
+
+    def supports_structured_output(self, model: str) -> bool:
+        """
+        Whether ``query_structured_with_usage`` works for ``model``.
+
+        A client that says no is asked for JSON in the prompt instead, see
+        ``utils.structured_output.query_structured``.
+        """
+        return False
+
+    async def query_structured_with_usage(
+        self, model: str, messages: list[Message], output_type: type[T], **kwargs: Any
+    ) -> StructuredResult[T]:
+        """
+        Query the LLM for an answer validated as ``output_type``, sending its schema along.
+
+        Raises:
+            StructuredOutputError: The LLM gave no valid answer.
+        """
+        raise NotImplementedError(f"{type(self).__name__} has no structured output.")
 
     @abstractmethod
     async def close(self):

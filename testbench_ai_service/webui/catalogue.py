@@ -30,6 +30,8 @@ PROVIDER_KEY_NAMES: dict[LLMProvider, str | None] = {
     LLMProvider.OPENAI: "OPENAI_API_KEY",
     LLMProvider.ANTHROPIC: "ANTHROPIC_API_KEY",
     LLMProvider.AZURE_OPENAI: "AZURE_OPENAI_API_KEY",
+    # The key depends on the model's "<provider>:" prefix, and some need none.
+    LLMProvider.PYDANTIC_AI: None,
     LLMProvider.CUSTOM: None,
 }
 
