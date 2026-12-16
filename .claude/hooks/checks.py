@@ -140,28 +140,21 @@ def pytest_problems(
     return problems
 
 
-def frontend_problems(root: Path, files: list[str]) -> list[str]:
-    """tsc and the Vitest files that import *files*. The frontend has no baseline: it is clean."""
-    frontend = root / "frontend"
-    problems = []
-    code, out, err = run([*node_tool(root, "typescript/bin/tsc"), "-b"], frontend)
-    if code:
-        problems.append("tsc -b:\n" + (out or err).strip()[-2000:])
+def tsc_problems(root: Path) -> dict[str, list[str]]:
+    """Type errors of the frontend. It has no baseline: it is clean."""
+    code, out, err = run([*node_tool(root, "typescript/bin/tsc"), "-b"], root / "frontend")
+    return {(out or err).strip()[-2000:]: [""]} if code else {}
+
+
+def vitest_problems(root: Path, files: list[str]) -> dict[str, list[str]]:
+    """Failures in the Vitest files that import *files*."""
     existing = [f.removeprefix("frontend/") for f in files if (root / f).is_file()]
-    if existing:
-        vitest = node_tool(root, "vitest/vitest.mjs")
-        args = [
-            "related",
-            "--run",
-            "--passWithNoTests",
-            "--reporter=dot",
-            "--testTimeout=30000",
-            *existing,
-        ]
-        code, out, err = run([*vitest, *args], frontend, TEST_TIMEOUT)
-        if code:
-            problems.append("vitest related:\n" + (err or out).strip()[-3000:])
-    return problems
+    if not existing:
+        return {}
+    vitest = node_tool(root, "vitest/vitest.mjs")
+    args = ["related", "--run", "--passWithNoTests", "--reporter=dot", "--testTimeout=30000"]
+    code, out, err = run([*vitest, *args, *existing], root / "frontend", TEST_TIMEOUT)
+    return {(err or out).strip()[-3000:]: [""]} if code else {}
 
 
 # --- Baseline ------------------------------------------------------------------------------
@@ -209,10 +202,22 @@ def digest(path: Path) -> str:
         return "missing"
 
 
-def files_since(root: Path, base: str) -> dict[str, str]:
-    names = git(root, "diff", "--name-only", "--no-renames", base).splitlines()
-    names += git(root, "ls-files", "--others", "--exclude-standard").splitlines()
+def digests(root: Path, names: Iterable[str]) -> dict[str, str]:
     return {name: digest(root / name) for name in sorted(set(names))}
+
+
+def uncommitted_files(root: Path) -> list[str]:
+    names = git(root, "diff", "--name-only", "--no-renames", "HEAD").splitlines()
+    return names + git(root, "ls-files", "--others", "--exclude-standard").splitlines()
+
+
+def committed_files(root: Path, base: str) -> list[str]:
+    """Files of the commits made since *base*, without what merges and pulls brought in."""
+    args = ["log", "--first-parent", "--no-merges", "--no-renames", "--name-only", "--format="]
+    revisions = [f"{base}..HEAD"]
+    if git(root, "rev-parse", "--verify", "--quiet", "origin/main"):
+        revisions.append("^origin/main")
+    return [name for name in git(root, *args, *revisions).splitlines() if name]
 
 
 def state_file(root: Path, session: str) -> Path:
@@ -221,20 +226,28 @@ def state_file(root: Path, session: str) -> Path:
     return git_dir / "claude-checks" / f"{safe_name}.json"
 
 
-def ensure_state(root: Path, session: str) -> dict[str, Any]:
-    """The checkout as this session first saw it: its commit and its uncommitted files."""
-    path = state_file(root, session)
+def load_state(root: Path, session: str) -> dict[str, Any] | None:
     try:
-        state: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        return state
+        state: dict[str, Any] = json.loads(state_file(root, session).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        pass
-    state = {"base": git(root, "rev-parse", "HEAD"), "dirty": files_since(root, "HEAD")}
-    save_state(root, session, state)
-    for old in path.parent.glob("*.json"):
+        return None
+    return state
+
+
+def ensure_state(root: Path, session: str, edited: str | None = None) -> None:
+    """Remember the checkout as this session first saw it: its commit and uncommitted files.
+
+    *edited* is the file whose edit led here. It is the session's own work, although it is
+    uncommitted by now.
+    """
+    if load_state(root, session):
+        return
+    dirty = digests(root, uncommitted_files(root))
+    dirty.pop(edited or "", None)
+    save_state(root, session, {"base": git(root, "rev-parse", "HEAD"), "dirty": dirty})
+    for old in state_file(root, session).parent.glob("*.json"):
         if time.time() - old.stat().st_mtime > STATE_MAX_AGE:
             old.unlink(missing_ok=True)
-    return state
 
 
 def save_state(root: Path, session: str, state: dict[str, Any]) -> None:
@@ -243,13 +256,25 @@ def save_state(root: Path, session: str, state: dict[str, Any]) -> None:
     path.write_text(json.dumps(state), encoding="utf-8")
 
 
+def is_ancestor(root: Path, commit: str) -> bool:
+    return bool(commit) and git(root, "merge-base", commit, "HEAD") == commit
+
+
+def session_base(root: Path, base: str) -> str:
+    """The commit this session's work starts from: *base*, or where it switched branches."""
+    if is_ancestor(root, base):
+        return base
+    for line in git(root, "log", "-g", "--format=%H %gs", "HEAD").splitlines():
+        commit, _, action = line.partition(" ")
+        if action.startswith("checkout: moving"):
+            return commit if is_ancestor(root, commit) else "HEAD"
+    return "HEAD"
+
+
 def session_changes(root: Path, state: dict[str, Any]) -> dict[str, str]:
-    base = state["base"]
-    # After a branch switch the old commit says nothing about this session's work.
-    if not base or git(root, "merge-base", base, "HEAD") != base:
-        base = "HEAD"
+    names = uncommitted_files(root) + committed_files(root, session_base(root, state["base"]))
     dirty = state["dirty"]
-    return {f: h for f, h in files_since(root, base).items() if dirty.get(f) != h}
+    return {f: h for f, h in digests(root, names).items() if dirty.get(f) != h}
 
 
 def tests_for_source(unit: Path, path: Path) -> set[Path]:
@@ -286,11 +311,11 @@ def related_tests(root: Path, files: Iterable[str]) -> list[str]:
 
 
 def on_edit(root: Path, event: dict[str, Any]) -> int:
-    ensure_state(root, event.get("session_id", "unknown"))
-    path = Path(event.get("tool_input", {}).get("file_path", "")).resolve()
-    if not path.is_file() or not path.is_relative_to(root):
+    path = Path(event["tool_input"]["file_path"]).resolve()
+    if not path.is_file():
         return 0
     name = path.relative_to(root).as_posix()
+    ensure_state(root, event.get("session_id", "unknown"), name)
     if path.suffix == ".py":
         ruff = [project_python(root), "-m", "ruff"]
         run([*ruff, "check", "--force-exclude", "--select=I", "--fix", "-q", name], root)
@@ -339,22 +364,22 @@ def check_changes(root: Path, changes: dict[str, str]) -> tuple[list[str], list[
     if tests:
         check("pytest", lambda: pytest_problems(root, tests))
     if frontend_files:
-        try:
-            sections += frontend_problems(root, frontend_files)
-        except ToolError as e:
-            skipped.append(f"frontend: {e}")
+        check("tsc", lambda: tsc_problems(root))
+        check("vitest", lambda: vitest_problems(root, frontend_files))
     return sections, skipped
 
 
 def on_stop(root: Path, event: dict[str, Any]) -> int:
     session = event.get("session_id", "unknown")
-    state = ensure_state(root, session)
+    # Without a state the session came here later, e.g. into a worktree: check what is uncommitted.
+    state = load_state(root, session) or {"base": git(root, "rev-parse", "HEAD"), "dirty": {}}
     changes = session_changes(root, state)
     fingerprint = hashlib.sha256(json.dumps(changes).encode()).hexdigest()
     if not changes or state.get("checked") == fingerprint:
         return 0
     sections, skipped = check_changes(root, changes)
-    save_state(root, session, {**state, "checked": fingerprint})
+    if not skipped:
+        save_state(root, session, {**state, "checked": fingerprint})
 
     skipped_note = "Checks that could not run: " + "; ".join(skipped) if skipped else ""
     if sections and not event.get("stop_hook_active"):
@@ -382,7 +407,11 @@ def main() -> int:
     if mode == "update-baseline":
         return update_baseline(Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve())
     event = json.load(sys.stdin)
-    top = git(Path(event.get("cwd") or Path.cwd()), "rev-parse", "--show-toplevel")
+    folder = Path(event.get("cwd") or Path.cwd())
+    if mode == "edit":
+        # The file may be in another worktree than the session.
+        folder = Path(event.get("tool_input", {}).get("file_path") or folder).parent
+    top = git(folder, "rev-parse", "--show-toplevel") if folder.is_dir() else ""
     if not top or not (Path(top) / PACKAGE).is_dir():
         return 0
     root = Path(top).resolve()

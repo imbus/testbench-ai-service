@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -S \"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\" session-start",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\"; [ ! -f \"$f\" ] || python -S \"$f\" session-start",
             "timeout": 30
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -S \"$CLAUDE_PROJECT_DIR/.claude/hooks/review_gate.py\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/review_gate.py\"; [ ! -f \"$f\" ] || python -S \"$f\"",
             "timeout": 60
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -S \"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\" edit",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\"; [ ! -f \"$f\" ] || python -S \"$f\" edit",
             "timeout": 60
           }
         ]
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -S \"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\" stop",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\"; [ ! -f \"$f\" ] || python -S \"$f\" stop",
             "timeout": 900,
             "statusMessage": "Checking changes (ruff, mypy, related tests)"
           }

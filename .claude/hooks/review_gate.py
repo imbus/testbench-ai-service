@@ -2,12 +2,13 @@
 """Claude Code hook: no merge of a commit that ``/code-review`` has not seen.
 
 * no argument: PreToolUse hook for shell commands. Blocks (exit code 2) ``git merge`` and
-  ``gh pr merge`` unless the commit to be merged is recorded as reviewed.
+  ``gh pr merge`` unless the commit to be merged is recorded as reviewed. A commit it cannot
+  determine is blocked, too.
 * ``record``:  records HEAD as reviewed. Run it once the findings are dealt with and committed.
 
 Any later commit needs a new review. The records live in the repository's common git directory, so
-all worktrees share them and nothing is committed. Merges made outside Claude Code (a terminal, the
-GitHub website) do not pass through this hook.
+all worktrees share them and nothing is committed. This is a reminder, not a security boundary:
+``git pull`` and merges made outside Claude Code (a terminal, the GitHub website) are not checked.
 """
 
 import json
@@ -15,16 +16,43 @@ import re
 import shlex
 import subprocess
 import sys
+from itertools import pairwise
 from pathlib import Path
 
-MAIN = {"main", "origin/main"}
-OPTIONS_WITH_VALUE = {"-m", "-F", "-s", "-X", "--file", "--strategy", "--strategy-option"}
+#: Merging these brings in nothing new: what is on main went through its own review.
+MAIN = {"refs/heads/main", "refs/remotes/origin/main"}
+GIT_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+MERGE_OPTIONS = {
+    *("-m", "-F", "-s", "-X", "--file", "--strategy", "--strategy-option", "--into-name"),
+}
+GH_OPTIONS = {
+    *("-A", "--author-email", "-b", "--body", "-F", "--body-file", "--match-head-commit"),
+    *("-t", "--subject", "-R", "--repo"),
+}
 NOT_A_NEW_MERGE = {"--abort", "--continue", "--quit"}
+#: Git commands after which a ref may name another commit than it does now, before they ran.
+MOVES_REFS = {
+    *("fetch", "pull", "commit", "rebase", "reset", "cherry-pick", "revert", "am", "branch"),
+    *("update-ref", "tag", "remote"),
+}
+#: Words that may stand before a command.
+PREFIXES = {
+    "if",
+    "then",
+    "else",
+    "do",
+    "while",
+    "until",
+    "!",
+    "{",
+    "time",
+    "exec",
+    "command",
+    "env",
+}
+SHELLS = {"bash", "sh", "pwsh", "powershell"}
+SEPARATORS = "();<>|&\n"
 BLOCK = 2
-GIT_MERGE = re.compile(
-    r"git((?:\s+-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|\s+--\S+)*)\s+merge(?:\s+(.*))?$"
-)
-GH_MERGE = re.compile(r"gh\s+pr\s+merge(?:\s+(.*))?$")
 
 
 def output(args: list[str], cwd: Path) -> str:
@@ -37,64 +65,133 @@ def output(args: list[str], cwd: Path) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def words(text: str | None) -> list[str]:
+def tokenize(text: str, escape: str) -> list[str]:
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATORS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    lexer.escape = escape
+    return list(lexer)
+
+
+def simple_commands(command: str, powershell: bool = False) -> list[list[str]]:
+    """Split a command line into its commands, each as a list of words; quotes are respected."""
+    escape = "`" if powershell else "\\"
+    command = command.replace("\r\n", "\n").replace(escape + "\n", " ")
     try:
-        return shlex.split(text or "")
+        tokens = tokenize(command, escape)
     except ValueError:
-        return (text or "").split()
+        # An odd quote, e.g. an apostrophe in a heredoc: read each line for itself.
+        tokens = []
+        for line in command.split("\n"):
+            try:
+                tokens += [*tokenize(line, escape), "\n"]
+            except ValueError:
+                tokens += [*re.sub(r"([;|&()])", r" \1 ", line).split(), "\n"]
+    commands: list[list[str]] = [[]]
+    for token in tokens:
+        if not set(token) <= set(SEPARATORS):
+            commands[-1].append(token)
+            continue
+        if token[0] in "<>" and commands[-1] and commands[-1][-1].isdigit():
+            commands[-1].pop()  # the 2 of "2>&1"
+        commands.append([])
+    return [words for words in map(strip_prefixes, commands) if words]
 
 
-def operands(args: list[str]) -> list[str]:
-    """The arguments that are neither options nor the value of one."""
-    found: list[str] = []
-    skip = False
-    for arg in args:
-        if skip:
-            skip = False
-        elif arg in OPTIONS_WITH_VALUE:
-            skip = True
-        elif not arg.startswith("-"):
-            found.append(arg)
-    return found
+def strip_prefixes(words: list[str]) -> list[str]:
+    while words and (words[0] in PREFIXES or re.match(r"\w+=", words[0])):
+        words = words[1:]
+    return words
+
+
+def split_options(
+    args: list[str], with_value: set[str], *, leading: bool = False
+) -> tuple[dict[str, str], list[str]]:
+    """Option -> value, and the operands. *leading* stops at the first operand."""
+    options: dict[str, str] = {}
+    operands: list[str] = []
+    rest = iter(args)
+    for arg in rest:
+        if arg in with_value:
+            options[arg] = next(rest, "")
+        elif arg.startswith("-"):
+            name, _, value = arg.partition("=")
+            options[name] = value
+        else:
+            operands.append(arg)
+            if leading:
+                return options, [*operands, *rest]
+    return options, operands
+
+
+def directory(cwd: Path, name: str) -> Path:
+    """*name* relative to *cwd*; Git Bash writes ``E:/x`` as ``/e/x``."""
+    if sys.platform == "win32":
+        name = re.sub(r"^/([a-zA-Z])(?=/|$)", r"\1:/", name)
+    return cwd / name
+
+
+def program(words: list[str]) -> str:
+    return re.split(r"[/\\]", words[0])[-1].lower().removesuffix(".exe")
+
+
+class Merges:
+    """The merges of one command line: what is merged -> its commit, "" if unknown."""
+
+    def __init__(self, cwd: Path) -> None:
+        self.cwd = cwd
+        self.refs_moved = False
+        self.switched = False
+        self.commits: dict[str, str] = {}
+
+    def read(self, command: str, powershell: bool = False) -> None:
+        for words in simple_commands(command, powershell):
+            name = program(words)
+            if name in ("cd", "pushd", "set-location") and len(words) > 1:
+                self.cwd = directory(self.cwd, words[-1])
+            elif name == "git":
+                self.git(words[1:])
+            elif name == "gh":
+                self.gh(words[1:])
+            elif name in SHELLS:
+                for flag, script in pairwise(words):
+                    if flag.lower() in ("-c", "-lc", "-command"):
+                        self.read(script, name in ("pwsh", "powershell"))
+
+    def git(self, args: list[str]) -> None:
+        options, rest = split_options(args, GIT_OPTIONS, leading=True)
+        subcommand = rest[0] if rest else ""
+        self.refs_moved |= subcommand in MOVES_REFS
+        self.switched |= subcommand in ("switch", "checkout")
+        if subcommand != "merge":
+            return
+        cwd = directory(self.cwd, options.get("-C", "."))
+        merge_options, refs = split_options(rest[1:], MERGE_OPTIONS)
+        if NOT_A_NEW_MERGE & set(merge_options):
+            return
+        for ref in refs or ["@{upstream}"]:
+            unknown = self.switched and not refs
+            full_name = output(["git", "rev-parse", "--symbolic-full-name", ref], cwd)
+            if full_name in MAIN and not unknown:
+                continue
+            verify = ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]
+            self.commits[ref] = "" if unknown or self.refs_moved else output(verify, cwd)
+
+    def gh(self, args: list[str]) -> None:
+        options, operands = split_options(args, GH_OPTIONS)
+        if operands[:2] != ["pr", "merge"] or "--disable-auto" in options:
+            return
+        pull_request = operands[2:3]
+        view = ["gh", "pr", "view", *pull_request, "--json", "headRefOid", "-q", ".headRefOid"]
+        if repository := options.get("-R") or options.get("--repo"):
+            view += ["--repo", repository]
+        label = f"pull request {pull_request[0]}" if pull_request else "this pull request"
+        self.commits[label] = output(view, self.cwd)
 
 
 def records_file(cwd: Path) -> Path:
     return cwd / output(["git", "rev-parse", "--git-common-dir"], cwd) / "claude-checks/reviewed"
-
-
-def commits_from_git_merge(options: str, rest: str | None, cwd: Path) -> dict[str, str]:
-    """What a ``git merge`` brings in: name -> commit. Empty if it needs no review."""
-    args = words(rest)
-    if NOT_A_NEW_MERGE & set(args):
-        return {}
-    global_options = words(options)
-    if "-C" in global_options:
-        cwd = cwd / global_options[global_options.index("-C") + 1]
-    on_main = output(["git", "branch", "--show-current"], cwd) == "main"
-    commits = {}
-    for ref in operands(args) or ["@{upstream}"]:
-        commit = output(["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd)
-        # Updating a feature branch from main brings in nothing new to review.
-        if commit and (on_main or ref not in MAIN):
-            commits[ref] = commit
-    return commits
-
-
-def commits_from_gh_merge(rest: str | None, cwd: Path) -> dict[str, str]:
-    pull_request = operands(words(rest))[:1]
-    view = ["gh", "pr", "view", *pull_request, "--json", "headRefOid", "-q", ".headRefOid"]
-    commit = output(view, cwd) or output(["git", "rev-parse", "HEAD"], cwd)
-    return {f"pull request {pull_request[0]}" if pull_request else "this pull request": commit}
-
-
-def commits_to_merge(command: str, cwd: Path) -> dict[str, str]:
-    commits: dict[str, str] = {}
-    for part in re.split(r"&&|\|\||[;|\n]", command):
-        if match := GIT_MERGE.match(part.strip()):
-            commits |= commits_from_git_merge(match[1], match[2], cwd)
-        elif match := GH_MERGE.match(part.strip()):
-            commits |= commits_from_gh_merge(match[1], cwd)
-    return commits
 
 
 def record(cwd: Path) -> int:
@@ -110,23 +207,32 @@ def record(cwd: Path) -> int:
     return 0
 
 
-def gate(cwd: Path, command: str) -> int:
-    commits = commits_to_merge(command, cwd)
-    if not commits:
-        return 0
+def gate(cwd: Path, command: str, powershell: bool = False) -> int:
+    merges = Merges(cwd)
+    merges.read(command, powershell)
     path = records_file(cwd)
     reviewed = path.read_text(encoding="utf-8").split() if path.is_file() else []
-    missing = [f"{ref} ({sha[:10]})" for ref, sha in commits.items() if sha not in reviewed]
-    if not missing:
-        return 0
-    print(
-        f"Merge blocked: no /code-review is recorded for {', '.join(missing)}.\n"
-        "On the branch to be merged: run the code-review skill against its merge target, fix the"
-        " real findings, commit, then run: python .claude/hooks/review_gate.py record\n"
-        "Never record a commit that was not reviewed.",
-        file=sys.stderr,
-    )
-    return BLOCK
+    unknown = [ref for ref, commit in merges.commits.items() if not commit]
+    missing = [
+        f"{ref} ({commit[:10]})"
+        for ref, commit in merges.commits.items()
+        if commit and commit not in reviewed
+    ]
+    if unknown:
+        print(
+            f"Merge blocked: cannot tell which commit {', '.join(unknown)} is. Run the merge as a"
+            " command of its own, after any fetch or commit, and name the branch directly.",
+            file=sys.stderr,
+        )
+    if missing:
+        print(
+            f"Merge blocked: no /code-review is recorded for {', '.join(missing)}.\n"
+            "On the branch to be merged: run the code-review skill against its merge target, fix"
+            " the real findings, commit, then run: python .claude/hooks/review_gate.py record\n"
+            "Never record a commit that was not reviewed.",
+            file=sys.stderr,
+        )
+    return BLOCK if unknown or missing else 0
 
 
 def main() -> int:
@@ -134,7 +240,8 @@ def main() -> int:
         return record(Path.cwd())
     event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     command = event.get("tool_input", {}).get("command", "")
-    return gate(Path(event.get("cwd") or Path.cwd()), command)
+    powershell = event.get("tool_name") == "PowerShell"
+    return gate(Path(event.get("cwd") or Path.cwd()), command, powershell)
 
 
 if __name__ == "__main__":
