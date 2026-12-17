@@ -53,7 +53,7 @@ test('shows the job as the console does, under the console header', async () => 
   renderPage({ dataUrl: '/jobs/j1/view/data' })
   expect(await screen.findByRole('heading', { name: 'requirement' })).toBeInTheDocument()
   expect(screen.getByText('TestBench unreachable')).toBeInTheDocument()
-  expect(screen.getByText('AI Service')).toBeInTheDocument()
+  expect(screen.getByText('TestBench AI Service')).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledWith('/jobs/j1/view/data', expect.anything())
 })
 
