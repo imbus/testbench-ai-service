@@ -1,0 +1,53 @@
+name: Build binary
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-binary-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_binary:
+    name: Build binary (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Same runners as release.yaml.
+        os: [windows-2022, ubuntu-22.04, macos-15]
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Build binary
+        run: python build_binary.py
+
+      # PyInstaller only logs missing modules, so a broken binary builds
+      # without an error. Starting it is what finds them.
+      - name: Smoke-test binary
+        run: |
+          BIN="$PWD/dist/testbench-ai-service/testbench-ai-service"
+          mkdir smoke && cd smoke
+          "$BIN" --version
+          "$BIN" init
+          test -s config.toml
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.os }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7

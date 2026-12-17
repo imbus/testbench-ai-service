@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A fresh installation and the release binary no longer fail at startup with
+  `No module named 'httpx'`. `httpx` is now a declared dependency; current `openai` and
+  `anthropic` versions stopped installing it.
+
 ## [1.4.0][1.4.0] - 2026-12-17
 
 Adds a web console, the Test Idea Generator and agent jobs. The shape of `config.toml` and the
