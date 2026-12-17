@@ -106,7 +106,7 @@ The steps of the job page follow the run:
   here, one `POST …/testCaseSets` line per set; then the theme's description is
   written back.
 
-A prompt step of your own variant appears as *AI step '<name>'*.
+A prompt step of your own variant appears as `AI step '<name>'`.
 
 ### The result
 
