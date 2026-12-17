@@ -140,7 +140,7 @@ describe('llmFields', () => {
     const provider = llmFields({ kind: 'project', project: 'Alpha' }).find(
       (field) => field.setting === 'provider',
     )
-    expect(provider?.options).toEqual(['openai', 'azure_openai', 'anthropic', 'custom'])
+    expect(provider?.options).toEqual(['openai', 'azure_openai', 'anthropic', 'pydantic_ai', 'custom'])
     expect(provider?.hint).toBeTruthy()
   })
 })

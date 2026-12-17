@@ -22,7 +22,7 @@ At its core the service:
 
 - **Multiple Agents**: test case set reviews, test case set description generation, and defect explanations, each configurable independently.
 - **Custom Agents**: extend the service with your own AI workflows by implementing the `Agent` base class — no service source code changes required.
-- **Pluggable LLM providers**: ships with OpenAI, Azure OpenAI, and Anthropic support; bring your own provider by implementing a custom `LLMClient`.
+- **Pluggable LLM providers**: ships with OpenAI, Azure OpenAI, and Anthropic support, and reaches Ollama, Google, Mistral and others through Pydantic AI; bring your own provider by implementing a custom `LLMClient`.
 - **Automatic provider routing**: model names starting with `gpt-*` and o-series models (`o1`, `o3`, `o4-mini`, …) are automatically routed to OpenAI, `claude-*` to Anthropic — without changing the global config.
 - **Configurable prompts**: YAML-based prompt definitions with variants, Jinja2 variables, and per-project overrides.
 - **Per-project configuration**: language, LLM provider, prompt variant, and enabled Agents can all be overridden per TestBench project.

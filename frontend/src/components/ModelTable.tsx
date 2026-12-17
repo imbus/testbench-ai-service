@@ -22,6 +22,7 @@ const ALLOWED_ROUTING: Record<string, RoutingFamily[]> = {
   openai: ['chat', 'reasoning', 'fallback'],
   azure_openai: ['chat', 'reasoning', 'fallback'],
   anthropic: ['adaptive', 'budget', 'fallback'],
+  pydantic_ai: ['fallback'],
   custom: ['fallback'],
 }
 
@@ -39,6 +40,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
   azure_openai: 'Azure OpenAI',
   anthropic: 'Anthropic',
+  pydantic_ai: 'Pydantic AI',
   custom: 'Custom',
 }
 

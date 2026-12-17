@@ -234,6 +234,7 @@ For step-by-step instructions on configuring each provider see the [LLM Provider
 - [OpenAI Setup](llm-providers/openai-setup.md)
 - [Anthropic Setup](llm-providers/anthropic-setup.md)
 - [Azure OpenAI Setup](llm-providers/azure-openai-setup.md)
+- [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md) (Ollama, Google, Mistral and others)
 - [Custom LLM Client](llm-providers/custom-client.md)
 :::
 
@@ -241,12 +242,14 @@ For step-by-step instructions on configuring each provider see the [LLM Provider
 
 | Option             | Type    | Description                                                                               | Default          |
 | ------------------ | ------- | ----------------------------------------------------------------------------------------- | ---------------- |
-| `provider`       | String  | LLM provider: `"openai"`, `"azure_openai"`, `"anthropic"`, or `"custom"`.          | `"openai"`     |
+| `provider`       | String  | LLM provider: `"openai"`, `"azure_openai"`, `"anthropic"`, `"pydantic_ai"`, or `"custom"`. | `"openai"`     |
 | `model`          | String  | Override the default model (if not set, the model from the prompt variant is used).       | —               |
 | `agent_models`   | Table   | The model one agent runs on, keyed by agent key. Takes precedence over `model`. See [Model per agent](#model-per-agent). | —               |
 | `azure_endpoint` | String  | Azure OpenAI endpoint URL (required when `provider = "azure_openai"`).                  | —               |
 | `api_version`    | String  | Azure OpenAI API version (required when `provider = "azure_openai"`).                   | —               |
 | `class_path`     | String  | Full Python class path for a custom LLM client (required when `provider = "custom"`).   | —               |
+| `providers`      | Table   | Only for `provider = "pydantic_ai"`: connection settings per provider, such as `base_url`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#connection-settings). | —               |
+| `settings`       | Table   | Only for `provider = "pydantic_ai"`: model settings such as `temperature`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#model-settings). | —               |
 | `timeout`        | Float   | Seconds to wait for an LLM response before giving up. Must be greater than 0. Unset uses the provider SDK's default. | _unset_ |
 | `max_retries`    | Integer | How often the provider SDK retries a failed request. 0 disables retries. Unset uses the SDK's default.           | _unset_ |
 
@@ -277,6 +280,18 @@ provider = "azure_openai"
 azure_endpoint = "https://your-resource.openai.azure.com"
 api_version = "2025-04-01-preview"
 model = "gpt-4o"  # use your Azure deployment name here
+```
+
+**Pydantic AI example** (here with a local Ollama server):
+
+```toml
+# config.toml
+[testbench-ai-service.llm_config]
+provider = "pydantic_ai"
+model = "ollama:qwen3"
+
+[testbench-ai-service.llm_config.providers.ollama]
+base_url = "http://localhost:11434/v1"
 ```
 
 ### Model per agent
@@ -314,6 +329,8 @@ The service automatically routes each request to the correct client based on the
 
 For example, if `provider = "openai"` is configured globally but a prompt variant specifies `model: "claude-sonnet-4-6"`, the service automatically uses the Anthropic client for that variant. The corresponding API key (`ANTHROPIC_API_KEY`) must be set in the environment.
 
+With `provider = "pydantic_ai"` nothing is rerouted: every model goes through that client and needs a provider prefix, for example `anthropic:claude-sonnet-4-6`.
+
 ### Adding a model the service does not know yet
 
 The clients know a fixed set of models and how to request each one. A newer model is still sent, but as a plain fallback request: without reasoning effort or thinking, and with a warning in the log. To use such a model properly, add it to `extra_models` with its provider and the request shape (`routing`) its client should use. No code change is needed, and the web console offers the model in its model lists.
@@ -322,7 +339,7 @@ The clients know a fixed set of models and how to request each one. A newer mode
 
 | Option     | Type   | Description                                       |
 | ---------- | ------ | ------------------------------------------------- |
-| `provider` | String | `openai`, `azure_openai`, `anthropic` or `custom` |
+| `provider` | String | `openai`, `azure_openai`, `anthropic`, `pydantic_ai` or `custom` |
 | `routing`  | String | The request shape, see below                      |
 
 | `routing`   | Providers                     | Request                                                       |
@@ -331,7 +348,7 @@ The clients know a fixed set of models and how to request each one. A newer mode
 | `reasoning` | `openai`, `azure_openai`      | Reasoning model with a reasoning effort                       |
 | `adaptive`  | `anthropic`                   | Adaptive thinking with an effort                              |
 | `budget`    | `anthropic`                   | Extended thinking with a token budget derived from the effort |
-| `fallback`  | all (the only one for `custom`) | Plain request, as for an unknown model                      |
+| `fallback`  | all (the only one for `pydantic_ai` and `custom`) | Plain request, as for an unknown model                      |
 
 Any other combination is refused when the configuration is loaded, and so is an entry for a model the clients already know: such a model is offered automatically.
 
@@ -353,6 +370,7 @@ API keys are loaded from environment variables using the pattern `{PROVIDER}_API
 | `openai`       | `OPENAI_API_KEY`                            |
 | `azure_openai` | `AZURE_OPENAI_API_KEY`                      |
 | `anthropic`    | `ANTHROPIC_API_KEY`                         |
+| `pydantic_ai`  | Depends on the model's provider prefix, see [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#1-set-the-api-key) |
 | `custom`       | Not required (handled by your implementation) |
 
 **Recommended:** Create a `.env` file at the root of your installation directory:

@@ -104,8 +104,8 @@ const LLM_SETTINGS: Omit<FieldSpec, 'key'>[] = [
   {
     setting: 'provider',
     type: 'select',
-    options: ['openai', 'azure_openai', 'anthropic', 'custom'],
-    hint: 'For gpt-*/o-series models only openai or azure_openai apply (anything else routes to OpenAI); claude-* always routes to Anthropic',
+    options: ['openai', 'azure_openai', 'anthropic', 'pydantic_ai', 'custom'],
+    hint: 'For gpt-*/o-series models only openai or azure_openai apply (anything else routes to OpenAI); claude-* always routes to Anthropic. pydantic_ai is never rerouted and takes models as <provider>:<model>, e.g. ollama:qwen3',
   },
   {
     setting: 'model',

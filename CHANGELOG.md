@@ -17,7 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   request are ignored) and `settings` (model settings such as `temperature`). API keys come only
   from the environment: `{PROJECT}_{PROVIDER}_API_KEY`, then `{PROVIDER}_API_KEY`. Providers such
   as Google, Mistral, Groq and Bedrock need their pydantic-ai extra installed. Microsoft Entra ID
-  and `deployment_mapping` are not supported, and the console does not offer the provider yet.
+  and `deployment_mapping` are not supported. The console offers the provider; its model lists then
+  show only the models added for it under `extra_models`. Documented in
+  `docs/llm-providers/pydantic-ai-setup.md`.
 - **Structured output** for `pydantic_ai`: an answer an agent validates against a Pydantic model
   (`get_structured_ai_response`, in a step chain the last step) is requested with the model's JSON
   schema instead of through the prompt alone. A custom client can do the same by implementing
@@ -224,6 +226,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- The service now installs `openai` 3 and no longer installs `httpx`. A custom client or agent that
+  imports `httpx` has to install it itself.
 - **An agent is now defined in its agent definition, and `config.toml` only switches it on.
   This changes the shape of `config.toml`.** The per-language prompt file
   `prompts_dir/<language>/<agent>/prompt.yaml` is now `agent.yaml`, the *agent definition*, and

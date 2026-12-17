@@ -9,7 +9,7 @@ An asynchronous REST API service that connects [imbus TestBench](https://www.tes
 ## Features
 
 - **Multiple Agents:** test case set reviews, description generation and defect explanations, plus opt-in agents for test ideas, test planning and checking a test case set against its linked requirements, each configurable independently
-- **Pluggable LLM providers:** ships with OpenAI, Azure OpenAI, and Anthropic support; implement a custom `LLMClient` to bring your own
+- **Pluggable LLM providers:** ships with OpenAI, Azure OpenAI, and Anthropic support, and reaches Ollama, Google, Mistral and others through Pydantic AI; implement a custom `LLMClient` to bring your own
 - **Automatic provider routing:** model names starting with `gpt-*` and o-series (`o1`, `o3`, `o4-mini`, …) are routed to OpenAI, `claude-*` to Anthropic — regardless of the global provider setting
 - **Configurable prompts:** YAML-based templates with Jinja2 variables and per-project overrides
 - **Per-project configuration:** language, LLM provider, prompt variant, and enabled agents can be overridden per TestBench project
@@ -61,7 +61,7 @@ Open `config.toml` and point `tb_server_url` at your TestBench REST API:
 tb_server_url = "https://localhost:9443/api/"
 
 [testbench-ai-service.llm_config]
-# openai (default), azure_openai, anthropic, or custom
+# openai (default), azure_openai, anthropic, pydantic_ai, or custom
 provider = "openai"
 ```
 

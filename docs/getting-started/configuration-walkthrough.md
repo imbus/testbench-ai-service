@@ -157,7 +157,7 @@ service.
 
 ![The LLM provider screen](../web-console/images/llm-provider.png)
 
-- **provider** — `openai`, `azure_openai`, `anthropic` or `custom`. See [LLM providers](../llm-providers/index.md) for what each needs.
+- **provider** — `openai`, `azure_openai`, `anthropic`, `pydantic_ai` or `custom`. See [LLM providers](../llm-providers/index.md) for what each needs.
 - **model** — the global default model. Leave it empty to use the model each
   prompt variant names.
 - **azure_endpoint**, **api_version**, **auth_method** — Azure only.

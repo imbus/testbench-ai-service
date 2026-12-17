@@ -69,8 +69,17 @@ class LLMConfig(BaseModel):
         ),
     )
 
-    providers: dict[str, dict] | None = None
-    settings: dict | None = None
+    providers: dict[str, dict] | None = Field(
+        default=None,
+        description=(
+            "Only for provider 'pydantic_ai': connection settings such as 'base_url', keyed by "
+            "the provider prefix of the model. A project's entries are merged over the global ones."
+        ),
+    )
+    settings: dict | None = Field(
+        default=None,
+        description="Only for provider 'pydantic_ai': model settings such as 'temperature'.",
+    )
 
     model_config = ConfigDict(extra="allow")
 

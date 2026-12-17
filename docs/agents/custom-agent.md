@@ -252,7 +252,7 @@ answer = await self.get_structured_ai_response(
 )
 ```
 
-Every step is rendered with the same `AgentData` and `vars`, and reads the output of an earlier step as `{{ steps.<name> }}`. Every step but the last answers plain text. Only the last step has to produce the answer your agent expects; for `get_structured_ai_response` it is validated against the schema, and an invalid answer is sent back once for repair. If any step fails, the call raises and the chain stops, so nothing half-finished reaches your agent. Each step may name its own `model`; a model in `llm_config` wins for every step.
+Every step is rendered with the same `AgentData` and `vars`, and reads the output of an earlier step as `{{ steps.<name> }}`. Every step but the last answers plain text. Only the last step has to produce the answer your agent expects; for `get_structured_ai_response` it is validated against the schema, and an invalid answer is sent back once for repair. With the LLM provider `pydantic_ai` the schema is sent along with the request; with any other provider the prompt has to describe the JSON. If any step fails, the call raises and the chain stops, so nothing half-finished reaches your agent. Each step may name its own `model`; a model in `llm_config` wins for every step.
 
 To ask the model once per item, call the method per item. `testbench_ai_service.utils.fan_out.fan_out(items, work, max_parallel=..., on_done=...)` runs a coroutine function per item, at most `max_parallel` at a time, and returns one entry per item: the result, or the exception that item raised. One failed item therefore does not stop the others, and `on_done(done, total)` fits the job's progress:
 

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 4
+sidebar_position: 5
 title: Custom LLM Client
 ---
 
@@ -88,6 +88,10 @@ class MyCustomLLMClient(LLMClient):
     async def close(self):
         await self.http.aclose()
 ```
+
+:::note
+The example uses `httpx`, which the service does not install. Install the libraries your client imports into the same environment, here with `pip install httpx`.
+:::
 
 ## 2. Make the module importable
 

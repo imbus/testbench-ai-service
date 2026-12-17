@@ -14,8 +14,8 @@ offers in its model lists.
 
 | Field | Meaning |
 | --- | --- |
-| `provider` | `openai`, `azure_openai`, `anthropic` or `custom` — see [LLM providers](../llm-providers/index.md) |
-| `model` | The default model. Empty uses the model each prompt variant names |
+| `provider` | `openai`, `azure_openai`, `anthropic`, `pydantic_ai` or `custom` — see [LLM providers](../llm-providers/index.md) |
+| `model` | The default model. Empty uses the model each prompt variant names. With `pydantic_ai`, written as `<provider>:<model>` |
 | `auth_method` | Azure only: `api_key` or `entra_id` |
 | `azure_endpoint`, `api_version` | Required for Azure |
 | `class_path` | The class of a custom provider |
@@ -24,6 +24,10 @@ offers in its model lists.
 
 API keys never go into `config.toml`; they come from the environment. The
 [Status](status.md) screen shows which keys the service found.
+
+The `providers` and `settings` tables of `pydantic_ai`, such as the address of an
+Ollama server, have no fields here; edit them in [Raw config.toml](raw-config.md).
+See [Pydantic AI Setup](../llm-providers/pydantic-ai-setup.md).
 
 The model an individual agent runs on is chosen on the [Agents](agents.md)
 screen.
@@ -34,6 +38,10 @@ The **Models** table adds models the service does not know yet. Give the model
 name, its provider and the request shape (**routing**) its client should use,
 then **Add**. Added models appear in every model list of the console — on the
 Agents screen and in the prompt editor's test run.
+
+With `pydantic_ai` the model lists offer only the models added here for that
+provider, because it takes no model without a provider prefix. With any other
+provider those models are not offered.
 
 Without an entry, a model the service does not know is still sent, but as a
 plain fallback request and with a warning in the log. See

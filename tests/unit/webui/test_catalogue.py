@@ -117,6 +117,30 @@ class TestExtraModelsOverlay:
         assert "claude-haiku-4-5" in _models(response, LLMProvider.ANTHROPIC)
 
 
+MIXED_EXTRA_MODELS = {
+    "ollama:qwen3": {"provider": "pydantic_ai", "routing": "fallback"},
+    "gpt-6": {"provider": "openai", "routing": "reasoning"},
+}
+
+
+class TestPydanticAI:
+    """It never reroutes, so the catalogue must not mix its models with the others."""
+
+    def test_only_its_own_models_are_offered(self):
+        config = _config(provider="pydantic_ai", extra_models=MIXED_EXTRA_MODELS)
+
+        [group] = build_catalogue(config).providers
+
+        assert group.provider is LLMProvider.PYDANTIC_AI
+        assert [model.id for model in group.models] == ["ollama:qwen3"]
+
+    def test_its_models_are_hidden_for_another_provider(self):
+        response = build_catalogue(_config(extra_models=MIXED_EXTRA_MODELS))
+
+        assert LLMProvider.PYDANTIC_AI not in {p.provider for p in response.providers}
+        assert "gpt-6" in _models(response, LLMProvider.OPENAI)
+
+
 class TestKeyPresence:
     def test_reports_presence_for_the_provider_variable(self, monkeypatch):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-global")

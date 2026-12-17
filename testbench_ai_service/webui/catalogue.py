@@ -67,6 +67,9 @@ def build_catalogue(config: AppConfig, project: str | None = None) -> ModelCatal
     ``extra_models`` replaces it at call time -- so the picker would list
     models the run will not route and hide the ones it will, silently and only
     for the projects that override.
+
+    PYDANTIC_AI serves every model itself and only under its "<provider>:<model>"
+    name, so with it only its own models are offered, and without it none of them.
     """
     llm_config = get_llm_config(config, project_name=project)
     grouped = builtin_models_by_provider()
@@ -92,5 +95,7 @@ def build_catalogue(config: AppConfig, project: str | None = None) -> ModelCatal
                 models=sorted(models.values(), key=lambda model: model.id),
             )
             for provider, models in entries.items()
+            if (provider is LLMProvider.PYDANTIC_AI)
+            == (llm_config.provider is LLMProvider.PYDANTIC_AI)
         ]
     )

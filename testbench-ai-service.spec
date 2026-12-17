@@ -14,6 +14,7 @@ from PyInstaller.utils.hooks import (
     collect_all,
     collect_data_files,
     collect_submodules,
+    copy_metadata,
 )
 
 # Collect everything from packages that use dynamic internal imports or
@@ -30,6 +31,10 @@ datas = (
     + uvicorn_datas
     + fastapi_datas
     + sqlalchemy_datas
+    # pydantic-ai and its dependencies read their own version from the package metadata
+    # on import. Without it the binary builds clean and dies at startup with
+    # PackageNotFoundError.
+    + copy_metadata("pydantic-ai-slim", recursive=True)
 )
 binaries = uvicorn_binaries + fastapi_binaries + sqlalchemy_binaries
 hiddenimports = (
@@ -65,8 +70,8 @@ hiddenimports = (
         # anyio backend loaded by name at runtime by starlette/fastapi
         "anyio._backends._asyncio",
         "anyio._backends._trio",
-        # httpx used internally by openai client
-        "httpx",
+        # httpx2 used internally by the openai and anthropic clients
+        "httpx2",
         # pydantic v2 core
         "pydantic.v1",
         # jsonschema validators loaded via importlib

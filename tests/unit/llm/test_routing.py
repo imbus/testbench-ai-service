@@ -48,3 +48,4 @@ class TestBuiltinModelsByProvider:
         by_provider = builtin_models_by_provider()
         assert by_provider[LLMProvider.AZURE_OPENAI] == {}
         assert by_provider[LLMProvider.CUSTOM] == {}
+        assert by_provider[LLMProvider.PYDANTIC_AI] == {}

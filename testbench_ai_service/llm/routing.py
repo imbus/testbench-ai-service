@@ -34,8 +34,8 @@ def builtin_routing(model: str) -> RoutingFamily | None:
 def builtin_models_by_provider() -> dict[LLMProvider, dict[str, RoutingFamily]]:
     """The built-in catalogue, grouped by the provider that serves it.
 
-    Azure OpenAI and CUSTOM are present and empty rather than absent: both are
-    real providers whose model list is per-installation (design 3.9), and a
+    Azure OpenAI, PYDANTIC_AI and CUSTOM are present and empty rather than absent: they
+    are real providers whose model list is per-installation (design 3.9), and a
     caller iterating this map should see them as "nothing built in" rather
     than have to know they were skipped.
     """
@@ -49,5 +49,6 @@ def builtin_models_by_provider() -> dict[LLMProvider, dict[str, RoutingFamily]]:
             **dict.fromkeys(ADAPTIVE_THINKING_MODELS, RoutingFamily.ADAPTIVE),
         },
         LLMProvider.AZURE_OPENAI: {},
+        LLMProvider.PYDANTIC_AI: {},
         LLMProvider.CUSTOM: {},
     }
