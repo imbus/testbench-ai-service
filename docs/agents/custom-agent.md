@@ -1,8 +1,7 @@
 ---
-sidebar_position: 5
+sidebar_position: 6
 title: Custom Agent
 ---
-
 # Custom Agent
 
 The TestBench AI Service is built to be extended. By implementing the `Agent` base class, naming your class in an agent definition and switching the agent on in `config.toml`, you can add any AI-driven workflow without modifying the service source code. Custom agents follow the same lifecycle as the built-in ones. They get their own endpoint, participate in the precheck/run pipeline, and can use all configured LLM providers.
@@ -139,9 +138,9 @@ class RiskAssessor(Agent):
 
 #### `precheck()`
 
-| Return value | Effect |
-|---|---|
-| `PrecheckResult(passed=True, items=[...])` | Execution continues for the listed item IDs. |
+| Return value                                     | Effect                                               |
+| ------------------------------------------------ | ---------------------------------------------------- |
+| `PrecheckResult(passed=True, items=[...])`     | Execution continues for the listed item IDs.         |
 | `PrecheckResult(passed=False, warnings=[...])` | Agent stops; the API responds with `409 Conflict`. |
 
 Collect per-item warnings in `PrecheckResult.warnings`. They are surfaced in the `202 Accepted` response body so TestBench can display them to the user.
@@ -162,12 +161,12 @@ from testbench_ai_service.jobs.handle import current_job
 await current_job().progress(done, total, "Assessing test case sets")
 ```
 
-| Method | Effect |
-|---|---|
-| `progress(done, total, text=None)` | Sets the progress shown in the plugin, for example `3` of `10` items. `text` describes the current step. |
-| `warn(message)` | Adds a warning to the job. The job keeps its status. |
-| `set_report(report_type, report)` | Stores the agent's result, a Pydantic model or a `dict`. `report_type` names its schema, see [Reports](index.md#reports). |
-| `fail(message)` | Ends the job as `failed` with `message` as its error. It stays `failed` even if `run()` returns normally afterwards. |
+| Method                               | Effect                                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `progress(done, total, text=None)` | Sets the progress shown in the plugin, for example `3` of `10` items. `text` describes the current step.               |
+| `warn(message)`                    | Adds a warning to the job. The job keeps its status.                                                                         |
+| `set_report(report_type, report)`  | Stores the agent's result, a Pydantic model or a `dict`. `report_type` names its schema, see [Reports](index.md#reports). |
+| `fail(message)`                    | Ends the job as `failed` with `message` as its error. It stays `failed` even if `run()` returns normally afterwards. |
 
 All methods are coroutines. Write messages and texts in `context.language`; the plugin shows them as they are.
 
@@ -233,10 +232,10 @@ variants:
           {% endif %}
 ```
 
-| Field | Description |
-|---|---|
-| `endpoint_path` | The URL path for the dedicated trigger endpoint. Must start with `/`. |
-| `class_path` | Fully-qualified import path to the `Agent` subclass (`package.module.ClassName`). The module must be importable from the service's Python environment. |
+| Field             | Description                                                                                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `endpoint_path` | The URL path for the dedicated trigger endpoint. Must start with `/`.                                                                                    |
+| `class_path`    | Fully-qualified import path to the `Agent` subclass (`package.module.ClassName`). The module must be importable from the service's Python environment. |
 
 Every language file of the agent must name the same `endpoint_path` and `class_path`; the service refuses to start otherwise. No two agents may use the same `endpoint_path`. A change to either takes effect after a restart. The `name`, `summary`, and `description` are shown in the OpenAPI UI and surfaced to TestBench as the agent name, summary, and description.
 
@@ -284,11 +283,11 @@ enabled = true
 agent_file = "risk_assessor/agent.yaml"
 ```
 
-| Field | Description |
-|---|---|
-| `enabled` | Set to `false` to disable the agent without removing the config block. |
-| `agent_file` | Path to the agent definition, relative to `prompts_dir/<language>/`. |
-| `args` | Optional table of agent-specific arguments (see [Agent settings](../configuration.md#agent-settings)). |
+| Field          | Description                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------- |
+| `enabled`    | Set to `false` to disable the agent without removing the config block.                              |
+| `agent_file` | Path to the agent definition, relative to `prompts_dir/<language>/`.                                |
+| `args`       | Optional table of agent-specific arguments (see [Agent settings](../configuration.md#agent-settings)). |
 
 The default variant is the agent definition's `default_variant`, and prompt variable defaults are the `default_value` of the variable declarations; neither is set in `config.toml`.
 
@@ -305,7 +304,6 @@ The `class_path` of the agent definition is resolved with a standard Python impo
   ```bash
   pip install -e /path/to/my_agents
   ```
-
 - **Add to `PYTHONPATH`** (useful during development):
 
   ```bash
@@ -332,44 +330,44 @@ The following utilities are available to custom agents. They are the same helper
 
 #### `testbench_ai_service.utils.agent`
 
-| Function | Description |
-|---|---|
-| `has_required_permissions(token, required_permissions)` | Returns `True` if the JWT token grants all specified `PermissionWithCode` values. Use this in `precheck()` to enforce API token permissions for JWT-authenticated requests. |
-| `check_min_testbench_version(context, conn)` | Returns a failed `PrecheckResult` with a localized message if the connected TestBench server is older than `MIN_TESTBENCH_VERSION` (currently `4.1`), otherwise `None`. Call it at the start of `precheck()` — the built-in agents do the same. Custom agents that work with older servers may skip it or implement their own version check against `conn.server_version`. |
+| Function                                                  | Description                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `has_required_permissions(token, required_permissions)` | Returns `True` if the JWT token grants all specified `PermissionWithCode` values. Use this in `precheck()` to enforce API token permissions for JWT-authenticated requests.                                                                                                                                                                                                       |
+| `check_min_testbench_version(context, conn)`            | Returns a failed `PrecheckResult` with a localized message if the connected TestBench server is older than `MIN_TESTBENCH_VERSION` (currently `4.1`), otherwise `None`. Call it at the start of `precheck()` — the built-in agents do the same. Custom agents that work with older servers may skip it or implement their own version check against `conn.server_version`. |
 
 #### `testbench_ai_service.utils.testbench`
 
 These functions make blocking HTTP requests to TestBench: call them with `asyncio.to_thread` inside `precheck()` and `run()`.
 
-| Function | Description |
-|---|---|
-| `get_test_case_set_nodes(conn, context)` | Returns all `TestCaseSetNode` items in scope, respecting `root_uid`, `filtering`, and cycle. Use this in `precheck()` to enumerate the items to process. |
+| Function                                                                                  | Description                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_test_case_set_nodes(conn, context)`                                                | Returns all `TestCaseSetNode` items in scope, respecting `root_uid`, `filtering`, and cycle. Use this in `precheck()` to enumerate the items to process. |
 | `get_test_case_set_catalog(conn, project_key, tov_key, cycle_key, root_uid, filtering)` | Downloads and parses the full JSON test report into a `TestCaseSet` catalog keyed by UID. Use this in `run()` to retrieve full test case data for each item. |
-| `get_project_roles(conn, project_key)` | Returns the current user's project roles for the given project. Use this in `precheck()` to enforce role requirements. |
-| `get_user_key(conn)` | Returns the key of the currently authenticated user. |
-| `get_project_name(conn, project_key)` | Resolves a project key to its display name. |
+| `get_project_roles(conn, project_key)`                                                  | Returns the current user's project roles for the given project. Use this in `precheck()` to enforce role requirements.                                         |
+| `get_user_key(conn)`                                                                    | Returns the key of the currently authenticated user.                                                                                                             |
+| `get_project_name(conn, project_key)`                                                   | Resolves a project key to its display name.                                                                                                                      |
 
 #### `testbench_ai_service.utils.prompt_utils`
 
-| Function | Description |
-|---|---|
+| Function                               | Description                                                                                        |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `get_prompt_definition(prompt_path)` | Loads and validates an agent definition (`agent.yaml`), returning a `PromptDefinition` object. |
 
 To render a prompt and ask the LLM in one step, call `self.get_ai_response(llm_client, context.llm_config, context.prompt_config, agent_data)` from your agent: it renders the variant, resolves the model and returns an `AgentResult` whose `result` is the answer text.
 
 #### `testbench_ai_service.utils.testbench_helpers`
 
-| Function | Description |
-|---|---|
-| `parameter_combinations_as_str(test_case_set)` | Formats the parameter combination table of a `TestCaseSet` as a Markdown table string. |
-| `test_case_set_as_str(test_case_set)` | Formats the test cases and their steps of a `TestCaseSet` as plain text, as the built-in agents put them into their prompts. |
+| Function                                         | Description                                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `parameter_combinations_as_str(test_case_set)` | Formats the parameter combination table of a `TestCaseSet` as a Markdown table string.                                       |
+| `test_case_set_as_str(test_case_set)`          | Formats the test cases and their steps of a `TestCaseSet` as plain text, as the built-in agents put them into their prompts. |
 
 #### `testbench_ai_service.utils.html_utils`
 
-| Function | Description |
-|---|---|
-| `extract_text_from_html_body(html)` | Extracts and returns visible text from the `<body>` of an HTML string. Useful for reading TestBench HTML fields as plain text. |
-| `strip_html_body_tags(text)` | Removes `<html>`, `</html>`, `<body>`, and `</body>` wrapper tags from a string. Use this when you want to preserve the inner HTML structure but strip the outer tags. |
+| Function                              | Description                                                                                                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `extract_text_from_html_body(html)` | Extracts and returns visible text from the `<body>` of an HTML string. Useful for reading TestBench HTML fields as plain text.                                               |
+| `strip_html_body_tags(text)`        | Removes `<html>`, `</html>`, `<body>`, and `</body>` wrapper tags from a string. Use this when you want to preserve the inner HTML structure but strip the outer tags. |
 
 ### Models and enumerations
 
@@ -377,10 +375,10 @@ To render a prompt and ask the LLM in one step, call `self.get_ai_response(llm_c
 from testbench_ai_service.models.testbench import PermissionWithCode, ProjectRole
 ```
 
-| Class | Description |
-|---|---|
+| Class                  | Description                                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PermissionWithCode` | Enum of all TestBench API token permissions. Pass a set of these to `has_required_permissions()` to enforce JWT token scopes in `precheck()`. |
-| `ProjectRole` | Enum of TestBench project roles. The built-in agents use `TestManager`, `Tester`, and `TestDesigner`. |
+| `ProjectRole`        | Enum of TestBench project roles. The built-in agents use `TestManager`, `Tester`, and `TestDesigner`.                                       |
 
 ### External libraries
 
@@ -411,12 +409,12 @@ For write-back patterns (PATCH specification, review comment, or execution resul
 
 The `testbench2robotframework` library provides the data models for the JSON test report downloaded from TestBench via `get_test_case_set_catalog`.
 
-| Import | Description |
-|---|---|
-| `testbench2robotframework.json_reader.TestCaseSet` | Primary data model. Contains test case definitions, steps, parameters, and execution details. |
+| Import                                                       | Description                                                                                                              |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `testbench2robotframework.json_reader.TestCaseSet`         | Primary data model. Contains test case definitions, steps, parameters, and execution details.                            |
 | `testbench2robotframework.json_reader.TestBenchJsonReader` | Parses a JSON report directory into a list of `TestCaseSet` objects. Used internally by `get_test_case_set_catalog`. |
-| `testbench2robotframework.model.TestCaseDetails` | Details of a single test case within a set, including its steps and parameters. |
-| `testbench2robotframework.model.KeywordCall` | Represents a single test step (keyword call). |
+| `testbench2robotframework.model.TestCaseDetails`           | Details of a single test case within a set, including its steps and parameters.                                          |
+| `testbench2robotframework.model.KeywordCall`               | Represents a single test step (keyword call).                                                                            |
 
 ---
 
