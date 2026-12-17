@@ -513,6 +513,15 @@
   color: #fff;
   background: #a33a2b;
 }
+/* Must not add to the tab's height (hence the negative margin): a taller tab
+   breaks the strip's underline into two levels. */
+.p-tabview .p-tabview-nav .p-badge {
+  min-width: 16px;
+  height: 16px;
+  margin: -2px 0;
+  padding: 0 4px;
+  line-height: 16px;
+}
 
 [data-testid='editor-toolbar'] .p-dropdown .p-dropdown-label,
 [data-testid='message-pane'] .p-dropdown .p-dropdown-label {
