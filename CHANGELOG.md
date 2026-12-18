@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A fresh installation and the release binary no longer fail at startup with
   `No module named 'httpx'`. `httpx` is now a declared dependency; current `openai` and
   `anthropic` versions stopped installing it.
+- The wheel attached to a release contains the web console. It was built without it, so
+  `/admin` showed the "web console has not been built" page after `pip install`.
 
 ## [1.4.0][1.4.0] - 2026-12-17
 
