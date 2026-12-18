@@ -65,6 +65,9 @@ def mount_spa(app: FastAPI, directory: Path = STATIC_DIR, path: str = "/admin") 
         @app.get(path, include_in_schema=False)
         @app.get(path + "/{_rest:path}", include_in_schema=False)
         async def _placeholder(_rest: str = "") -> HTMLResponse:
+            # Like the built console: an unknown API path is a 404, not a page.
+            if Path(_rest).parts[:1] == ("api",):
+                raise StarletteHTTPException(status_code=_NOT_FOUND)
             return HTMLResponse(_PLACEHOLDER)
 
         return
