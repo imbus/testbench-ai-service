@@ -47,7 +47,7 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 1. In the test theme tree, select what you want reviewed: one test case set,
    a test theme (all sets below it), or the root (all sets of the TOV or
    cycle). Narrow it with the tree's filters if you only want some of them.
-2. In the **Spezifikation** tab, start the agent's own plugin,
+2. Start the agent's own plugin,
    **Test Case Set Reviewer** (German: *Testfallsatz-Reviewer*).
    Click its button in **Plugin Quick Access**, or right-click the element,
    select **Export** and the plugin.
@@ -60,9 +60,6 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 4. Optional: open **Prompt Variables** (*Prompt-Variablen*) and paste the
    **Glossary** (*Glossar*), one term per line, for example
    `ABS = Anti-lock Braking System`.
-
-   ![The KI-Service dialog with the Test Case Set Reviewer, the Quick Review variant and the Glossary field](images/tb-ki-service-dialog.png)
-
 5. Click **Start** (*Starten*). If some sets cannot be processed, TestBench
    lists them with the reason; the others are reviewed. If none can be
    processed, the precheck fails and nothing is changed:

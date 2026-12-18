@@ -42,7 +42,7 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 
 1. In the test theme tree, select one test case set, a test theme (all sets
    below it) or the root. Use the tree's filters to leave sets out.
-2. In the **Spezifikation** tab, start the agent's own plugin,
+2. Start the agent's own plugin,
    **Test Case Set Describer** (German: *Testfallsatz-Beschreiber*).
    Click its button in **Plugin Quick Access**, or right-click the element,
    select **Export** and the plugin.
