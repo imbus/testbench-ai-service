@@ -28,6 +28,10 @@ The Defect Explainer does not support XML-based test-object versions (TOVs).
 
 ### Before you start
 
+- The agent's **plugin is enabled** for you: every agent has its own plugin
+  in TestBench. In **Report and Report Management**, select **Used by me**
+  for it (see [TestBench Integration](../testbench-integration.md#enable-plugins-for-your-user)).
+  If the plugin is not listed, ask your TestBench administrator.
 - The tests were **executed and their results imported** into the cycle,
   typically by testbench2robotframework (tb2rf). The agent reads the failure
   message from the execution comment tb2rf writes; comments from tb2rf 1.2 or

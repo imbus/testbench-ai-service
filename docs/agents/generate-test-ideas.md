@@ -28,6 +28,12 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 
 ### Before you start
 
+- You work with **TestBench 5.0 or later**. The agent's plugin is available
+  from TestBench 5.0 on.
+- The agent's **plugin is enabled** for you: every agent has its own plugin
+  in TestBench. In **Report and Report Management**, select **Used by me**
+  for it (see [TestBench Integration](../testbench-integration.md#enable-plugins-for-your-user)).
+  If the plugin is not listed, ask your TestBench administrator.
 - **Requirements are assigned** below the test theme — to the theme itself or
   to test case sets below it. Without assigned requirements the precheck stops
   with *No requirements are assigned below test theme …*.

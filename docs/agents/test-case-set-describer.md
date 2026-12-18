@@ -28,6 +28,10 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 
 ### Before you start
 
+- The agent's **plugin is enabled** for you: every agent has its own plugin
+  in TestBench. In **Report and Report Management**, select **Used by me**
+  for it (see [TestBench Integration](../testbench-integration.md#enable-plugins-for-your-user)).
+  If the plugin is not listed, ask your TestBench administrator.
 - The test case sets have **test steps** and, ideally, **parameter
   combinations**: the description is derived only from them. The agent does
   not invent preconditions or expected results that the steps do not show.

@@ -28,6 +28,10 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 
 ### Before you start
 
+- The agent's **plugin is enabled** for you: every agent has its own plugin
+  in TestBench. In **Report and Report Management**, select **Used by me**
+  for it (see [TestBench Integration](../testbench-integration.md#enable-plugins-for-your-user)).
+  If the plugin is not listed, ask your TestBench administrator.
 - The test case sets have **test steps**. A set without steps can still be
   reviewed, but the review will only say that steps are missing.
 - Nobody else has the **specification** of the sets locked, and nobody else is
