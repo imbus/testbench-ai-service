@@ -28,6 +28,10 @@ The Defect Explainer does not support XML-based test-object versions (TOVs).
 
 ### Before you start
 
+- The agent's **plugin is enabled** for you: every agent has its own plugin
+  in TestBench. In **Report and Report Management**, select **Used by me**
+  for it (see [TestBench Integration](../testbench-integration.md#enable-plugins-for-your-user)).
+  If the plugin is not listed, ask your TestBench administrator.
 - The tests were **executed and their results imported** into the cycle,
   typically by testbench2robotframework (tb2rf). The agent reads the failure
   message from the execution comment tb2rf writes; comments from tb2rf 1.2 or
@@ -40,12 +44,9 @@ The Defect Explainer does not support XML-based test-object versions (TOVs).
 1. Open the **test cycle** whose results you want explained and select a
    failed test case set, a test theme or the root. Starting the agent outside
    a cycle fails with *Missing cycle key*.
-2. Switch to the **Durchführung** tab, click **KI-Service** below *Betrachte
-   Details*, and choose the agent **Defect Explainer** (German:
-   *Fehler-Erklärer*).
-
-   ![The KI-Service button in the Durchführung tab of a failed test theme](images/tb-ki-service-button-execution.png)
-
+2. Start the agent's own plugin, **Defect Explainer** (German:
+   *Fehler-Erklärer*). Right-click the element, select **Export** and the
+   plugin, or click its button in **Plugin Quick Access**.
 3. Leave the **Variant** at **Detailed Explanation** (*Detaillierte
    Erklärung*). Optional: under **Prompt Variables** switch on **Validate
    Output** (*Output Validierung*); the model then checks that its answer is

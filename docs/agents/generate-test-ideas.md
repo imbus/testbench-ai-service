@@ -28,6 +28,12 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 
 ### Before you start
 
+- You work with **TestBench 5.0 or later**. The agent's plugin is available
+  from TestBench 5.0 on.
+- The agent's **plugin is enabled** for you: every agent has its own plugin
+  in TestBench. In **Report and Report Management**, select **Used by me**
+  for it (see [TestBench Integration](../testbench-integration.md#enable-plugins-for-your-user)).
+  If the plugin is not listed, ask your TestBench administrator.
 - **Requirements are assigned** below the test theme — to the theme itself or
   to test case sets below it. Without assigned requirements the precheck stops
   with *No requirements are assigned below test theme …*.
@@ -47,9 +53,12 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 1. In the test theme tree, select the **test theme** whose requirements you
    want tests for. A test case set or the root is refused with *Trigger the
    test idea generator on a test theme …*.
-2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
-   **Requirement Test Ideas** (German: *Testideen zu Anforderung*). See
-   [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
+2. Start the agent's own plugin,
+   **Requirement Test Ideas** (German: *Testideen zu Anforderung*). It is
+   available from TestBench 5.0 on.
+   Right-click the element, select **Export** and the plugin, or click its
+   button in **Plugin Quick Access**.
+   See [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
 3. Leave the **Variant** at **Test Ideas** (*Testideen*). Under **Prompt
    Variables** (*Prompt-Variablen*), the **Test case description template**
    (*Vorlage für die Testfallbeschreibung*) is prefilled with the default

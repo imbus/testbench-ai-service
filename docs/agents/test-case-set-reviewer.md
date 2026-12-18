@@ -28,6 +28,10 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 
 ### Before you start
 
+- The agent's **plugin is enabled** for you: every agent has its own plugin
+  in TestBench. In **Report and Report Management**, select **Used by me**
+  for it (see [TestBench Integration](../testbench-integration.md#enable-plugins-for-your-user)).
+  If the plugin is not listed, ask your TestBench administrator.
 - The test case sets have **test steps**. A set without steps can still be
   reviewed, but the review will only say that steps are missing.
 - Nobody else has the **specification** of the sets locked, and nobody else is
@@ -43,9 +47,11 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 1. In the test theme tree, select what you want reviewed: one test case set,
    a test theme (all sets below it), or the root (all sets of the TOV or
    cycle). Narrow it with the tree's filters if you only want some of them.
-2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
-   **Test Case Set Reviewer** (German: *Testfallsatz-Reviewer*). See
-   [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
+2. Start the agent's own plugin,
+   **Test Case Set Reviewer** (German: *Testfallsatz-Reviewer*).
+   Right-click the element, select **Export** and the plugin, or click its
+   button in **Plugin Quick Access**.
+   See [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
 3. Choose the **Variant**:
    - **Full Review** (*Umfassende Prüfung*) — checks name, description, step form, validation steps
      and consistency between them. Use it for a real review.
@@ -54,9 +60,6 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 4. Optional: open **Prompt Variables** (*Prompt-Variablen*) and paste the
    **Glossary** (*Glossar*), one term per line, for example
    `ABS = Anti-lock Braking System`.
-
-   ![The KI-Service dialog with the Test Case Set Reviewer, the Quick Review variant and the Glossary field](images/tb-ki-service-dialog.png)
-
 5. Click **Start** (*Starten*). If some sets cannot be processed, TestBench
    lists them with the reason; the others are reviewed. If none can be
    processed, the precheck fails and nothing is changed:
