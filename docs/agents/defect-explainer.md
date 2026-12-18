@@ -45,8 +45,8 @@ The Defect Explainer does not support XML-based test-object versions (TOVs).
    failed test case set, a test theme or the root. Starting the agent outside
    a cycle fails with *Missing cycle key*.
 2. Start the agent's own plugin, **Defect Explainer** (German:
-   *Fehler-Erklärer*). Click its button in **Plugin Quick Access**, or
-   right-click the element, select **Export** and the plugin.
+   *Fehler-Erklärer*). Right-click the element, select **Export** and the
+   plugin, or click its button in **Plugin Quick Access**.
 3. Leave the **Variant** at **Detailed Explanation** (*Detaillierte
    Erklärung*). Optional: under **Prompt Variables** switch on **Validate
    Output** (*Output Validierung*); the model then checks that its answer is

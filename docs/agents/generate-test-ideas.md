@@ -56,8 +56,8 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 2. Start the agent's own plugin,
    **Requirement Test Ideas** (German: *Testideen zu Anforderung*). It is
    available from TestBench 5.0 on.
-   Click its button in **Plugin Quick Access**, or right-click the element,
-   select **Export** and the plugin.
+   Right-click the element, select **Export** and the plugin, or click its
+   button in **Plugin Quick Access**.
    See [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
 3. Leave the **Variant** at **Test Ideas** (*Testideen*). Under **Prompt
    Variables** (*Prompt-Variablen*), the **Test case description template**

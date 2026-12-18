@@ -44,8 +44,8 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
    below it) or the root. Use the tree's filters to leave sets out.
 2. Start the agent's own plugin,
    **Test Case Set Describer** (German: *Testfallsatz-Beschreiber*).
-   Click its button in **Plugin Quick Access**, or right-click the element,
-   select **Export** and the plugin.
+   Right-click the element, select **Export** and the plugin, or click its
+   button in **Plugin Quick Access**.
    See [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
 3. Choose the **Variant**:
    - **Full Description** (*Vollständige Beschreibung*) — test objective, the key verifications, and one
