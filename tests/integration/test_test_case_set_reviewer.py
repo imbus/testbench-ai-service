@@ -28,6 +28,8 @@ _PATCH_GET_TREE = "testbench_ai_service.utils.testbench.get_test_structure_tree"
 _PATCH_GET_DETAILS = (
     "testbench_ai_service.agents.test_case_set_reviewer.agent.get_test_case_set_details"
 )
+# The job reads the details through its own import; both must return the same data.
+_PATCH_GET_JOB_DETAILS = "testbench_ai_service.agents.test_case_set_job.get_test_case_set_details"
 _PATCH_GET_PROJECT_ROLES = "testbench_ai_service.agents.routes.get_project_roles"
 _PATCH_PATCH_STARTED = "testbench_ai_service.agents.test_case_set_reviewer.agent.patch_review_started_for_test_structure_element"
 _PATCH_PATCH_RESULT = "testbench_ai_service.agents.test_case_set_reviewer.agent.patch_review_result_for_test_structure_element"
@@ -36,13 +38,15 @@ _PATCH_PATCH_RESULT = "testbench_ai_service.agents.test_case_set_reviewer.agent.
 @pytest.fixture(autouse=True)
 def patches(mocker):
     """Default happy-path patch state. Tests override only what differs."""
+    get_details = mocker.patch(
+        _PATCH_GET_DETAILS, return_value=build_tcs_catalog()["iTB-TC-66"].details
+    )
+    mocker.patch(_PATCH_GET_JOB_DETAILS, new=get_details)
     return SimpleNamespace(
         get_project_name=mocker.patch(_PATCH_GET_PROJECT_NAME, return_value=PROJECT_NAME),
         get_catalog=mocker.patch(_PATCH_GET_CATALOG, return_value=build_tcs_catalog()),
         get_tree=mocker.patch(_PATCH_GET_TREE, return_value=build_unlocked_structure_tree("spec")),
-        get_details=mocker.patch(
-            _PATCH_GET_DETAILS, return_value=build_tcs_catalog()["iTB-TC-66"].details
-        ),
+        get_details=get_details,
         get_project_roles=mocker.patch(
             _PATCH_GET_PROJECT_ROLES,
             return_value=[ProjectRole.TestDesigner],

@@ -90,3 +90,18 @@ async def test_each_keeps_a_failed_item_as_its_exception_and_reports_progress():
 
     assert results == [10, error, 30]
     assert seen == [(1, 3), (2, 3), (3, 3)]
+
+
+async def test_each_reports_progress_in_order_even_when_a_report_is_slow():
+    """A slow report of item 1 must not land after the report of item 2: the step
+    would end showing 1 of 2 although both are done."""
+    landed: list[int] = []
+
+    async def on_done(done: int, total: int) -> None:
+        if done == 1:
+            await asyncio.sleep(0.05)  # e.g. the store write of this report takes longer
+        landed.append(done)
+
+    await each(["a", "b"], lambda _: _ok(), on_done=on_done)
+
+    assert landed == [1, 2]

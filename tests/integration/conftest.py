@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from testbench_ai_service.auth import AuthInfo, AuthType, validate_auth_token
 from testbench_ai_service.config import AppConfig
 from testbench_ai_service.dependencies import get_llm_factory, get_tb_connection
+from testbench_ai_service.llm.base import LLMResult
 from testbench_ai_service.main import create_app
 from testbench_ai_service.utils.agent import MIN_TESTBENCH_VERSION
 
@@ -26,6 +27,10 @@ def app():
     ):
         mock_llm_client = AsyncMock()
         mock_llm_client.query_llm = AsyncMock(return_value="No review notes")
+        # The agents ask through the usage-recording wrapper, which calls this one.
+        mock_llm_client.query_llm_with_usage = AsyncMock(
+            return_value=LLMResult(text="No review notes")
+        )
         mock_llm_factory = MagicMock()
         mock_llm_factory.get_client.return_value = mock_llm_client
 
