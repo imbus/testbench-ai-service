@@ -163,7 +163,9 @@ test('the status chips show the chosen status, and All clears it', async () => {
   )
   await userEvent.click(within(chips).getByRole('button', { name: 'Alle' }))
   await waitFor(() =>
-    expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin\/jobs\?agent=test_case_set_describer$/),
+    expect(screen.getByTestId('where')).toHaveTextContent(
+      /^\/admin\/jobs\?agent=test_case_set_describer$/,
+    ),
   )
   expect(within(chips).getByRole('button', { name: 'Alle' })).toHaveAttribute(
     'aria-pressed',
@@ -175,7 +177,9 @@ test('a filter in the URL is asked from the backend', async () => {
   renderJobs('/admin/jobs?agent=test_case_set_describer')
   await waitFor(() =>
     expect(
-      fetchMock.mock.calls.some(([url]) => url.endsWith('/jobs?agent=test_case_set_describer&limit=50')),
+      fetchMock.mock.calls.some(([url]) =>
+        url.endsWith('/jobs?agent=test_case_set_describer&limit=50'),
+      ),
     ).toBe(true),
   )
 })

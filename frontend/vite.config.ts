@@ -25,5 +25,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
+    // The slowest editor tests take about 3 s on their own; under load (a CI runner, or many
+    // workers on one machine) the 5 s default made them time out at random.
+    testTimeout: 15000,
   },
 })
