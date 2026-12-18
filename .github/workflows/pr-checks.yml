@@ -186,3 +186,106 @@ jobs:
               print "::warning title=Broken anchor in docs::" page " links to " target
             }
           ' "$RUNNER_TEMP/docs-build.log"
+
+  lint:
+    name: Lint (changed files)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install dependencies (uv.lock)
+        run: |
+          pip install uv
+          uv sync --locked --extra dev
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      # The same hooks as a local commit, on the files this pull request
+      # changes: new code must be clean, older findings do not block.
+      - name: Run the pre-commit hooks on the changed files
+        env:
+          # Prettier needs the console's node_modules; the web console job checks it.
+          SKIP: prettier
+        run: >-
+          pre-commit run --show-diff-on-failure
+          --from-ref "${{ github.event.pull_request.base.sha }}" --to-ref HEAD
+
+  tests:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The service runs on Windows as well as on Linux.
+        os: [ubuntu-22.04, windows-2022]
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install dependencies (uv.lock)
+        run: |
+          pip install uv
+          uv sync --locked --extra dev
+
+      - name: Run the tests
+        run: uv run --no-sync pytest
+
+  web_console:
+    name: Web console (types, tests, format)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Type-check
+        run: npx tsc -b
+
+      - name: Run the tests
+        run: npm run test
+
+      - name: Check the formatting
+        run: npm run format:check
+
+  version_and_changelog:
+    name: Version and changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # history and tags: the latest release is the newest vX.Y.Z tag
+
+      # Warns, never fails: a version is often raised in a release pull request of its own.
+      - name: Check that version and changelog were updated
+        run: bash .github/scripts/check_version_and_changelog.sh
+        env:
+          VERSION_FILE: testbench_ai_service/__init__.py
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -66,6 +66,13 @@ jobs:
       - name: Build wheel
         run: flit build --format wheel
 
+      # The same smoke test as on pull requests, on the wheel that is uploaded.
+      - name: Smoke-test wheel (init + start)
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-venv"
+          "$RUNNER_TEMP/wheel-venv/bin/python" -m pip install dist/*.whl
+          python .github/scripts/smoke_test.py --require-console -- "$RUNNER_TEMP/wheel-venv/bin/testbench-ai-service"
+
       - uses: actions/upload-artifact@v7
         with:
           name: wheel
@@ -93,6 +100,10 @@ jobs:
 
       - name: Build binary
         run: python build_binary.py
+
+      - name: Smoke-test binary (init + start)
+        shell: bash
+        run: python .github/scripts/smoke_test.py --require-console -- dist/testbench-ai-service/testbench-ai-service
 
       - uses: actions/upload-artifact@v7
         with:
