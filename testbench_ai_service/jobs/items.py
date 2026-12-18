@@ -30,10 +30,13 @@ async def each(
     """Run *work* on all *items* at once; the result of a failed item is its exception.
 
     *on_done* is called with ``(done, total)`` after each item, e.g. to show
-    the progress of the running step.
+    the progress of the running step. The calls run one after another, in the
+    order of *done*: a slow report must not be overwritten by an older one.
     """
     total = len(items)
     done = 0
+    # FIFO, and taken right after counting: the reports land in the order of *done*.
+    reporting = asyncio.Lock()
 
     async def run(item: T) -> R:
         nonlocal done
@@ -42,7 +45,9 @@ async def each(
         finally:
             done += 1
             if on_done is not None:
-                await on_done(done, total)
+                count = done
+                async with reporting:
+                    await on_done(count, total)
 
     results = await asyncio.gather(*(run(item) for item in items), return_exceptions=True)
     for result in results:
