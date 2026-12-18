@@ -53,9 +53,12 @@ This agent is **not registered by default**. You have to add it to `config.toml`
 1. In the test theme tree, select the **test theme** whose requirements you
    want tests for. A test case set or the root is refused with *Trigger the
    test idea generator on a test theme …*.
-2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
-   **Requirement Test Ideas** (German: *Testideen zu Anforderung*). See
-   [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
+2. In the **Spezifikation** tab, start the agent's own plugin,
+   **Requirement Test Ideas** (German: *Testideen zu Anforderung*). It is
+   available from TestBench 5.0 on.
+   Click its button in **Plugin Quick Access**, or right-click the element,
+   select **Export** and the plugin.
+   See [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
 3. Leave the **Variant** at **Test Ideas** (*Testideen*). Under **Prompt
    Variables** (*Prompt-Variablen*), the **Test case description template**
    (*Vorlage für die Testfallbeschreibung*) is prefilled with the default

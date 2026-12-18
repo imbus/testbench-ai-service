@@ -47,9 +47,11 @@ This agent requires **TestBench 4.1 or newer**. Against an older TestBench serve
 1. In the test theme tree, select what you want reviewed: one test case set,
    a test theme (all sets below it), or the root (all sets of the TOV or
    cycle). Narrow it with the tree's filters if you only want some of them.
-2. In the **Spezifikation** tab, click **KI-Service** and choose the agent
-   **Test Case Set Reviewer** (German: *Testfallsatz-Reviewer*). See
-   [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
+2. In the **Spezifikation** tab, start the agent's own plugin,
+   **Test Case Set Reviewer** (German: *Testfallsatz-Reviewer*).
+   Click its button in **Plugin Quick Access**, or right-click the element,
+   select **Export** and the plugin.
+   See [Starting an agent from TestBench](index.md#starting-an-agent-from-testbench).
 3. Choose the **Variant**:
    - **Full Review** (*Umfassende Prüfung*) — checks name, description, step form, validation steps
      and consistency between them. Use it for a real review.

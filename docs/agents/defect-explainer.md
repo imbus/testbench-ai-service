@@ -44,9 +44,10 @@ The Defect Explainer does not support XML-based test-object versions (TOVs).
 1. Open the **test cycle** whose results you want explained and select a
    failed test case set, a test theme or the root. Starting the agent outside
    a cycle fails with *Missing cycle key*.
-2. Switch to the **Durchführung** tab, click **KI-Service** below *Betrachte
-   Details*, and choose the agent **Defect Explainer** (German:
-   *Fehler-Erklärer*).
+2. Switch to the **Durchführung** tab and start the agent's own plugin,
+   **Defect Explainer** (German: *Fehler-Erklärer*). Its button sits below
+   *Betrachte Details*; without it, right-click the element, select
+   **Export** and the plugin.
 
    ![The KI-Service button in the Durchführung tab of a failed test theme](images/tb-ki-service-button-execution.png)
 
