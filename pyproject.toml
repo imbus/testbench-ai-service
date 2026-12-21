@@ -96,6 +96,11 @@ Changelog = "https://github.com/imbus/testbench-ai-service/blob/main/CHANGELOG.m
 [project.scripts]
 testbench-ai-service = "testbench_ai_service.cli:main"
 
+[tool.flit.sdist]
+# The web console is built into static/, which is git-ignored: include it
+# explicitly so that an sdist built with --use-vcs still carries it.
+include = ["testbench_ai_service/static/"]
+
 [tool.ruff]
 fix = false
 target-version = "py311"
