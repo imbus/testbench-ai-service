@@ -30,10 +30,25 @@ from testbench_ai_service.llm.azure_auth import (
 from testbench_ai_service.llm.base import (
     AzureAuthMethod,
     LLMClient,
+    LLMProvider,
     LLMResult,
+    RoutingFamily,
     StructuredResult,
     TokenUsage,
     attach_spent_usage,
+)
+from testbench_ai_service.llm.custom import CustomModel, build_custom_model
+from testbench_ai_service.llm.families import (
+    BUILTIN_FAMILIES,
+    bare_model_name,
+    family_defaults,
+    family_settings,
+)
+from testbench_ai_service.llm.translation import (
+    AZURE_PREFIX,
+    model_prefix,
+    qualify_model,
+    service_name,
 )
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.prompt import Message
@@ -48,16 +63,12 @@ pydantic_ai.BANNER_ENABLED = False
 
 T = TypeVar("T")
 
-# Model prefixes that use the same service, and so the same API key, as another
-# prefix. Every other prefix is its own key type, e.g. "anthropic" or "ollama".
-_KEY_TYPES = {
-    "openai-chat": "openai",
-    "openai-responses": "openai",
-    "azure": "azure_openai",
-}
+# Provider prefixes that can authenticate via Microsoft Entra ID instead of an API key,
+# and whose freely named deployments 'deployment_mapping' maps to canonical models.
+ENTRA_ID_PROVIDERS = frozenset({"azure", AZURE_PREFIX})
+AZURE_PREFIXES = ENTRA_ID_PROVIDERS
 
-# Provider prefixes that can authenticate via Microsoft Entra ID instead of an API key.
-ENTRA_ID_PROVIDERS = frozenset({"azure"})
+CUSTOM_PREFIX = "custom"
 
 # What providers call the reasoning part of the output tokens in their usage details.
 _REASONING_DETAILS = ("reasoning_tokens", "thoughts_tokens", "thinking_tokens")
@@ -73,9 +84,10 @@ def api_key_env_stem(provider_name: str) -> str:
 
     The stem names the service behind the prefix, not the prefix itself:
     "openai", "openai-chat" and "openai-responses" all map to "OPENAI";
-    "azure" maps to "AZURE_OPENAI", the name the service uses for Azure keys.
+    "azure" and "azure-responses" map to "AZURE_OPENAI", the name the service
+    uses for Azure keys.
     """
-    return normalize_project_name(_KEY_TYPES.get(provider_name, provider_name))
+    return normalize_project_name(service_name(provider_name))
 
 
 def api_key_env_names(provider_name: str, project_name: str | None = None) -> list[str]:
@@ -89,7 +101,7 @@ def api_key_env_names(provider_name: str, project_name: str | None = None) -> li
 
 def model_provider(model: str) -> str:
     """Return the provider prefix of a "<provider>:<model_name>" string."""
-    return model.split(":", 1)[0]
+    return model_prefix(model)
 
 
 def provider_auth_method(
@@ -140,10 +152,16 @@ def resolve_provider_entra_credentials(
 
 
 class PydanticAIClient(LLMClient):
-    """Generic LLM client for every provider pydantic-ai supports.
+    """The service's LLM client, for every provider pydantic-ai supports (ADR 0005).
 
     The model is given as "<provider>:<model_name>", e.g. "ollama:qwen3",
-    "openai:gpt-4o" or "azure:<deployment>". The non-secret kwargs for each
+    "openai:gpt-4o" or "azure:<deployment>". A model without a prefix gets one
+    from ``qualify_model``: by its name, else by the configured ``provider``.
+
+    Each call's settings are, weakest first: the defaults of the model's family,
+    ``settings``, the model's entry in ``model_settings``, and the call's own
+    keyword arguments. The family then turns ``thinking`` into the exact values
+    the model expects. The non-secret kwargs for each
     provider come from ``providers``, keyed by the same prefix:
 
         providers = {
@@ -169,18 +187,49 @@ class PydanticAIClient(LLMClient):
         self,
         *,
         model: str = "",
+        provider: LLMProvider = LLMProvider.PYDANTIC_AI,
         providers: dict[str, dict[str, Any]] | None = None,
         settings: dict[str, Any] | None = None,
+        model_settings: dict[str, dict[str, Any]] | None = None,
+        deployment_mapping: dict[str, str] | None = None,
+        families: dict[str, RoutingFamily] | None = None,
+        class_path: str | None = None,
         timeout: float | None = None,
         max_retries: int | None = None,
         project_name: str | None = None,
         **kwargs: Any,
     ):
+        """
+        Args:
+            model: The model of the run, used when a call names none.
+            provider: The configured provider; it gives models without a prefix one.
+            providers: Connection settings per provider prefix, without secrets.
+            settings: Model settings for every call.
+            model_settings: Model settings per model, keyed with or without prefix.
+            deployment_mapping: Azure deployment name -> canonical model.
+            families: Model family per model name, for models the lists do not know.
+            class_path: The custom model or client for "custom:<name>" models.
+            timeout: Seconds to wait for a response; part of the settings.
+            max_retries: Retries of a failed request; part of the settings.
+            project_name: The project whose API keys are looked up first.
+        """
         self.model = model
+        self.provider = provider
         self.project_name = project_name
         self.providers = self._without_api_keys(providers or {})
         self.settings = self._build_settings(settings, timeout, max_retries)
+        self.model_settings = model_settings or {}
+        self.deployment_mapping = deployment_mapping or {}
+        self.families = families or {}
+        self.class_path = class_path
+        # Only an old LLMClient behind 'class_path' takes these as constructor arguments.
+        self._client_kwargs = {
+            name: value
+            for name, value in (("timeout", timeout), ("max_retries", max_retries))
+            if value is not None
+        }
         self._provider_cache: dict[str, Provider[Any]] = {}
+        self._custom_models: dict[str, CustomModel] = {}
         # Clients and credentials built here for a provider, which the provider
         # does not close itself. Shared with the per-request copies like the cache.
         self._owned_resources: list[Any] = []
@@ -217,17 +266,77 @@ class PydanticAIClient(LLMClient):
         settings: dict[str, Any] | None = None,
         timeout: float | None = None,
         max_retries: int | None = None,
+        *,
+        provider: LLMProvider | None = None,
+        model_settings: dict[str, dict[str, Any]] | None = None,
+        deployment_mapping: dict[str, str] | None = None,
+        families: dict[str, RoutingFamily] | None = None,
     ) -> "PydanticAIClient":
         """
-        Return a copy with this request's model and settings.
+        Return a copy with this request's model, provider and settings.
 
-        The copy shares the providers and their connections with this client, so
-        request settings apply per call without changing the cached client.
+        The copy shares the providers, custom models and their connections with
+        this client, so request settings apply per call without changing the
+        cached client. What is not given keeps this client's value.
         """
         derived = copy.copy(self)
         derived.model = model
         derived.settings = self._build_settings(settings, timeout, max_retries)
+        if provider is not None:
+            derived.provider = provider
+        if model_settings is not None:
+            derived.model_settings = model_settings
+        if deployment_mapping is not None:
+            derived.deployment_mapping = deployment_mapping
+        if families is not None:
+            derived.families = families
         return derived
+
+    def resolve_model(self, model: str | None = None) -> str:
+        """Return *model*, or the run's model, as "<provider>:<model_name>"."""
+        model_name = model or self.model
+        if not model_name:
+            raise ValueError("No model given. Expected '<provider>:<model_name>'.")
+        return qualify_model(model_name, self.provider)
+
+    def canonical_model(self, model: str) -> str | None:
+        """The canonical model an Azure deployment stands for, if 'deployment_mapping' names one."""
+        qualified = self.resolve_model(model)
+        if model_prefix(qualified) not in AZURE_PREFIXES:
+            return None
+        return self.deployment_mapping.get(bare_model_name(qualified))
+
+    def model_family(self, model: str) -> RoutingFamily:
+        """The family of *model*: configured, else by its canonical or own name, else fallback."""
+        qualified = self.resolve_model(model)
+        bare = bare_model_name(qualified)
+        for name in (qualified, bare):
+            if name in self.families:
+                return self.families[name]
+        canonical = self.canonical_model(qualified)
+        for name in (canonical, bare):
+            if name is not None and name in BUILTIN_FAMILIES:
+                return BUILTIN_FAMILIES[name]
+        return RoutingFamily.FALLBACK
+
+    def settings_for(self, model: str, overrides: dict[str, Any] | None = None) -> ModelSettings:
+        """
+        Return the settings of a call to *model*.
+
+        Weakest first: the family's defaults, ``settings``, the model's entry in
+        ``model_settings`` (the one with prefix over the one without) and the
+        valid model settings among *overrides*.
+        """
+        qualified = self.resolve_model(model)
+        family = self.model_family(qualified)
+        result = family_defaults(family, service_name(model_prefix(qualified)))
+        result.update(self.settings)
+        result.update(self.model_settings.get(bare_model_name(qualified), {}))
+        result.update(self.model_settings.get(qualified, {}))
+        result.update(
+            {k: v for k, v in (overrides or {}).items() if k in ModelSettings.__annotations__}
+        )
+        return cast(ModelSettings, family_settings(family, result))
 
     def api_key_env_names(self, provider_name: str) -> list[str]:
         """Return the env vars searched for the key of ``provider_name``, in order."""
@@ -306,11 +415,39 @@ class PydanticAIClient(LLMClient):
         return provider
 
     def get_model(self, model: str | None = None) -> Model:
-        """Resolve a "<provider>:<model_name>" string to a configured Model."""
-        model_name = model or self.model
-        if not model_name:
-            raise ValueError("No model given. Expected '<provider>:<model_name>'.")
-        return infer_model(model_name, provider_factory=self._get_provider)
+        """Resolve *model*, or the run's model, to a configured Model.
+
+        An Azure deployment that 'deployment_mapping' maps to a canonical model
+        gets that model's profile, so pydantic-ai shapes the request for it (for
+        example sends the reasoning effort) although it does not know the name.
+        """
+        qualified = self.resolve_model(model)
+        prefix = model_prefix(qualified)
+        if prefix == CUSTOM_PREFIX:
+            return self._get_custom_model(bare_model_name(qualified))
+        resolved = infer_model(qualified, provider_factory=self._get_provider)
+        canonical = self.canonical_model(qualified)
+        if canonical is None:
+            return resolved
+        provider = self._get_provider(prefix)
+        return type(resolved)(  # type: ignore[call-arg]
+            resolved.model_name, provider=provider, profile=provider.model_profile(canonical)
+        )
+
+    def _get_custom_model(self, model_name: str) -> Model:
+        """Build the model 'class_path' names, cached per model name."""
+        if model_name not in self._custom_models:
+            if not self.class_path:
+                raise ValueError(
+                    f"Model '{CUSTOM_PREFIX}:{model_name}' needs 'class_path' in the LLM config."
+                )
+            self._custom_models[model_name] = build_custom_model(
+                self.class_path,
+                model_name,
+                self.providers.get(CUSTOM_PREFIX, {}),
+                self._client_kwargs,
+            )
+        return self._custom_models[model_name].model
 
     @staticmethod
     def _to_model_messages(messages: list[Message]) -> list[ModelMessage]:
@@ -347,9 +484,11 @@ class PydanticAIClient(LLMClient):
         response = await model_request(
             self.get_model(model),
             self._to_model_messages(messages),
-            model_settings=self._request_settings(kwargs),
+            model_settings=self.settings_for(model, kwargs),
         )
-        return LLMResult(text=response.text or "", usage=self._token_usage(response.usage))
+        if not response.text:
+            raise RuntimeError(f"Model '{model}' returned an empty response.")
+        return LLMResult(text=response.text, usage=self._token_usage(response.usage))
 
     @staticmethod
     def _token_usage(usage: RequestUsage | RunUsage) -> TokenUsage | None:
@@ -423,7 +562,7 @@ class PydanticAIClient(LLMClient):
             try:
                 result = await agent.run(
                     message_history=self._to_model_messages(messages),
-                    model_settings=self._request_settings(kwargs),
+                    model_settings=self.settings_for(model, kwargs),
                     usage=usage,
                 )
                 output = result.output
@@ -465,14 +604,6 @@ class PydanticAIClient(LLMClient):
                 return "\n".join(calls) or message.text or ""
         return ""
 
-    def _request_settings(self, overrides: dict[str, Any]) -> ModelSettings:
-        """Return the client settings, overridden by the valid model settings in ``overrides``."""
-        settings = ModelSettings(**self.settings)
-        settings.update(
-            {k: v for k, v in overrides.items() if k in ModelSettings.__annotations__}  # type: ignore[typeddict-item]
-        )
-        return settings
-
     async def close(self):
         """Close all providers created by this client and its per-request copies."""
         for provider in self._provider_cache.values():
@@ -484,3 +615,7 @@ class PydanticAIClient(LLMClient):
         for resource in self._owned_resources:
             await resource.close()
         self._owned_resources.clear()
+        for custom in self._custom_models.values():
+            if custom.close is not None:
+                await custom.close()
+        self._custom_models.clear()
