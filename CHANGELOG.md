@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [1.4.2][1.4.2] - 2026-12-21
+
+Fixes the package on PyPI: the wheels of 1.4.0 and 1.4.1 published there shipped without the web
+console. No configuration changes are required.
+
+### Fixed
+
+- The package on PyPI contains the web console. After `pip install testbench-ai-service` of 1.4.0
+  or 1.4.1, `/admin` showed the "web console has not been built" page. Upgrade with
+  `pip install --upgrade testbench-ai-service`.
+- The source distribution contains the web console as well.
+
 ## [1.4.1][1.4.1] - 2026-12-21
 
 Fixes the wheel of 1.4.0, which shipped without the web console. The release binaries were not
@@ -324,3 +336,4 @@ Release for **TestBench 4.2**. The minimum TestBench version for the built-in ag
 [1.3.1]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.3.1
 [1.4.0]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.4.0
 [1.4.1]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.4.1
+[1.4.2]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.4.2
