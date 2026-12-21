@@ -441,6 +441,23 @@ class ModelCatalogueResponse(BaseModel):
     providers: list[CatalogueProvider]
 
 
+class CatalogueTool(BaseModel):
+    """A name a prompt step can give under ``tools`` (ADR 0006)."""
+
+    name: str
+    kind: Literal["testbench", "mcp"]
+    #: The TestBench permission a TestBench tool's read needs.
+    permission: str | None = None
+    #: An MCP server's tools the model may call, as ``<server>_<tool>``.
+    allowed_tools: list[str] = []
+    #: The projects that define an MCP server of their own; ``None`` for a global one.
+    projects: list[str] | None = None
+
+
+class ToolCatalogueResponse(BaseModel):
+    tools: list[CatalogueTool]
+
+
 class PromptTestRequest(RenderRequest):
     """A render request plus where to send the result.
 

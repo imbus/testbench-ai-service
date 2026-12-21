@@ -39,7 +39,7 @@ variants:
       - role: "user"
         file: "quick_review_user.jinja"
   - name: "Review with Context"
-    description: "Comprehensive review in which the AI reads linked requirements, the test theme and neighbouring test case sets from TestBench itself. Takes effect only where config.toml allows the agent the tools; otherwise like the full review."
+    description: "Comprehensive review in which the AI reads linked requirements, the test theme and neighbouring test case sets from TestBench itself. Several AI requests per test case set, so it costs more than the full review."
     model: "gpt-5.5"
     vars:
       glossary:

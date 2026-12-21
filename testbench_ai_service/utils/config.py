@@ -615,33 +615,30 @@ def _apply_agent_override(agent_config: AgentConfig, override: ProjectAgentConfi
         agent_config.endpoint_path = override.endpoint_path
     if override.class_path:
         agent_config.class_path = override.class_path
-    # Lists replace the global ones whole: what a project names is what it allows.
     for field in _TOOL_FIELDS:
         value = getattr(override, field)
         if value is not None:
             setattr(agent_config, field, value)
 
 
-_TOOL_FIELDS = ("tools", "mcp_servers", "max_requests", "max_tool_calls", "max_tool_result_chars")
+_TOOL_FIELDS = ("max_requests", "max_tool_calls", "max_tool_result_chars")
 
 
 def get_tool_settings(
     agent_key: str, config: AppConfig, project_name: str | None = None
 ) -> ToolSettings:
-    """What *agent_key* may use in tool loops in *project_name* (ADR 0006).
+    """The limits of *agent_key*'s tool loops and the MCP servers of *project_name* (ADR 0006).
 
-    The allowed MCP servers come with the project's fields applied; a server
-    the agent names but no longer exists is left out.
+    The servers are the global ones and the project's own, with the project's fields applied.
     """
     agent_config = get_agent_config(agent_key, config, project_name)
     project = config.projects.get(project_name) if project_name is not None else None
     overrides = (project.mcp_servers if project is not None else None) or {}
-    servers = {}
-    for name in agent_config.mcp_servers:
-        if name in config.mcp_servers or name in overrides:
-            servers[name] = merge_mcp_server(config.mcp_servers.get(name), overrides.get(name))
+    servers = {
+        name: merge_mcp_server(config.mcp_servers.get(name), overrides.get(name))
+        for name in {*config.mcp_servers, *overrides}
+    }
     return ToolSettings(
-        tools=agent_config.tools,
         mcp_servers=servers,
         max_requests=agent_config.max_requests,
         max_tool_calls=agent_config.max_tool_calls,

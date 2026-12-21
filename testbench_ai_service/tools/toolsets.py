@@ -95,7 +95,7 @@ def mcp_toolset(server: str, config: McpServerConfig, project_name: str) -> Abst
 
 
 def build_toolsets(names: tuple[str, ...], run: ToolRun) -> list[AbstractToolset[Any]]:
-    """The toolsets for the allowed tool *names* of a prompt step, each one logged and cut."""
+    """The toolsets for the tool *names* of a prompt step, each one logged and cut."""
     settings = run.settings
     testbench = frozenset(names) & TESTBENCH_TOOLS
 

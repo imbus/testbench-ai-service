@@ -273,19 +273,13 @@ class AppConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_tools(self):
-        """Check MCP server names and every agent's allowed tools and servers (ADR 0006).
+        """Check the MCP server names, and that a project's own server has a ``url`` (ADR 0006).
 
-        A project may define a server of its own, which then needs a ``url``, and
-        allow it to its agents; other projects cannot see it.
+        A server defined only for a project is reachable only from that project.
         """
         for name in self.mcp_servers:
             self._check_server_name(name, ("mcp_servers", name))
-        for agent_key, agent in self.agents.items():
-            self._check_allowed(
-                agent.tools, agent.mcp_servers, set(self.mcp_servers), ("agents", agent_key)
-            )
         for proj_key, project in self.projects.items():
-            servers = set(self.mcp_servers)
             for name, override in (project.mcp_servers or {}).items():
                 loc = ("projects", proj_key, "mcp_servers", name)
                 self._check_server_name(name, loc)
@@ -293,14 +287,6 @@ class AppConfig(BaseModel):
                     merge_mcp_server(self.mcp_servers.get(name), override)
                 except ValueError as e:
                     raise_field_validation_error(self, loc, e)
-                servers.add(name)
-            for agent_key, agent_override in (project.agents or {}).items():
-                self._check_allowed(
-                    agent_override.tools or [],
-                    agent_override.mcp_servers or [],
-                    servers,
-                    ("projects", proj_key, "agents", agent_key),
-                )
         return self
 
     def _check_server_name(self, name: str, loc: tuple[str, ...]) -> None:
@@ -312,31 +298,6 @@ class AppConfig(BaseModel):
                     f"MCP server name '{name}' must use lowercase letters, digits and '_', "
                     "start with a letter and not be the name of a TestBench tool."
                 ),
-            )
-
-    def _check_allowed(
-        self,
-        tools: list[str],
-        servers: list[str],
-        known_servers: set[str],
-        loc: tuple[str, ...],
-    ) -> None:
-        unknown_tools = sorted(set(tools) - TESTBENCH_TOOLS)
-        if unknown_tools:
-            raise_field_validation_error(
-                self,
-                (*loc, "tools"),
-                ValueError(
-                    f"Unknown tools: {', '.join(unknown_tools)}. "
-                    f"Known: {', '.join(sorted(TESTBENCH_TOOLS))}."
-                ),
-            )
-        unknown_servers = sorted(set(servers) - known_servers)
-        if unknown_servers:
-            raise_field_validation_error(
-                self,
-                (*loc, "mcp_servers"),
-                ValueError(f"No MCP server is configured as {', '.join(unknown_servers)}."),
             )
 
     def _tool_names(self) -> frozenset[str]:

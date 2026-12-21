@@ -13,6 +13,7 @@ from pydantic import (
 
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider, RoutingFamily
 from testbench_ai_service.models.language import LanguageOption
+from testbench_ai_service.tools.names import TESTBENCH_TOOLS
 from testbench_ai_service.validators import raise_field_validation_error, validate_class_path
 
 ALLOWED_ROUTING: dict[LLMProvider, frozenset[RoutingFamily]] = {
@@ -305,21 +306,21 @@ def merge_mcp_server(
 
 
 class ToolSettings(BaseModel):
-    """What one agent may use in tool loops in one project, resolved from the config.
+    """What tool loops of one agent in one project work with, resolved from the config.
 
-    ``mcp_servers`` holds the allowed servers with the project's fields applied.
+    Which tools a prompt step uses, its agent definition says (ADR 0006). ``mcp_servers``
+    holds the servers this project can reach, with the project's fields applied.
     """
 
-    tools: list[str] = Field(default_factory=list)
     mcp_servers: dict[str, McpServerConfig] = Field(default_factory=dict)
     max_requests: int = DEFAULT_MAX_REQUESTS
     max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS
     max_tool_result_chars: int = DEFAULT_MAX_TOOL_RESULT_CHARS
 
     @property
-    def allowed(self) -> frozenset[str]:
-        """Every name a prompt step may use: code tools and MCP servers."""
-        return frozenset(self.tools) | frozenset(self.mcp_servers)
+    def available(self) -> frozenset[str]:
+        """Every name a prompt step can use here: TestBench tools and MCP servers."""
+        return TESTBENCH_TOOLS | frozenset(self.mcp_servers)
 
 
 class AgentConfig(BaseModel):
@@ -333,14 +334,6 @@ class AgentConfig(BaseModel):
     enabled: bool
     agent_file: Path
     args: dict[str, Any] = Field(default_factory=dict)
-    tools: list[str] = Field(
-        default_factory=list,
-        description="TestBench tools the agent's prompt steps may use (ADR 0006).",
-    )
-    mcp_servers: list[str] = Field(
-        default_factory=list,
-        description="MCP servers, by name in 'mcp_servers', the agent's prompt steps may use.",
-    )
     max_requests: int = Field(
         default=DEFAULT_MAX_REQUESTS, gt=0, description="Model calls per tool loop and item."
     )
@@ -367,9 +360,7 @@ class ProjectAgentConfig(BaseModel):
     variant: str | None = None
     agent_file: Path | None = None
     args: dict[str, Any] | None = None
-    #: Replace the global lists when set; the limits replace the global values.
-    tools: list[str] | None = None
-    mcp_servers: list[str] | None = None
+    #: The tool loop limits replace the global values when set.
     max_requests: int | None = Field(default=None, gt=0)
     max_tool_calls: int | None = Field(default=None, gt=0)
     max_tool_result_chars: int | None = Field(default=None, gt=0)

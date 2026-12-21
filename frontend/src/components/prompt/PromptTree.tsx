@@ -369,6 +369,30 @@ export function PromptTree({
                             {variant.step_models[step]}
                           </span>
                         )}
+                        {(variant.step_tools?.[step]?.length ?? 0) > 0 && (
+                          <span
+                            className="text-muted"
+                            data-testid={`step-tools-${step}`}
+                            title={variant.step_tools?.[step]?.join(', ')}
+                            style={{
+                              fontSize: 11,
+                              display: 'inline-flex',
+                              gap: 2,
+                              alignItems: 'center',
+                            }}
+                          >
+                            <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+                              <path
+                                d="M10.5 2a3.5 3.5 0 0 0-3.3 4.6L2.5 11.3a1.4 1.4 0 0 0 2 2l4.7-4.7A3.5 3.5 0 0 0 13.9 5l-2 2-1.9-.5-.5-1.9 2-2A3.5 3.5 0 0 0 10.5 2z"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.4"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            {variant.step_tools?.[step]?.length}
+                          </span>
+                        )}
                         {stepInvalid && (
                           <span aria-hidden style={{ color: 'var(--color-danger)' }}>
                             ●

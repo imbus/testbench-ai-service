@@ -141,7 +141,7 @@ class TestRunToolLoop:
         assert result.tools_called == ("read_test_case_set", "read_test_case_set")
         assert result.usage == TokenUsage(input_tokens=30, output_tokens=6)
 
-    async def test_the_model_sees_only_the_allowed_tools(self, monkeypatch):
+    async def test_the_model_sees_only_the_tools_of_the_step(self, monkeypatch):
         seen = []
 
         def respond(_messages, info: AgentInfo) -> ModelResponse:
@@ -226,24 +226,27 @@ class TestStepTools:
     def test_no_tools_outside_a_tool_run(self):
         assert step_tools(["read_test_case_set"]) is None
 
-    def test_a_step_without_allowed_tools_runs_plain(self, caplog):
+    def test_a_server_the_project_lacks_is_dropped_with_one_warning(self, caplog):
+        """Another project's server passes the load check, but this project cannot reach it."""
         run_module._warned.clear()
         with (
             tool_run(ToolRun(context=_context(), conn=MagicMock())),
             caplog.at_level(logging.WARNING),
         ):
-            assert step_tools(["read_test_case_set"]) is None
-            assert step_tools(["read_test_case_set"]) is None
+            assert step_tools(["wiki"]) is None
+            assert step_tools(["wiki"]) is None
 
-        warnings = [r for r in caplog.records if "does not allow" in r.getMessage()]
+        warnings = [
+            r for r in caplog.records if "not configured for this project" in r.getMessage()
+        ]
         assert len(warnings) == 1
 
-    def test_the_step_gets_the_intersection_and_the_limits(self):
-        context = _context(tools=["read_test_case_set", "read_requirement"], max_requests=3)
+    def test_the_step_gets_the_tools_it_names_and_the_limits(self):
+        context = _context(max_requests=3)
         with tool_run(ToolRun(context=context, conn=MagicMock())), tool_item(OWN):
             tools = step_tools(["read_requirement", "read_test_theme"])
 
-        assert tools.names == ("read_requirement",)
+        assert tools.names == ("read_requirement", "read_test_theme")
         assert tools.limits == ToolLimits(max_requests=3, max_tool_calls=20)
         assert tools.deps.item == OWN
 

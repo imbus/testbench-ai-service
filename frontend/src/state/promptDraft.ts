@@ -30,6 +30,8 @@ export type PromptDraftAction =
   | { type: 'renameStep'; variant: string; from: string; to: string; rewriteReferences?: boolean }
   | { type: 'moveStep'; variant: string; step: string; to: number }
   | { type: 'setStepModel'; variant: string; step: string; model: string | null }
+  /** The tools the step names; an empty list makes it a plain request again. */
+  | { type: 'setStepTools'; variant: string; step: string; tools: string[] }
   /** With `step`, `index` is into that step's messages instead of the variant's own. */
   | { type: 'addMessage'; variant: string; uid: string; step?: string }
   | { type: 'removeMessage'; variant: string; index: number; step?: string }
@@ -456,6 +458,18 @@ export function promptDraftReducer(
         }
       })
 
+    case 'setStepTools':
+      return mapVariant(state, action.variant, (v) => {
+        if (!v.steps?.[action.step]) return v
+        const tools = [...new Set(action.tools)]
+        return {
+          ...v,
+          step_tools: tools.length
+            ? { ...v.step_tools, [action.step]: tools }
+            : withoutStepModel(v.step_tools, action.step),
+        }
+      })
+
     case 'addMessage':
       return mapVariant(state, action.variant, (v) =>
         action.step === undefined
@@ -589,6 +603,7 @@ function yamlShape(doc: PromptDocument): string {
       steps: Object.entries(v.steps ?? {}).map(([step, messages]) => [
         step,
         v.step_models?.[step] ?? null,
+        v.step_tools?.[step] ?? [],
         messages.map(yamlMessage),
       ]),
     })),
@@ -717,6 +732,7 @@ export function isVariantDirty(original: PromptDocument, variant: PromptVariantD
     before.description !== variant.description ||
     JSON.stringify(before.vars) !== JSON.stringify(variant.vars) ||
     JSON.stringify(stepNamesOf(before)) !== JSON.stringify(stepNamesOf(variant)) ||
-    JSON.stringify(before.step_models ?? {}) !== JSON.stringify(variant.step_models ?? {})
+    JSON.stringify(before.step_models ?? {}) !== JSON.stringify(variant.step_models ?? {}) ||
+    JSON.stringify(before.step_tools ?? {}) !== JSON.stringify(variant.step_tools ?? {})
   )
 }

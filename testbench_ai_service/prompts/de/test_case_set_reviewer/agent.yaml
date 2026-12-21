@@ -40,7 +40,7 @@ variants:
       - role: "user"
         file: "kompakte_pruefung_user.jinja"
   - name: "Prüfung mit Kontext"
-    description: "Umfassende Prüfung, bei der die KI verknüpfte Anforderungen, das Testthema und benachbarte Testfallsätze selbst in TestBench nachliest. Wirkt nur, wenn config.toml dem Agent die Tools erlaubt; sonst wie die umfassende Prüfung."
+    description: "Umfassende Prüfung, bei der die KI verknüpfte Anforderungen, das Testthema und benachbarte Testfallsätze selbst in TestBench nachliest. Mehrere KI-Anfragen pro Testfallsatz, daher teurer als die umfassende Prüfung."
     model: "gpt-5.5"
     vars:
       glossary:

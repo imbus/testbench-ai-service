@@ -191,7 +191,7 @@ You can add, remove, rename and reorder steps freely: the agent's code does not 
 
 In the job log, each model request of a step is labelled with the step's name; the job still shows the agent's work as one step.
 
-A step with `tools` runs as a **tool loop**: the model may call the named tools to read more context, for example a linked requirement, before it answers. Its answer is used like any step's. The step only gets the tools the operator allows the agent in `config.toml`; without them it runs as a plain request. A name that is neither a TestBench tool nor a configured MCP server is refused when the service loads the agent definition. See [Tools and MCP servers](configuration.md#tools-and-mcp-servers) for the tools, the limits and what the operator has to allow.
+A step with `tools` runs as a **tool loop**: the model may call the named tools to read more context, for example a linked requirement, before it answers. Its answer is used like any step's. The step gets exactly the tools it names; there is no second list to allow them. A name that is neither a TestBench tool nor a configured MCP server is refused when the service loads the agent definition. See [Tools and MCP servers](configuration.md#tools-and-mcp-servers) for the tools, the MCP servers and the limits.
 
 ```yaml
     steps:

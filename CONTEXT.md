@@ -60,14 +60,14 @@ an MCP server.
 _Avoid_: Function, action, skill
 
 **MCP server**:
-An external server, reached over HTTP, whose tools the operator makes available to agents by
-name and by an explicit list of its allowed tools.
+An external server, reached over HTTP, that the operator configures with an explicit list of
+the tools it may offer; a prompt step uses it by name.
 _Avoid_: Plugin, connector, integration
 
-**Allowed tools**:
-The tools and MCP servers the operator lets one agent use, globally or per project; a prompt
-step gets only those of its own tools that are allowed.
-_Avoid_: Whitelist, tool permissions, tool config
+**Step tools**:
+The tools and MCP servers a prompt step names in the agent definition; the step gets exactly
+these, and naming them is what allows them.
+_Avoid_: Whitelist, allowed tools, tool permissions
 
 **Tool loop**:
 A prompt step that names tools: the model is asked, calls tools, is asked again with their

@@ -138,7 +138,7 @@ When authenticating with a **JWT token**, the token must also grant all of the f
 | `ModifySpecifications` | Write the review result back to the specification. |
 | `ModifySpecManagementInfo` | Update specification management metadata. |
 
-The variant *Review with Context* reads with tools where the operator allows them. Its reads of test themes and requirements need `ReadTestThemeDetails` and `ReadTovRequirements` as well. They are not checked at the start: without them, the review is made without that context. See [Tools and MCP servers](../configuration.md#tools-and-mcp-servers).
+The variant *Review with Context* reads with tools. Its reads of test themes and requirements need `ReadTestThemeDetails` and `ReadTovRequirements` as well. They are not checked at the start: without them, the review is made without that context. See [Tools and MCP servers](../configuration.md#tools-and-mcp-servers).
 
 ---
 
@@ -208,13 +208,10 @@ The reviewer accepts the RM service arguments of the [Test Idea Generator](gener
 
 ### Reading context with tools
 
-*Review with Context* runs the full review as a tool loop: the model may read linked requirements, the test theme and the other test case sets of the theme from TestBench before it writes its findings, e.g. whether the steps cover a linked requirement. The variant only does so where `config.toml` allows the reviewer the tools; otherwise it works like *Full Review*.
+*Review with Context* runs the full review as a tool loop: the model may read linked requirements, the test theme and the other test case sets of the theme from TestBench before it writes its findings, e.g. whether the steps cover a linked requirement. Its step names the four tools in the agent definition; nothing has to be switched on in `config.toml`. For requirement texts, give the reviewer the RM service args:
 
 ```toml
 # config.toml
-[testbench-ai-service.agents.test_case_set_reviewer]
-tools = ["read_test_case_set", "read_requirement", "read_test_theme", "list_sibling_test_case_sets"]
-
 [testbench-ai-service.agents.test_case_set_reviewer.args]
 rm_service_url = "https://rm.example.internal/api/"
 rm_username = "rm-reader"
@@ -242,6 +239,6 @@ The built-in agent definition (`test_case_set_reviewer/agent.yaml`) ships with t
 |---------|-------|-------------|
 | `Full Review` (default) | `gpt-5.5` | Comprehensive ISTQB/ISO 29119 quality review. Examines naming, description, step formulation, validation coverage, and consistency. Uses system+user message structure for best results with GPT chat models. |
 | `Quick Review` | `gpt-5.5` | Lightweight structural review focused on missing validation steps, generic names, incorrect step form, and glossary mismatches. Fast and cost-efficient; suitable for high-volume batch processing. |
-| `Review with Context` | `gpt-5.5` | The full review as a tool loop that reads linked requirements, the test theme and neighbouring test case sets from TestBench, where the operator allows the tools (see [Reading context with tools](#reading-context-with-tools)). |
+| `Review with Context` | `gpt-5.5` | The full review as a tool loop that reads linked requirements, the test theme and neighbouring test case sets from TestBench (see [Reading context with tools](#reading-context-with-tools)). |
 
 All variants support the optional `glossary` user-provided variable. See [Prompts](../prompts.md) for details on how to customize or create your own variants.

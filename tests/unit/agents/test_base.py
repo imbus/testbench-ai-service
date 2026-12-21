@@ -310,11 +310,11 @@ class TestToolSteps:
         )
         return ToolRun(context=context, conn=MagicMock())
 
-    async def test_allowed_tools_make_each_step_a_loop(self, tmp_path):
+    async def test_steps_naming_tools_run_as_loops(self, tmp_path):
 
         llm_client, loops = _looping("G", _Answer(value="done"))
 
-        with tool_run(self._run(tools=["read_requirement", "read_test_theme"])):
+        with tool_run(self._run()):
             result = await _ConcreteAgent().get_structured_ai_response(
                 llm_client, _llm_config(), _prompt(tmp_path, TOOL_CHAIN), _Answer, {"x": "1"}
             )

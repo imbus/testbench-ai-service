@@ -1,4 +1,4 @@
-"""The operator allows tools and MCP servers per agent; the config checks them (ADR 0006)."""
+"""Prompt steps name their tools; config.toml holds the MCP servers and the limits (ADR 0006)."""
 
 import shutil
 from pathlib import Path
@@ -16,6 +16,7 @@ from testbench_ai_service.models.config import (
     merge_mcp_server,
 )
 from testbench_ai_service.models.prompt import PromptDefinition, check_step_tools
+from testbench_ai_service.tools.names import TESTBENCH_TOOLS
 from testbench_ai_service.utils.config import get_agent_config, get_tool_settings
 
 PROMPTS_DIR = Path(__file__).parents[3] / "testbench_ai_service" / "prompts"
@@ -28,35 +29,21 @@ def _config(**kwargs) -> AppConfig:
         return AppConfig(tb_server_url="https://localhost:9443/api/", **kwargs)
 
 
-class TestAllowedTools:
-    def test_an_agent_allows_nothing_by_default(self):
+class TestToolSettings:
+    def test_every_testbench_tool_and_no_server_by_default(self):
         settings = get_tool_settings(REVIEWER, _config())
 
-        assert settings.allowed == frozenset()
+        assert settings.available == TESTBENCH_TOOLS
+        assert settings.mcp_servers == {}
         assert settings.max_requests == DEFAULT_MAX_REQUESTS
 
-    def test_the_agent_block_allows_tools_and_servers(self):
-        config = _config(
-            agents={REVIEWER: {"tools": ["read_requirement"], "mcp_servers": ["jira"]}},
-            mcp_servers={"jira": JIRA},
-        )
+    def test_every_configured_server_is_reachable(self):
+        config = _config(mcp_servers={"jira": JIRA})
 
         settings = get_tool_settings(REVIEWER, config)
 
-        assert settings.allowed == {"read_requirement", "jira"}
+        assert settings.available == TESTBENCH_TOOLS | {"jira"}
         assert settings.mcp_servers["jira"].allowed_tools == ["get_issue"]
-
-    def test_a_project_list_replaces_the_global_one(self):
-        config = _config(
-            agents={REVIEWER: {"tools": ["read_requirement", "read_test_theme"]}},
-            projects={"P": {"agents": {REVIEWER: {"tools": ["read_test_case_set"]}}}},
-        )
-
-        assert get_tool_settings(REVIEWER, config, "P").tools == ["read_test_case_set"]
-        assert get_tool_settings(REVIEWER, config, "Q").tools == [
-            "read_requirement",
-            "read_test_theme",
-        ]
 
     def test_a_project_overrides_the_limits(self):
         config = _config(
@@ -70,7 +57,6 @@ class TestAllowedTools:
 
     def test_a_project_overrides_server_fields(self):
         config = _config(
-            agents={REVIEWER: {"mcp_servers": ["jira"]}},
             mcp_servers={"jira": JIRA},
             projects={"P": {"mcp_servers": {"jira": {"url": "https://mcp.example/jira-p"}}}},
         )
@@ -80,40 +66,25 @@ class TestAllowedTools:
         assert server.url == "https://mcp.example/jira-p"
         assert server.allowed_tools == ["get_issue"]
 
-    def test_a_project_may_define_and_allow_its_own_server(self):
+    def test_a_project_server_is_reachable_only_from_that_project(self):
         config = _config(
-            projects={
-                "P": {
-                    "mcp_servers": {"wiki": {"url": "https://mcp.example/wiki"}},
-                    "agents": {REVIEWER: {"mcp_servers": ["wiki"]}},
-                }
-            },
+            projects={"P": {"mcp_servers": {"wiki": {"url": "https://mcp.example/wiki"}}}},
         )
 
         assert set(get_tool_settings(REVIEWER, config, "P").mcp_servers) == {"wiki"}
+        assert get_tool_settings(REVIEWER, config, "Q").mcp_servers == {}
+
+    def test_the_old_agent_lists_are_not_kept(self):
+        """Step tools in the agent definition are the allow list; config.toml has none."""
+        config = _config(agents={REVIEWER: {"tools": ["read_requirement"]}})
+
+        assert "tools" not in config.agents[REVIEWER].model_dump()
 
 
 class TestRefused:
-    def test_an_unknown_tool(self):
-        with pytest.raises(ValidationError, match="Unknown tools: read_everything"):
-            _config(agents={REVIEWER: {"tools": ["read_everything"]}})
-
-    def test_a_server_that_is_not_configured(self):
-        with pytest.raises(ValidationError, match="No MCP server is configured as jira"):
-            _config(agents={REVIEWER: {"mcp_servers": ["jira"]}})
-
     def test_a_project_server_without_a_url(self):
         with pytest.raises(ValidationError, match="needs a 'url'"):
             _config(projects={"P": {"mcp_servers": {"wiki": {"allowed_tools": ["x"]}}}})
-
-    def test_a_server_of_another_project(self):
-        with pytest.raises(ValidationError, match="No MCP server is configured as wiki"):
-            _config(
-                projects={
-                    "P": {"mcp_servers": {"wiki": {"url": "https://mcp.example/wiki"}}},
-                    "Q": {"agents": {REVIEWER: {"mcp_servers": ["wiki"]}}},
-                }
-            )
 
     @pytest.mark.parametrize("url", ["server.py", "file:///srv/mcp", "npx mcp-server", "https://"])
     def test_anything_but_an_http_url(self, url):
@@ -187,7 +158,7 @@ class TestStepTools:
             _config(prompts_dir=tmp_path)
 
     def test_the_built_in_definitions_name_only_known_tools(self):
-        """The reviewer's variant with tools loads without any tool being allowed."""
+        """The reviewer's variant with tools loads without any MCP server configured."""
         config = _config()
 
         assert config.agents[REVIEWER].enabled

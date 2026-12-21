@@ -740,6 +740,27 @@ describe('step chain', () => {
     expect(variantOf(cleared).step_models ?? {}).toEqual({})
   })
 
+  it('sets and clears the tools of a step and counts them as a change', () => {
+    const tooled = reduce(twoSteps, {
+      type: 'setStepTools',
+      variant: 'A',
+      step: 'step_1',
+      tools: ['read_requirement', 'jira', 'jira'],
+    })
+    expect(variantOf(tooled).step_tools).toEqual({ step_1: ['read_requirement', 'jira'] })
+    expect(changedFiles(twoSteps, tooled)).toContain('de/explainer/agent.yaml')
+    expect(isVariantDirty(twoSteps, variantOf(tooled))).toBe(true)
+
+    const cleared = reduce(tooled, {
+      type: 'setStepTools',
+      variant: 'A',
+      step: 'step_1',
+      tools: [],
+    })
+    expect(variantOf(cleared).step_tools ?? {}).toEqual({})
+    expect(changedFiles(twoSteps, cleared)).toEqual([])
+  })
+
   it('counts a step model or the step order as a change of the yaml', () => {
     const moved = reduce(twoSteps, { type: 'moveStep', variant: 'A', step: 'step_2', to: 0 })
     expect(changedFiles(twoSteps, moved)).toContain('de/explainer/agent.yaml')

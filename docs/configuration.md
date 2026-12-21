@@ -499,9 +499,7 @@ A disabled agent registers no HTTP endpoint at all, and is exempt from the start
 | `enabled`    | Boolean | Whether this agent is active. A disabled agent registers no endpoint. | For a new agent |
 | `agent_file` | String  | Path to the agent's [agent definition](prompts.md) (`agent.yaml`), relative to `prompts_dir/<language>/`. | For a new agent |
 | `args`       | Table   | Agent-specific arguments, see below.                        | No       |
-| `tools`      | List    | TestBench tools the agent's prompt steps may use, see [Tools and MCP servers](#tools-and-mcp-servers). Default: none. | No |
-| `mcp_servers` | List   | MCP servers, by their name under `mcp_servers`, the agent's prompt steps may use. Default: none. | No |
-| `max_requests` | Integer | Model requests per tool loop and item. Default: `10`. | No |
+| `max_requests` | Integer | Model requests per tool loop and item, see [Tools and MCP servers](#tools-and-mcp-servers). Default: `10`. | No |
 | `max_tool_calls` | Integer | Tool calls per tool loop and item. Default: `20`. | No |
 | `max_tool_result_chars` | Integer | A longer tool result is cut to this many characters. Default: `20000`. | No |
 
@@ -529,13 +527,11 @@ max_requirements = 20
 
 A prompt step can let the model read more context itself instead of getting only what the agent puts into the prompt. A step that names `tools` in the [agent definition](prompts.md#multi-step-variants) runs as a **tool loop**: the model is asked, calls tools, is asked again with their results, and so on until it answers. The tools only read. What the agent writes back to TestBench still comes from the step chain's answer.
 
-The operator decides what an agent may use. A step gets only those of its tools that the agent's block in `config.toml` allows; nothing is allowed by default. A step that names a tool the agent is not allowed runs without it, and the service log warns once. A step whose tools are all not allowed runs as a plain request.
+The agent definition decides what a step may use: a step gets exactly the tools it names, and a step without `tools` runs as a plain request. So only a step written for it, such as the reviewer's variant *Review with Context*, reads with tools. `config.toml` holds what the tools need: the MCP servers and the limits of the loops. A name that is neither a TestBench tool nor a configured MCP server stops the service when it loads the agent definition. A step naming a server that only another project defines runs without it in this project, and the service log warns once.
 
 ```toml
 # config.toml
 [testbench-ai-service.agents.test_case_set_reviewer]
-tools = ["read_test_case_set", "read_requirement", "read_test_theme", "list_sibling_test_case_sets"]
-mcp_servers = ["jira"]
 max_requests = 10      # model requests per tool loop and item
 max_tool_calls = 20    # tool calls per tool loop and item
 
@@ -566,7 +562,7 @@ The permissions are not checked when an agent starts. A user without one gets a 
 | `headers` | Table | Further HTTP headers, without secrets. | No |
 | `timeout` | Number | Seconds to wait for an answer. Default: `30`. | No |
 
-A server name uses lowercase letters, digits and `_`. Its bearer token comes from the environment, never from `config.toml`: `<PROJECT>_MCP_<SERVER>_TOKEN` for a project (the project name normalized as for API keys), then `MCP_<SERVER>_TOKEN`, e.g. `MCP_JIRA_TOKEN`. A request from the TestBench plugin cannot set MCP servers or tools.
+A server name uses lowercase letters, digits and `_`. Its bearer token comes from the environment, never from `config.toml`: `<PROJECT>_MCP_<SERVER>_TOKEN` for a project (the project name normalized as for API keys), then `MCP_<SERVER>_TOKEN`, e.g. `MCP_JIRA_TOKEN`. A request from the TestBench plugin cannot set MCP servers or tools. A prompt step uses a server by its name, e.g. `tools: ["read_requirement", "jira"]`.
 
 **Limits and failures.** A tool result longer than `max_tool_result_chars` is cut, with a note on its full length. A tool loop that reaches `max_requests` or `max_tool_calls` before the model answers fails the item, with the limit named in the job; the model is not asked to answer from what it has. An error the MCP server reports is shown to the model; any other error, such as an unreachable server, fails the item as any error in a step chain does.
 
@@ -588,7 +584,6 @@ Any global setting can be overridden per TestBench project. The project name mus
 | `agents.<key>.variant`    | String  | Prompt variant to use for this project instead of the agent definition's `default_variant`. |
 | `agents.<key>.agent_file` | String  | The project's fork of the agent definition, e.g. `"en/test_case_set_reviewer__car-configurator/agent.yaml"`. |
 | `agents.<key>.args`       | Table   | Agent arguments, merged over the global `args` key by key. |
-| `agents.<key>.tools`, `agents.<key>.mcp_servers` | List | The tools and MCP servers the agent may use in this project; replace the global lists. |
 | `agents.<key>.max_requests`, `max_tool_calls`, `max_tool_result_chars` | Integer | Tool loop limits for this project. |
 | `mcp_servers.<name>`      | Table   | Fields of an MCP server for this project, over the global ones. A server only this project has needs a `url`. |
 

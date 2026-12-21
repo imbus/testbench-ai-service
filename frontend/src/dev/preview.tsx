@@ -470,6 +470,9 @@ FIXTURES['/admin/api/prompts/en/generate_test_ideas'] = {
       step_models: {
         grouping: 'gpt-5-mini',
       },
+      step_tools: {
+        test_ideas: ['jira'],
+      },
     },
   ],
   agent_context_skeleton: {
@@ -479,6 +482,46 @@ FIXTURES['/admin/api/prompts/en/generate_test_ideas'] = {
   agent_context_sample: {},
 }
 FIXTURES['/admin/api/prompts/lint'] = { ok: true, errors: [] }
+
+FIXTURES['/admin/api/tools'] = {
+  tools: [
+    {
+      name: 'read_test_case_set',
+      kind: 'testbench',
+      permission: 'ReadTestCaseSetDetails',
+      allowed_tools: [],
+      projects: null,
+    },
+    {
+      name: 'list_sibling_test_case_sets',
+      kind: 'testbench',
+      permission: 'ReadTestThemeTree',
+      allowed_tools: [],
+      projects: null,
+    },
+    {
+      name: 'read_test_theme',
+      kind: 'testbench',
+      permission: 'ReadTestThemeDetails',
+      allowed_tools: [],
+      projects: null,
+    },
+    {
+      name: 'read_requirement',
+      kind: 'testbench',
+      permission: 'ReadTovRequirements',
+      allowed_tools: [],
+      projects: null,
+    },
+    {
+      name: 'jira',
+      kind: 'mcp',
+      permission: null,
+      allowed_tools: ['jira_search_issues', 'jira_get_issue'],
+      projects: null,
+    },
+  ],
+}
 // The agent definitions of both languages, for the Prompts list screenshot.
 const TREE_AGENTS: [
   string,

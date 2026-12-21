@@ -7,7 +7,7 @@ import type { Scope } from '../api/agents'
 import { ApiError } from '../api/client'
 import { useLintTemplate, usePlanPrompt, useSavePrompt } from '../api/mutations'
 import { agentContextOf, agentsUsingVariant, emptyMessage } from '../api/prompts'
-import { useConfig, usePromptDocument } from '../api/queries'
+import { useConfig, usePromptDocument, useTools } from '../api/queries'
 import type { LintError, PromptDocument, PromptMessageDoc, PromptVarDecl } from '../api/types'
 import type { CodeEditorHandle } from '../components/CodeEditor'
 import { Modal } from '../components/Modal'
@@ -230,7 +230,7 @@ function stepIssueText(t: TFunction, issue: StepIssue): string {
   return t(key, { step: issue.step, ref: issue.ref })
 }
 
-/** Whether step `step`'s name, model or place changed since the load. */
+/** Whether step `step`'s name, model, tools or place changed since the load. */
 function isStepDirty(
   original: PromptDocument,
   variant: PromptDocument['variants'][number],
@@ -240,7 +240,9 @@ function isStepDirty(
   if (!before?.steps?.[step]) return true
   return (
     stepNamesOf(before).indexOf(step) !== stepNamesOf(variant).indexOf(step) ||
-    before.step_models?.[step] !== variant.step_models?.[step]
+    before.step_models?.[step] !== variant.step_models?.[step] ||
+    JSON.stringify(before.step_tools?.[step] ?? []) !==
+      JSON.stringify(variant.step_tools?.[step] ?? [])
   )
 }
 
@@ -265,6 +267,7 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
 
   const document = usePromptDocument(docLang || undefined, agentKey || undefined)
   const config = useConfig()
+  const toolCatalogue = useTools()
   const save = useSavePrompt(docLang, agentKey)
   const plan = usePlanPrompt(docLang, agentKey)
   const lint = useLintTemplate()
@@ -1103,6 +1106,8 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
           <StepPane
             name={current.step}
             model={selectedVariantObj.step_models?.[current.step]}
+            tools={selectedVariantObj.step_tools?.[current.step] ?? []}
+            catalogue={toolCatalogue.data?.tools}
             messages={selectedVariantObj.steps[current.step]}
             position={selectedStepNames.indexOf(current.step)}
             count={selectedStepNames.length}
@@ -1115,6 +1120,10 @@ export function PromptEditor({ isAdmin }: { isAdmin: boolean }) {
             onModel={(model) => {
               pinActive()
               dispatch({ type: 'setStepModel', variant: variantName, step: current.step, model })
+            }}
+            onTools={(tools) => {
+              pinActive()
+              dispatch({ type: 'setStepTools', variant: variantName, step: current.step, tools })
             }}
             onOpenMessage={(index, pin) => open(stepTabOf(current.step, index), pin)}
           />

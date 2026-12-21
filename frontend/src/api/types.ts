@@ -320,6 +320,22 @@ export interface ModelCatalogue {
   providers: CatalogueProvider[]
 }
 
+/** A name a prompt step can give under `tools` (ADR 0006). */
+export interface CatalogueTool {
+  name: string
+  kind: 'testbench' | 'mcp'
+  /** The TestBench permission a TestBench tool's read needs. */
+  permission: string | null
+  /** An MCP server's tools the model may call, as `<server>_<tool>`. */
+  allowed_tools: string[]
+  /** The projects defining an MCP server of their own; null for a global one. */
+  projects: string[] | null
+}
+
+export interface ToolCatalogue {
+  tools: CatalogueTool[]
+}
+
 export interface ResolvedRoute {
   provider: string
   model: string

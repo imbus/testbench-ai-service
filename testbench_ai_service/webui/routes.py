@@ -69,6 +69,7 @@ from testbench_ai_service.webui.models import (
     RestartResponse,
     SessionResponse,
     StatusResponse,
+    ToolCatalogueResponse,
 )
 from testbench_ai_service.webui.multi_write import write_all
 from testbench_ai_service.webui.paths import join_path
@@ -94,6 +95,7 @@ from testbench_ai_service.webui.reload import hot_reload, restart_required
 from testbench_ai_service.webui.security import require_loopback
 from testbench_ai_service.webui.session import Session, SessionStore
 from testbench_ai_service.webui.status import build_status, read_token_usage
+from testbench_ai_service.webui.tool_catalogue import build_tool_catalogue
 from testbench_ai_service.webui.validate import validate_config_dict
 from testbench_ai_service.webui.write_lock import hold_write_lock
 
@@ -336,6 +338,19 @@ def read_agent_args(
     return AgentArgsResponse(
         agents={key: describe_agent_args(agent) for key, agent in config.agents.items()}
     )
+
+
+@router.get("/tools", response_model=ToolCatalogueResponse)
+def read_tool_catalogue(
+    _: Session = Depends(current_session),
+    config: AppConfig = Depends(get_app_config),
+) -> ToolCatalogueResponse:
+    """The tools and MCP servers a prompt step can name (ADR 0006).
+
+    Open to every console user, like the prompts it helps to read: it holds names and
+    permissions only, no server URL, header or token.
+    """
+    return build_tool_catalogue(config)
 
 
 @router.get("/prompts/{lang}/{agent}/meta", response_model=PromptMetaResponse)

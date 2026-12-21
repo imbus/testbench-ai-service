@@ -14,6 +14,7 @@ import type {
   PromptMeta,
   PromptTreeResponse,
   StatusResponse,
+  ToolCatalogue,
 } from './types'
 
 export function useStatus({ enabled = true }: { enabled?: boolean } = {}) {
@@ -139,6 +140,18 @@ export function useModels(project?: string, { enabled = true }: { enabled?: bool
     queryFn: () => apiFetch<ModelCatalogue>(`/models${query}`),
     staleTime: Infinity,
     enabled,
+  })
+}
+
+/**
+ * The TestBench tools and configured MCP servers a prompt step can name. They
+ * change only with the configuration, so they are not refetched on their own.
+ */
+export function useTools() {
+  return useQuery({
+    queryKey: ['tools'],
+    queryFn: () => apiFetch<ToolCatalogue>('/tools'),
+    staleTime: Infinity,
   })
 }
 

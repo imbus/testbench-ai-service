@@ -101,20 +101,24 @@ def tool_item(item: ToolItem) -> Iterator[None]:
         _item.reset(token)
 
 
-def allowed_step_tools(names: list[str], run: ToolRun) -> tuple[str, ...]:
-    """The tools of *names* the operator allows; the others are dropped with one warning."""
-    allowed = run.settings.allowed
-    dropped = [name for name in names if name not in allowed]
+def available_step_tools(names: list[str], run: ToolRun) -> tuple[str, ...]:
+    """The tools of *names* this project can reach; the others are dropped with one warning.
+
+    Loading the agent definition checked every name against the TestBench tools and all
+    configured MCP servers, so only a server another project defines can be missing here.
+    """
+    available = run.settings.available
+    dropped = [name for name in names if name not in available]
     for name in dropped:
         key = (run.context.agent_key, run.context.project_name, name)
         if key not in _warned:
             _warned.add(key)
             logger.warning(
-                "Agent '%s' in project '%s': a prompt step names the tool '%s', which "
-                "config.toml does not allow the agent; the step runs without it.",
+                "Agent '%s' in project '%s': a prompt step names the MCP server '%s', which "
+                "is not configured for this project; the step runs without it.",
                 *key,
             )
-    return tuple(name for name in names if name in allowed)
+    return tuple(name for name in names if name in available)
 
 
 def tool_run_active() -> bool:
@@ -126,12 +130,12 @@ def step_tools(names: list[str]) -> StepTools | None:
     """The tools a prompt step naming *names* gets, or ``None`` to run it as a plain call.
 
     Outside a tool run -- the console's prompt test, or an agent started without one --
-    and when none of the names is allowed, the step runs without tools.
+    and when none of the names is reachable in the project, the step runs without tools.
     """
     run = _run.get()
     if not names or run is None:
         return None
-    allowed = allowed_step_tools(names, run)
+    allowed = available_step_tools(names, run)
     if not allowed:
         return None
     # Imported here: the toolsets pull in the TestBench and MCP clients.

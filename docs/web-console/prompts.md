@@ -80,10 +80,19 @@ is, because that variant may have a step of the old name; the dialog names such
 files so you can adjust them by hand. **Rename only** leaves every reference
 alone.
 
-A step's `tools`, which make it a
-[tool loop](../configuration.md#tools-and-mcp-servers), are set in
-`agent.yaml`. The console does not edit them, but keeps them when it saves the
-variant, renames the step or moves it; removing the step removes them.
+Under **Tools** the step pane lists every TestBench tool, with the TestBench
+permission its read needs, and every MCP server configured in `config.toml`,
+with the server tools it allows. A switched-on tool makes the step a
+[tool loop](../configuration.md#tools-and-mcp-servers): the model reads more
+context itself before it answers, with the rights of the user who starts the
+agent. The pane then marks the step **tool loop**, and the tree shows a wrench
+with the number of tools next to it. The step gets exactly the tools switched
+on; nothing has to be allowed in `config.toml` as well. A name the service does
+not know, e.g. a server removed from `config.toml`, is listed too, so it can be
+switched off: the service would refuse the agent definition. A step's tools
+stay with it when the step is renamed or moved; removing the step removes them.
+
+![The tools of a step](images/prompt-step-tools.png)
 
 Each step has a **+ message** button for its messages. They open in the editor
 like any message and can be edited, moved, removed or moved into a template
