@@ -71,7 +71,7 @@ configures everything else in the browser — see the
 
 ## 5. Activate the plugins in the Testbench client
 
-To use the AI-service, you need the [plugins](../testbench-integration.md#ai-service-plugins-in-TestBench) in the Testbench client.
+To use the AI-service, you need the [plugins](../testbench-integration.md#ai-service-plugins-in-testbench) in the Testbench client.
 
 Select the plugin section in the Testbench and activate them for your use.
 

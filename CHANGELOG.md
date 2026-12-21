@@ -8,11 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [1.4.1][1.4.1] - 2026-12-21
+
+Fixes the wheel of 1.4.0, which shipped without the web console. The release binaries were not
+affected. No configuration changes are required.
+
+### Changed
+
+- The agent pages of the documentation name the TestBench plugin each agent needs, and start the
+  usage steps from that plugin. The Test Idea Generator's plugin exists from TestBench 5.0 on.
+- The custom agent page is now the last one in the agent documentation.
+
 ### Fixed
 
-- A fresh installation and the release binary no longer fail at startup with
-  `No module named 'httpx'`. `httpx` is now a declared dependency; current `openai` and
-  `anthropic` versions stopped installing it.
+- The wheel attached to a release contains the web console. It was built without it, so
+  `/admin` showed the "web console has not been built" page after `pip install`.
+- The progress of a job no longer jumps back to an older count while the Test Case Set Reviewer,
+  the Test Case Set Describer or the Defect Explainer ask the model about several items at once.
+- Without a built web console, an unknown path under `/admin/api` answers `404` instead of the
+  placeholder page.
+- Broken links to the TestBench plugin section in the quickstart and the configuration
+  walkthrough, and a placeholder that broke the documentation build.
 
 ## [1.4.0][1.4.0] - 2026-12-17
 
@@ -149,6 +165,8 @@ before upgrading, and back up `config.toml` and `prompts_dir` first.
   from starting. The file is now checked against the project's language.
 - A `port` outside 1 to 65535 is rejected when the configuration is validated instead of failing
   when the server binds.
+- A fresh installation no longer fails at startup with `No module named 'httpx'`. `httpx` is now
+  a declared dependency; current `openai` and `anthropic` versions stopped installing it.
 
 ### Security
 
@@ -305,3 +323,4 @@ Release for **TestBench 4.2**. The minimum TestBench version for the built-in ag
 [1.3.0]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.3.0
 [1.3.1]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.3.1
 [1.4.0]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.4.0
+[1.4.1]: https://github.com/imbus/testbench-ai-service/releases/tag/v1.4.1
