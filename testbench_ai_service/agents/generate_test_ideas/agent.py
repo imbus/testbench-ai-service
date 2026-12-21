@@ -67,6 +67,7 @@ from testbench_ai_service.models.testbench import (
     TestThemeNode,
     TestThemeSpecification,
 )
+from testbench_ai_service.tools.run import ToolItem, tool_item
 from testbench_ai_service.utils.agent import check_min_testbench_version
 from testbench_ai_service.utils.html_utils import strip_html_body_tags
 from testbench_ai_service.utils.i18n import get_translation
@@ -451,18 +452,20 @@ class RequirementAgent(Agent):
             StructuredOutputError: The answer was invalid even after the repair retry.
             Exception: Whatever a step of the chain raised.
         """
-        answer = await self.get_structured_ai_response(
-            llm_client,
-            context.llm_config,
-            context.prompt_config,
-            TestIdeaResult,
-            assemble_context(theme_context),
-            chain_steps=ChainSteps(
-                title=lambda step: _chain_step_title(context, step),
-                answer=_job_text(context, "answer"),
-                log_last=lambda result: _log_ideas(result, context),
-            ),
-        )
+        # The test theme the tools of a tool loop start from (ADR 0006).
+        with tool_item(ToolItem(test_theme_key=theme.base.key, test_theme_uid=theme.base.uniqueID)):
+            answer = await self.get_structured_ai_response(
+                llm_client,
+                context.llm_config,
+                context.prompt_config,
+                TestIdeaResult,
+                assemble_context(theme_context),
+                chain_steps=ChainSteps(
+                    title=lambda step: _chain_step_title(context, step),
+                    answer=_job_text(context, "answer"),
+                    log_last=lambda result: _log_ideas(result, context),
+                ),
+            )
         await current_job().progress(1, 1)
 
         await current_job().step(_job_text(context, "step.check"))

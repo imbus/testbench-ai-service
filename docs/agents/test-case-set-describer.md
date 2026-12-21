@@ -148,6 +148,14 @@ When authenticating with a **JWT token**, the token must also grant all of the f
    - If an error occurs, the previous description is restored.
    - The specification is unlocked afterwards — unless it was already locked before the run, in which case the lock is kept.
 
+## Description with context
+
+The variant *Description with Context* ("Beschreibung mit Kontext") writes the full description as a [tool loop](../configuration.md#tools-and-mcp-servers). Before it writes, the model reads from TestBench the test case set's linked requirements, its test theme and the other test case sets of the theme, so the description can say which requirements the test case set verifies and what it checks that its neighbours do not. It does not add steps the test case set does not have.
+
+It makes several AI requests per test case set, so it costs more than *Full Description*. Its reads also need `ReadTestThemeDetails` and `ReadTovRequirements`; they are not checked at the start, and without them the description is written without that context.
+
+The describer accepts the RM service arguments of the [Test Idea Generator](generate-test-ideas.md#agent-arguments) (`rm_service_url`, `rm_username`, `rm_password`, `rm_projects`). Only this variant uses them, to give the model the text of a linked requirement; without them it sees the requirement's name, version and status.
+
 ## Configuration
 
 ### Default configuration

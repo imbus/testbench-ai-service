@@ -311,6 +311,12 @@ When the agent runs again on the same theme, earlier test idea blocks are remove
 
 ---
 
+## Test ideas with context
+
+The variant *Test Ideas with Context* ("Testideen mit Kontext") runs the step that writes the test ideas as a [tool loop](../configuration.md#tools-and-mcp-servers). The prompt shows the existing test case sets below the theme only with their path and the first 300 characters of their description. In this variant the model lists them with `list_theme_test_case_sets` and reads one in full with `read_test_case_set` where it seems to cover an idea already, so it leaves that idea out or narrows it to what is not yet tested. The grouping step runs as before, and the requirements are still those assigned below the theme.
+
+It makes more AI requests per theme, so it costs more than *Test Ideas*.
+
 ## Configuration
 
 ### Registering the agent

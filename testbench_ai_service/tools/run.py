@@ -50,10 +50,21 @@ class ToolRun:
 
 @dataclass(frozen=True)
 class ToolItem:
-    """The item an agent is working on, which tools such as ``read_test_theme`` start from."""
+    """The item an agent is working on, which tools such as ``read_test_theme`` start from.
+
+    A test case set (describer, reviewer), a failed test case in its test case set with
+    the execution of the cycle (defect explainer), or a test theme (test idea generator).
+    A tool that needs what the item lacks tells the model so.
+    """
 
     test_case_set_key: str | None = None
     test_case_set_uid: str | None = None
+    #: The test case set's execution in the run's cycle, for its results.
+    execution_key: str | None = None
+    #: The test case the task is about, inside the test case set.
+    test_case_uid: str | None = None
+    test_theme_key: str | None = None
+    test_theme_uid: str | None = None
 
 
 @dataclass(frozen=True)

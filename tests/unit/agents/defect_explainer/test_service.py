@@ -20,8 +20,10 @@ from testbench_ai_service.models.testbench import (
     UserReference,
     VerdictStatus,
 )
+from testbench_ai_service.tools.run import ToolItem
 from testbench_ai_service.utils.agent import MIN_TESTBENCH_VERSION
 from testbench_ai_service.utils.i18n import load_translations
+from testbench_ai_service.utils.rm_service import RmServiceArgs
 from tests.unit.jobs.test_store import _create
 
 
@@ -289,6 +291,31 @@ class TestDefectExplainerRun:
             await self.service.run(_make_context(), MagicMock(), MagicMock(), item_ids)
             await self.handle.end("failed" if self.handle.failed else "succeeded")
         return ai, self.store.get("j1", "u1")
+
+    async def test_the_tools_start_from_the_failed_test_case_and_its_execution(self):
+        """A tool loop's tools read the failed test case's set and execution (ADR 0006)."""
+        from testbench_ai_service.tools import run as tool_run_module  # noqa: PLC0415
+
+        seen = []
+
+        async def answer(*_args, **_kwargs):
+            seen.append(tool_run_module._item.get())
+            return AgentResult(result="Cause.")
+
+        failed = {"TCS1": {"TC1": {"status": VerdictStatus.Fail, "error": "boom"}}}
+        await self._run(["TCS1"], failed, answer)
+
+        assert seen == [
+            ToolItem(
+                test_case_set_key="KTCS1",
+                test_case_set_uid="TCS1",
+                execution_key="EK1",
+                test_case_uid="TC1",
+            )
+        ]
+
+    def test_accepts_the_rm_service_args_for_requirement_texts(self):
+        assert DefectExplainer.ARGS_CLASS is RmServiceArgs
 
     async def test_explains_each_failed_test_case_in_three_steps(self):
         failed = {

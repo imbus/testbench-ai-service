@@ -26,3 +26,20 @@ variants:
         file: "short_description_system.jinja"
       - role: "user"
         file: "short_description_user.jinja"
+  - name: "Description with Context"
+    description: "The full description, for which the AI first reads the linked requirements, the test theme and the neighbouring test case sets from TestBench itself, so the description says what the test case set is for. Several AI requests per test case set, so it costs more than the full description."
+    model: "gpt-5.5"
+    steps:
+      - name: "description"
+        tools:
+          - "read_test_case_set"
+          - "read_requirement"
+          - "read_test_theme"
+          - "list_sibling_test_case_sets"
+        messages:
+          - role: "system"
+            file: "full_description_system.jinja"
+          - role: "system"
+            file: "context_tools_system.jinja"
+          - role: "user"
+            file: "full_description_user.jinja"

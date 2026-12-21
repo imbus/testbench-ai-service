@@ -55,3 +55,48 @@ variants:
             file: "testideen_system.jinja"
           - role: "user"
             file: "testideen_user.jinja"
+  - name: "Testideen mit Kontext"
+    description: "Die Testideen, für die die KI vorhandene Testfallsätze unter dem Thema vollständig in TestBench nachliest, wo einer eine Idee schon abzudecken scheint, damit die Ideen ergänzen, was noch nicht getestet ist. Mehr KI-Anfragen pro Thema, daher teurer als die Testideen."
+    model: "gpt-5.5"
+    vars:
+      test_case_template:
+        name: "Vorlage für die Testfallbeschreibung"
+        description: "Vorlage für die Beschreibung jedes erzeugten Testfalls: ihre Abschnitte, deren Bezeichnungen und Reihenfolge. Mit der Standardvorlage vorbelegt. Text in [eckigen Klammern] ist ein Hinweis, den das Modell durch Inhalt ersetzt; <spitze Klammern> kennzeichnen Parameter, die in den Schritten und Prüfungen stehen bleiben und im Abschnitt Testfälle ihre Werte bekommen. Ein leeres Feld führt zur selben Gliederung."
+        value_type: "text"
+        required: false
+        default_value: |-
+          Es soll geprüft werden, dass [was der Testfall prüft und warum das für die Anforderung wichtig ist, in ein oder zwei Sätzen].
+
+          Vorbedingungen
+          - [Zustand, in dem System, Konfiguration und Daten vor dem Test sein müssen]
+
+          Schritte
+          1. [fachlicher Testschritt]
+          2. [fachlicher Testschritt]
+
+          Prüfungen
+          - Prüfen, dass [beobachtbares Ergebnis, das die Anforderung verlangt]
+
+          [optional: weitere Schritte und Prüfungen, ein Paar je Abschnitt des Tests]
+
+          Testfälle [optional: nur wenn der Testfall mit mehreren Parameterwerten läuft]
+          1. <Parameter>: [Wert] <Parameter>: [Wert]
+          2. <Parameter>: [Wert] <Parameter>: [Wert]
+    steps:
+      - name: "gruppierung"
+        messages:
+          - role: "system"
+            file: "gruppierung_system.jinja"
+          - role: "user"
+            file: "gruppierung_user.jinja"
+      - name: "testideen"
+        tools:
+          - "list_theme_test_case_sets"
+          - "read_test_case_set"
+        messages:
+          - role: "system"
+            file: "testideen_system.jinja"
+          - role: "system"
+            file: "kontext_werkzeuge_system.jinja"
+          - role: "user"
+            file: "testideen_user.jinja"

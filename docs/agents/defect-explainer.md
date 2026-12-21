@@ -144,6 +144,20 @@ When authenticating with a **JWT token**, the token must also grant all of the f
 Unlike the other Agents, defect explanations require a `cycle_key` in the request. If `cycle_key` is not provided, the precheck fails with a `409 Conflict` response.
 :::
 
+## Explanation with context
+
+The variant *Explanation with Context* ("Erklärung mit Kontext") explains each failed test case as a [tool loop](../configuration.md#tools-and-mcp-servers). Before it explains, the model reads from TestBench:
+
+- with `read_execution_results`, how every test case of the test case set was executed in this cycle: verdict, defects and execution comment, the failed one marked;
+- the test case set's specification and test cases, and the linked requirement the failed step concerns;
+- if useful, the test theme.
+
+That tells a failure of the system under test from a problem of the test: one test case failing where the others pass with other parameter values points to those values; all failing in the same step points to that step. The answer stays one sentence, as for *Detailed Explanation*.
+
+It makes several AI requests per failed test case, so it costs more. Its reads also need `ReadTestThemeDetails` and `ReadTovRequirements`; they are not checked at the start, and without them the explanation is made without that context.
+
+The defect explainer accepts the RM service arguments of the [Test Idea Generator](generate-test-ideas.md#agent-arguments) (`rm_service_url`, `rm_username`, `rm_password`, `rm_projects`); only this variant uses them, for the text of a linked requirement.
+
 ## Configuration
 
 ### Default configuration

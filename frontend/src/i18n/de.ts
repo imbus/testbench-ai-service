@@ -385,6 +385,9 @@ export const de = {
   tool_list_sibling_test_case_sets: 'Listet die anderen Testfallsätze des Testthemas.',
   tool_read_test_theme: 'Liest das Testthema des Testfallsatzes.',
   tool_read_requirement: 'Liest eine mit dem Testfallsatz verknüpfte Anforderung.',
+  tool_read_execution_results:
+    'Liest Urteile und Ausführungskommentare aller Testfälle des Testfallsatzes im Zyklus.',
+  tool_list_theme_test_case_sets: 'Listet alle Testfallsätze unter dem Testthema, mit Schlüssel.',
   inlineMessage: 'inline',
   newVariantDefault: 'Neue Variante',
   addMessageShort: '+ Nachricht',

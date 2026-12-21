@@ -35,8 +35,10 @@ from testbench_ai_service.models.testbench import (
     ProjectRole,
     VerdictStatus,
 )
+from testbench_ai_service.tools.run import ToolItem, tool_item
 from testbench_ai_service.utils.agent import check_min_testbench_version
 from testbench_ai_service.utils.i18n import get_translation
+from testbench_ai_service.utils.rm_service import RmServiceArgs
 from testbench_ai_service.utils.testbench import (
     get_test_case_set_catalog,
     get_test_case_set_nodes,
@@ -53,6 +55,8 @@ class DefectExplainerAgentData(AgentData):
 
 class DefectExplainer(Agent):
     AGENT_DATA_CLASS = DefectExplainerAgentData
+    #: Only ``read_requirement`` of a tool loop uses them, for requirement texts.
+    ARGS_CLASS = RmServiceArgs
     REQUIRED_PERMISSIONS = frozenset(
         {
             PermissionWithCode.ReadOwnUserDetails,
@@ -343,13 +347,22 @@ class DefectExplainer(Agent):
             test_case_set.details.uniqueID,
             list(agent_data.keys()),
         )
-        explanation_response = await self.get_ai_response(
-            llm_client=llm_client,
-            llm_config=llm_config,
-            prompt_config=prompt_config,
-            agent_data=agent_data,
-            purpose=f"{test_case_set.details.uniqueID} / {failed_test_case}",
+        tcs = test_case_set.details
+        # The failed test case and its execution the tools of a tool loop start from (ADR 0006).
+        item = ToolItem(
+            test_case_set_key=tcs.key,
+            test_case_set_uid=tcs.uniqueID,
+            execution_key=tcs.exec.key if tcs.exec is not None else None,
+            test_case_uid=failed_test_case,
         )
+        with tool_item(item):
+            explanation_response = await self.get_ai_response(
+                llm_client=llm_client,
+                llm_config=llm_config,
+                prompt_config=prompt_config,
+                agent_data=agent_data,
+                purpose=f"{tcs.uniqueID} / {failed_test_case}",
+            )
 
         logger.debug(
             "AI explanation response for failed test case '%s' of test case set '%s':\n\t%s",

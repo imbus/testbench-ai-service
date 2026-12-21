@@ -383,6 +383,9 @@ export const en = {
   tool_list_sibling_test_case_sets: 'Lists the other test case sets of the test theme.',
   tool_read_test_theme: 'Reads the test theme of the test case set.',
   tool_read_requirement: 'Reads a requirement linked to the test case set.',
+  tool_read_execution_results:
+    'Reads the verdicts and execution comments of all test cases of the test case set in the cycle.',
+  tool_list_theme_test_case_sets: 'Lists every test case set below the test theme, with its key.',
   inlineMessage: 'inline',
   newVariantDefault: 'New variant',
   addMessageShort: '+ message',

@@ -323,3 +323,10 @@ class TestGetAiResponse:
         call_kwargs = llm_client.query_llm.call_args
         used_model = call_kwargs.kwargs.get("model") or call_kwargs.args[0]
         assert used_model == "fallback-model"
+
+
+def test_accepts_the_rm_service_args_for_requirement_texts():
+    """Only read_requirement of the variant with context uses them (ADR 0006)."""
+    from testbench_ai_service.utils.rm_service import RmServiceArgs  # noqa: PLC0415
+
+    assert TestCaseSetDescriber.ARGS_CLASS is RmServiceArgs

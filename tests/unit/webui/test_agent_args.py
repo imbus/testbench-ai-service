@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from pydantic import BaseModel, Field
 
+from testbench_ai_service.agents.base import Agent, AgentData
 from testbench_ai_service.agents.generate_test_ideas.model import RequirementAgentArgs
 from testbench_ai_service.models.agent import AgentArgs
 from testbench_ai_service.models.config import AgentConfig
@@ -118,9 +119,8 @@ class TestDescribeAgentArgs:
         assert "max_requirements" in _by_name(schema.fields)
 
     def test_an_agent_that_declares_no_args_has_no_fields(self):
-        schema = describe_agent_args(
-            _agent("testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber")
-        )
+        # Every built-in agent takes args by now, so a class of this module stands in.
+        schema = describe_agent_args(_agent(f"{__name__}.NoArgsAgent"))
 
         assert schema.available is True
         assert schema.fields == []
@@ -168,3 +168,15 @@ class TestRoute:
 
 def _by_name_dicts(fields):
     return {field["name"]: field for field in fields}
+
+
+class NoArgsAgent(Agent):
+    """An agent that keeps the base ``AgentArgs``, which has no fields."""
+
+    AGENT_DATA_CLASS = AgentData
+
+    async def precheck(self, context, conn):
+        raise NotImplementedError
+
+    async def run(self, context, conn, llm_client, item_ids):
+        raise NotImplementedError

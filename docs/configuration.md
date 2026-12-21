@@ -540,7 +540,7 @@ url = "https://mcp.example.internal/jira"
 allowed_tools = ["search_issues", "get_issue"]
 ```
 
-**TestBench tools.** They run on the TestBench connection of the user who started the agent, so the model never reads more than that user may. Where TestBench refuses a read or finds nothing, the model is told so and carries on.
+**TestBench tools.** They run on the TestBench connection of the user who started the agent, so the model never reads more than that user may. Where TestBench refuses a read or finds nothing, the model is told so and carries on. A tool starts from what the task is about: a test case set (Describer, Reviewer), a failed test case in its test case set and the cycle's execution (Defect Explainer), or a test theme (Test Idea Generator). A tool that needs something the task does not have, such as `read_execution_results` for the Reviewer, tells the model so.
 
 | Tool | Reads | TestBench permission |
 | ---- | ----- | -------------------- |
@@ -548,6 +548,8 @@ allowed_tools = ["search_issues", "get_issue"]
 | `list_sibling_test_case_sets` | The other test case sets of the current one's test theme: key, numbering, name. | `ReadTestThemeTree` |
 | `read_test_theme` | The test theme that contains the current test case set: name, numbering, specification. | `ReadTestThemeDetails` |
 | `read_requirement` | A requirement linked to the current test case set: name, version, status, priority, owner and, with an RM service, its text. | `ReadTovRequirements` |
+| `read_execution_results` | How every test case of the current test case set was executed in the run's cycle: verdict, execution status, tester, defects and execution comment, the test case the task is about marked as current. Only where the task is about an execution, as for the Defect Explainer. | `ReadTestCaseSetDetails` |
+| `list_theme_test_case_sets` | Every test case set below the current test theme, also in its sub-themes, with key, numbering and name. The current test theme is the one the task is about (Test Idea Generator) or the one containing the current test case set. | `ReadTestThemeTree` |
 
 The permissions are not checked when an agent starts. A user without one gets a result made without that data, and the job log shows the refused reads.
 

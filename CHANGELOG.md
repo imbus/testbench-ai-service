@@ -45,6 +45,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   permission each needs, and the configured MCP servers with their allowed tools, each with a
   switch; the tree marks steps with tools. The list comes from the new `GET /admin/api/tools`,
   which names servers but never their URL or headers.
+- **Variants with context for the other agents**: the Test Case Set Describer gets "Description
+  with Context" ("Beschreibung mit Kontext"), the Defect Explainer "Explanation with Context"
+  ("Erklärung mit Kontext"), the Test Idea Generator "Test Ideas with Context" ("Testideen mit
+  Kontext"). New TestBench tools `read_execution_results` (the verdicts and execution comments of
+  all test cases of the test case set in the cycle) and `list_theme_test_case_sets` (every test
+  case set below the test theme, with its key). The describer and the defect explainer accept the
+  RM service arguments for requirement texts.
 - **Test Case Set Reviewer: variant "Review with Context"** ("Prüfung mit Kontext") that reads
   linked requirements, the test theme and neighbouring test case sets with tools. The reviewer now accepts the RM service arguments (`rm_service_url`, ...) for requirement
   texts.

@@ -404,6 +404,24 @@ class TestHappyPath:
         ]
         assert "Test theme: Discounts" in agent_data["existing_tests"]
 
+    async def test_the_tools_start_from_the_triggered_theme(self, wired, monkeypatch):
+        """A tool loop's tools read the theme and the test case sets below it (ADR 0006)."""
+        from testbench_ai_service.tools import run as tool_run_module  # noqa: PLC0415
+
+        ask = RequirementAgent.get_structured_ai_response
+        seen = []
+
+        async def watching(self, *args, **kwargs):
+            seen.append(tool_run_module._item.get())
+            return await ask(self, *args, **kwargs)
+
+        monkeypatch.setattr(RequirementAgent, "get_structured_ai_response", watching)
+
+        await _run()
+
+        assert [(item.test_theme_key, item.test_theme_uid) for item in seen] == [("k-s1", "TT-1")]
+        assert seen[0].test_case_set_key is None
+
     async def test_tells_the_model_which_test_case_sets_cover_a_requirement(self, wired):
         wired.nodes = [_test_case_set_node("tcs-1", "Rebate")]
         wired.test_case_set_details = {

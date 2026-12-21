@@ -72,6 +72,12 @@ answer through the existing write-back templates. The Test Case Set Reviewer is 
   `LLMClient` custom client cannot run tools: a step with tools on such a model fails with a
   clear message. All TestBench calls of a run's loops share one limit on concurrent requests.
 
+- **Every agent gets its tools where they make sense, as a variant of its own.** A tool
+  starts from what the task is about: a test case set, a failed test case in its test case
+  set with the cycle's execution, or a test theme. A tool that needs something the task lacks
+  tells the model so instead of being refused when the definition is loaded. The standard
+  variants keep running without tools; the "with context" variants cost more.
+
 ## Considered Options
 
 - **The operator allows tools per agent in `config.toml`, a step gets the intersection.** The

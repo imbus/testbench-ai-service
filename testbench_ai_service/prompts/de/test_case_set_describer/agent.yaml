@@ -27,3 +27,20 @@ variants:
         file: "kurzbeschreibung_system.jinja"
       - role: "user"
         file: "kurzbeschreibung_user.jinja"
+  - name: "Beschreibung mit Kontext"
+    description: "Die vollständige Beschreibung, für die die KI zuerst die verknüpften Anforderungen, das Testthema und die benachbarten Testfallsätze selbst in TestBench nachliest, damit die Beschreibung sagt, wozu der Testfallsatz da ist. Mehrere KI-Anfragen pro Testfallsatz, daher teurer als die vollständige Beschreibung."
+    model: "gpt-5.5"
+    steps:
+      - name: "beschreibung"
+        tools:
+          - "read_test_case_set"
+          - "read_requirement"
+          - "read_test_theme"
+          - "list_sibling_test_case_sets"
+        messages:
+          - role: "system"
+            file: "vollstaendige_beschreibung_system.jinja"
+          - role: "system"
+            file: "kontext_werkzeuge_system.jinja"
+          - role: "user"
+            file: "vollstaendige_beschreibung_user.jinja"

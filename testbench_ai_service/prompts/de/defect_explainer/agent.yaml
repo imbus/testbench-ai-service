@@ -25,3 +25,26 @@ variants:
         file: "detaillierte_erklaerung_system.jinja"
       - role: "user"
         file: "detaillierte_erklaerung_user.jinja"
+  - name: "Erklärung mit Kontext"
+    description: "Die detaillierte Erklärung, für die die KI zuerst selbst in TestBench nachliest, wie die anderen Testfälle des Testfallsatzes ausgeführt wurden, was der Testfallsatz prüft und welche Anforderungen verknüpft sind, um einen Fehler des Systems von einem Problem des Tests zu unterscheiden. Mehrere KI-Anfragen pro fehlgeschlagenem Testfall, daher teurer als die detaillierte Erklärung."
+    model: "gpt-5.5"
+    vars:
+      validate_output:
+        name: "Output Validierung"
+        description: "Wenn aktiviert, führt das Modell vor der Ausgabe eine Selbstprüfung durch, um sicherzustellen, dass die Ausgabe genau ein Klartext-Satz ohne technische Begriffe ist."
+        value_type: "boolean"
+        required: false
+    steps:
+      - name: "erklaerung"
+        tools:
+          - "read_execution_results"
+          - "read_test_case_set"
+          - "read_requirement"
+          - "read_test_theme"
+        messages:
+          - role: "system"
+            file: "detaillierte_erklaerung_system.jinja"
+          - role: "system"
+            file: "kontext_werkzeuge_system.jinja"
+          - role: "user"
+            file: "detaillierte_erklaerung_user.jinja"

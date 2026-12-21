@@ -48,9 +48,20 @@ def get_project_name(conn: TBConnection, project_key: str) -> str:
 
 
 def get_test_case_set_details(
-    conn: TBConnection, project_key: str, test_case_set_key: str
+    conn: TBConnection,
+    project_key: str,
+    test_case_set_key: str,
+    execution_key: str | None = None,
 ) -> TestCaseSetDetails:
-    tcs_dict = conn.get_project_test_case_set(project_key, test_case_set_key)
+    """The test case set; with *execution_key*, with that execution's results."""
+    # Without an execution, the call every agent made before: no execution_key at all.
+    tcs_dict = (
+        conn.get_project_test_case_set(project_key, test_case_set_key)
+        if execution_key is None
+        else conn.get_project_test_case_set(
+            project_key, test_case_set_key, execution_key=execution_key
+        )
+    )
     return TestCaseSetDetails.model_validate(tcs_dict)
 
 

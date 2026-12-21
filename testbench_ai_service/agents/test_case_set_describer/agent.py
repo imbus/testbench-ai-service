@@ -31,6 +31,7 @@ from testbench_ai_service.models.testbench import (
 from testbench_ai_service.utils.agent import check_min_testbench_version
 from testbench_ai_service.utils.html_utils import strip_html_body_tags
 from testbench_ai_service.utils.i18n import get_translation
+from testbench_ai_service.utils.rm_service import RmServiceArgs
 from testbench_ai_service.utils.testbench import (
     get_locked_spec_uids,
     get_test_case_set_catalog,
@@ -51,6 +52,8 @@ class TestCaseSetDescriberAgentData(AgentData):
 
 class TestCaseSetDescriber(Agent):
     AGENT_DATA_CLASS = TestCaseSetDescriberAgentData
+    #: Only ``read_requirement`` of a tool loop uses them, for requirement texts.
+    ARGS_CLASS = RmServiceArgs
     REQUIRED_PERMISSIONS = frozenset(
         {
             PermissionWithCode.ReadOwnUserDetails,

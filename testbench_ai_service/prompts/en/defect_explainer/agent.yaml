@@ -25,3 +25,26 @@ variants:
         file: "detailed_explanation_system.jinja"
       - role: "user"
         file: "detailed_explanation_user.jinja"
+  - name: "Explanation with Context"
+    description: "The detailed explanation, for which the AI first reads from TestBench itself how the other test cases of the test case set were executed, what the test case set checks and the linked requirements, to tell a failure of the system from a problem of the test. Several AI requests per failed test case, so it costs more than the detailed explanation."
+    model: "gpt-5.5"
+    vars:
+      validate_output:
+        name: "Validate Output"
+        description: "When enabled, the model performs a self-check before returning the result to ensure the output is exactly one plain-text sentence without technical terms."
+        value_type: "boolean"
+        required: false
+    steps:
+      - name: "explanation"
+        tools:
+          - "read_execution_results"
+          - "read_test_case_set"
+          - "read_requirement"
+          - "read_test_theme"
+        messages:
+          - role: "system"
+            file: "detailed_explanation_system.jinja"
+          - role: "system"
+            file: "context_tools_system.jinja"
+          - role: "user"
+            file: "detailed_explanation_user.jinja"

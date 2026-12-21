@@ -153,10 +153,12 @@ async def read_test_case_set(ctx: RunContext[ToolDeps], key: str | None = None) 
     test sequence and the keys of its linked requirements.
 
     Args:
-        key: The test case set's key, e.g. from list_sibling_test_case_sets. Leave it out
-            for the test case set the task is about.
+        key: The test case set's key, e.g. from list_sibling_test_case_sets or from the
+            task. Leave it out for the test case set the task is about.
     """
     if key is None:
+        if ctx.deps.item.test_case_set_key is None:
+            return "The task is not about one test case set: give the key of a test case set."
         key, _ = _require_item(ctx)
     details = await _details(ctx, key)
     data = details.model_dump(
@@ -185,10 +187,15 @@ async def list_sibling_test_case_sets(ctx: RunContext[ToolDeps]) -> str:
     return _json(siblings)
 
 
-@_answers
-async def read_test_theme(ctx: RunContext[ToolDeps]) -> str:
-    """Read the test theme that contains the test case set the task is about: its
-    name, numbering and specification."""
+async def _theme_node(ctx: RunContext[ToolDeps]) -> Any:
+    """The task's own test theme, or the one that contains its test case set."""
+    item = ctx.deps.item
+    if item.test_theme_uid is not None:
+        elements = _elements(await _structure(ctx))
+        theme = next((n for n in elements if n.base.uniqueID == item.test_theme_uid), None)
+        if theme is None:
+            raise _Answer("The current test theme is not in the test structure.")
+        return theme
     own, elements = await _own_node(ctx)
     theme = next(
         (
@@ -199,7 +206,15 @@ async def read_test_theme(ctx: RunContext[ToolDeps]) -> str:
         None,
     )
     if theme is None:
-        return "The current test case set is not inside a test theme."
+        raise _Answer("The current test case set is not inside a test theme.")
+    return theme
+
+
+@_answers
+async def read_test_theme(ctx: RunContext[ToolDeps]) -> str:
+    """Read the test theme the task is about, or the one that contains the test case set
+    the task is about: its name, numbering and specification."""
+    theme = await _theme_node(ctx)
     context = ctx.deps.run.context
     details = await _testbench(
         ctx,
@@ -272,8 +287,81 @@ async def read_requirement(ctx: RunContext[ToolDeps], key: str) -> str:
     return _json(data)
 
 
+@_answers
+async def list_theme_test_case_sets(ctx: RunContext[ToolDeps]) -> str:
+    """List every test case set below the test theme the task is about, also in its
+    sub-themes, with key, numbering and name; read one with read_test_case_set."""
+    theme = await _theme_node(ctx)
+    elements = _elements(await _structure(ctx))
+    by_key = {node.base.key: node for node in elements}
+
+    def below_theme(node: Any) -> bool:
+        parent = by_key.get(node.base.parentKey)
+        while parent is not None:
+            if parent.base.key == theme.base.key:
+                return True
+            parent = by_key.get(parent.base.parentKey)
+        return False
+
+    found = [
+        {"key": node.base.key, "numbering": node.base.numbering, "name": node.base.name}
+        for node in elements
+        if _is_test_case_set(node) and below_theme(node)
+    ]
+    if not found:
+        return "The test theme has no test case sets below it."
+    return _json(found)
+
+
+@_answers
+async def read_execution_results(ctx: RunContext[ToolDeps]) -> str:
+    """Read how every test case of the test case set the task is about was executed in
+    this test cycle: verdict, execution status, tester, defects and execution comment.
+    The test case the task is about is marked as current."""
+    key, _ = _require_item(ctx)
+    item = ctx.deps.item
+    if item.execution_key is None:
+        return "The task is not about an execution in a test cycle, so there are no results."
+    context = ctx.deps.run.context
+    details = await _testbench(
+        ctx,
+        f"The execution of test case set '{key}'",
+        lambda: get_test_case_set_details(
+            ctx.deps.run.conn, context.project_key, key, execution_key=item.execution_key
+        ),
+    )
+    results = []
+    for case in details.testCases:
+        entry: dict[str, Any] = {"uniqueID": case.uniqueID, "index": case.index}
+        if case.uniqueID == item.test_case_uid:
+            entry["current"] = True
+        if case.exec is None:
+            entry["executed"] = False
+        else:
+            entry |= {
+                "verdict": case.exec.verdict,
+                "execStatus": case.exec.execStatus,
+                "status": case.exec.status,
+                "tester": case.exec.tester.name if case.exec.tester else None,
+                "defects": case.exec.defects,
+                "comment": _text(case.exec.comments),
+            }
+        results.append(entry)
+    data: dict[str, Any] = {"testCases": results}
+    if details.exec is not None and details.exec.comments:
+        data["comment"] = _text(details.exec.comments)
+    return _json(data)
+
+
 #: Every TestBench tool, by its function name; ``names.TESTBENCH_TOOLS`` lists the same.
 TESTBENCH_TOOLSET: FunctionToolset[ToolDeps] = FunctionToolset(
-    [read_test_case_set, list_sibling_test_case_sets, read_test_theme, read_requirement],
+    [
+        read_test_case_set,
+        list_sibling_test_case_sets,
+        read_test_theme,
+        read_requirement,
+        read_execution_results,
+        list_theme_test_case_sets,
+    ],
     docstring_format="google",
 )

@@ -15,11 +15,15 @@ const TOOL_DESCRIPTIONS: Record<
   | 'tool_list_sibling_test_case_sets'
   | 'tool_read_test_theme'
   | 'tool_read_requirement'
+  | 'tool_read_execution_results'
+  | 'tool_list_theme_test_case_sets'
 > = {
   read_test_case_set: 'tool_read_test_case_set',
   list_sibling_test_case_sets: 'tool_list_sibling_test_case_sets',
   read_test_theme: 'tool_read_test_theme',
   read_requirement: 'tool_read_requirement',
+  read_execution_results: 'tool_read_execution_results',
+  list_theme_test_case_sets: 'tool_list_theme_test_case_sets',
 }
 
 /** Why `name` cannot be a step name next to `otherNames`, or null if it can. */

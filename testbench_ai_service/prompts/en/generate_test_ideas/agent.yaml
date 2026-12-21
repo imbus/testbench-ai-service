@@ -55,3 +55,48 @@ variants:
             file: "test_ideas_system.jinja"
           - role: "user"
             file: "test_ideas_user.jinja"
+  - name: "Test Ideas with Context"
+    description: "The test ideas, for which the AI reads the existing test case sets below the theme in full from TestBench where one seems to cover an idea already, so the ideas add what is not yet tested. More AI requests per theme, so it costs more than the test ideas."
+    model: "gpt-5.5"
+    vars:
+      test_case_template:
+        name: "Test case description template"
+        description: "Template for the description of each generated test case: its sections, their labels and order. Prefilled with the default template. Text in [square brackets] is a hint the model replaces by content; <angle brackets> mark parameters, which stay in the steps and checks and get their values in the section Test Cases. An empty field falls back to the same structure."
+        value_type: "text"
+        required: false
+        default_value: |-
+          It should be tested that [what the test case checks and why it matters, in one or two sentences].
+
+          Preconditions
+          - [state the system, its configuration and its data must be in before the test]
+
+          Steps
+          1. [high-level test step]
+          2. [high-level test step]
+
+          Checks
+          - Check that [observable result the requirement demands]
+
+          [optional: further Steps and Checks, one pair per stage of the test]
+
+          Test Cases [optional: only if the test case runs with several parameter values]
+          1. <parameter>: [value] <parameter>: [value]
+          2. <parameter>: [value] <parameter>: [value]
+    steps:
+      - name: "grouping"
+        messages:
+          - role: "system"
+            file: "grouping_system.jinja"
+          - role: "user"
+            file: "grouping_user.jinja"
+      - name: "test_ideas"
+        tools:
+          - "list_theme_test_case_sets"
+          - "read_test_case_set"
+        messages:
+          - role: "system"
+            file: "test_ideas_system.jinja"
+          - role: "system"
+            file: "context_tools_system.jinja"
+          - role: "user"
+            file: "test_ideas_user.jinja"

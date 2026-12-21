@@ -13,6 +13,8 @@ TESTBENCH_TOOL_PERMISSIONS: dict[str, str] = {
     "list_sibling_test_case_sets": "ReadTestThemeTree",
     "read_test_theme": "ReadTestThemeDetails",
     "read_requirement": "ReadTovRequirements",
+    "read_execution_results": "ReadTestCaseSetDetails",
+    "list_theme_test_case_sets": "ReadTestThemeTree",
 }
 
 TESTBENCH_TOOLS: frozenset[str] = frozenset(TESTBENCH_TOOL_PERMISSIONS)
