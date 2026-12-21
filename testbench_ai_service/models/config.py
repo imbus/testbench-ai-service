@@ -83,6 +83,15 @@ class LLMConfig(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
+    def _validate_provider_auth_methods(self) -> None:
+        from testbench_ai_service.llm.pydantic_ai import provider_auth_method  # noqa: PLC0415
+
+        for name in self.providers or {}:
+            try:
+                provider_auth_method(self.providers, name)
+            except ValueError as e:
+                raise_field_validation_error(self, ("providers", name, "auth_method"), e)
+
     @model_validator(mode="after")
     def validate_config(self):
         if (
@@ -96,6 +105,8 @@ class LLMConfig(BaseModel):
                     "'auth_method = entra_id' is only supported for provider 'azure_openai'."
                 ),
             )
+
+        self._validate_provider_auth_methods()
 
         if self.provider == LLMProvider.CUSTOM:
             try:

@@ -14,7 +14,11 @@ from testbench_ai_service.jobs.models import JobDetail, JobStatus, JobSummary
 from testbench_ai_service.jobs.store import JobStore, get_job_store
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider
 from testbench_ai_service.llm.factory import LLMFactory
-from testbench_ai_service.llm.pydantic_ai import api_key_env_names, model_provider
+from testbench_ai_service.llm.pydantic_ai import (
+    api_key_env_names,
+    model_provider,
+    provider_auth_method,
+)
 from testbench_ai_service.log import get_log_level_int, log_context, logger
 from testbench_ai_service.models.config import LLMConfig
 from testbench_ai_service.models.logging import LogLevel
@@ -798,8 +802,21 @@ def _credential_values(provider: LLMProvider, project: str | None, model: str) -
     return [value for value in candidates if value]
 
 
+def _uses_entra_id(provider: LLMProvider, llm_config: LLMConfig, model: str) -> bool:
+    """Whether this run authenticates via Entra ID, directly or through pydantic-ai's Azure."""
+    if provider is LLMProvider.PYDANTIC_AI:
+        try:
+            auth_method = provider_auth_method(llm_config.providers, model_provider(model))
+        except ValueError:
+            return False
+        return auth_method == AzureAuthMethod.ENTRA_ID
+    return (
+        provider is LLMProvider.AZURE_OPENAI and llm_config.auth_method == AzureAuthMethod.ENTRA_ID
+    )
+
+
 def _provider_error_detail(
-    exc: Exception, provider: LLMProvider, llm_config: LLMConfig, secrets: list[str]
+    exc: Exception, provider: LLMProvider, llm_config: LLMConfig, secrets: list[str], *, model: str
 ) -> str:
     """What a failed provider call may say back to the operator (design D9/§6).
 
@@ -816,7 +833,7 @@ def _provider_error_detail(
     the log, where the caller has already recorded the full exception with
     ``exc_info``.
     """
-    if provider is LLMProvider.AZURE_OPENAI and llm_config.auth_method == AzureAuthMethod.ENTRA_ID:
+    if _uses_entra_id(provider, llm_config, model):
         return (
             f"{type(exc).__name__}: the provider's message was suppressed because this "
             "request authenticates via Entra ID, which yields a credential object rather "
@@ -891,7 +908,9 @@ async def run_prompt_test(
                 logger.error("Prompt test run failed: %r", e, exc_info=True)
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=_provider_error_detail(e, provider, llm_config, secrets),
+                    detail=_provider_error_detail(
+                        e, provider, llm_config, secrets, model=body.model
+                    ),
                 ) from e
 
     return PromptTestResponse(

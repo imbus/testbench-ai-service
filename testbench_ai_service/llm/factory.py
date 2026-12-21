@@ -11,7 +11,13 @@ from testbench_ai_service.llm.azure_auth import (
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMClient, LLMProvider, RoutingFamily
 from testbench_ai_service.llm.credentials import get_api_key, get_project_api_key, uses_entra_id
 from testbench_ai_service.llm.openai import AzureOpenAIClient, OpenAIClient
-from testbench_ai_service.llm.pydantic_ai import PydanticAIClient, api_key_env_names, model_provider
+from testbench_ai_service.llm.pydantic_ai import (
+    PydanticAIClient,
+    api_key_env_names,
+    model_provider,
+    provider_auth_method,
+    resolve_provider_entra_credentials,
+)
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.config import LLMConfig, resolved_extra_models
 from testbench_ai_service.utils.import_utils import load_class_from_path
@@ -102,7 +108,13 @@ class LLMFactory:
         if provider == LLMProvider.PYDANTIC_AI:
             if model is None:
                 return False
-            return bool(os.getenv(api_key_env_names(model_provider(model), project_name)[0]))
+            prefix = model_provider(model)
+            try:
+                if provider_auth_method(config.providers, prefix) == AzureAuthMethod.ENTRA_ID:
+                    return resolve_provider_entra_credentials(project_name)[1]
+            except Exception:
+                return False
+            return bool(os.getenv(api_key_env_names(prefix, project_name)[0]))
         try:
             return self._get_project_credential(project_name, provider, config) is not None
         except Exception:

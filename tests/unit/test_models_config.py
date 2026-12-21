@@ -120,3 +120,27 @@ class TestExtraModelStandalone:
     def test_requires_both_fields(self):
         with pytest.raises(ValidationError):
             ExtraModel(provider="openai")
+
+
+class TestProvidersAuthMethod:
+    def test_entra_id_for_pydantic_ai_azure_is_accepted(self):
+        config = LLMConfig(
+            provider=LLMProvider.PYDANTIC_AI,
+            providers={"azure": {"auth_method": "entra_id"}},
+        )
+
+        assert config.providers == {"azure": {"auth_method": "entra_id"}}
+
+    def test_entra_id_for_another_provider_is_rejected(self):
+        with pytest.raises(ValidationError, match="not supported for provider 'openai'"):
+            LLMConfig(
+                provider=LLMProvider.PYDANTIC_AI,
+                providers={"openai": {"auth_method": "entra_id"}},
+            )
+
+    def test_unknown_auth_method_is_rejected(self):
+        with pytest.raises(ValidationError, match="Unknown 'auth_method' 'oauth'"):
+            LLMConfig(
+                provider=LLMProvider.PYDANTIC_AI,
+                providers={"azure": {"auth_method": "oauth"}},
+            )

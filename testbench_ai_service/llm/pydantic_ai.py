@@ -22,7 +22,13 @@ from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage, RunUsage
 
+from testbench_ai_service.llm.azure_auth import (
+    EntraIdCredentials,
+    create_token_provider,
+    resolve_entra_credentials,
+)
 from testbench_ai_service.llm.base import (
+    AzureAuthMethod,
     LLMClient,
     LLMResult,
     StructuredResult,
@@ -49,6 +55,9 @@ _KEY_TYPES = {
     "openai-responses": "openai",
     "azure": "azure_openai",
 }
+
+# Provider prefixes that can authenticate via Microsoft Entra ID instead of an API key.
+ENTRA_ID_PROVIDERS = frozenset({"azure"})
 
 # What providers call the reasoning part of the output tokens in their usage details.
 _REASONING_DETAILS = ("reasoning_tokens", "thoughts_tokens", "thinking_tokens")
@@ -83,6 +92,53 @@ def model_provider(model: str) -> str:
     return model.split(":", 1)[0]
 
 
+def provider_auth_method(
+    providers: dict[str, dict[str, Any]] | None, provider_name: str
+) -> AzureAuthMethod:
+    """
+    Return how ``provider_name`` authenticates, from its 'auth_method' in ``providers``.
+
+    Raises:
+        ValueError: If 'auth_method' is unknown, or 'entra_id' for a provider
+            other than those in ``ENTRA_ID_PROVIDERS``.
+    """
+    value = (providers or {}).get(provider_name, {}).get("auth_method", AzureAuthMethod.API_KEY)
+    try:
+        auth_method = AzureAuthMethod(value)
+    except ValueError:
+        allowed = ", ".join(f"'{method.value}'" for method in AzureAuthMethod)
+        raise ValueError(
+            f"Unknown 'auth_method' '{value}' for provider '{provider_name}'. Allowed: {allowed}."
+        ) from None
+    if auth_method == AzureAuthMethod.ENTRA_ID and provider_name not in ENTRA_ID_PROVIDERS:
+        allowed = ", ".join(f"'{name}'" for name in sorted(ENTRA_ID_PROVIDERS))
+        raise ValueError(
+            f"'auth_method = entra_id' is not supported for provider '{provider_name}'. "
+            f"Only for: {allowed}."
+        )
+    return auth_method
+
+
+def resolve_provider_entra_credentials(
+    project_name: str | None,
+) -> tuple[EntraIdCredentials, bool]:
+    """
+    Return the Entra ID credentials for a project, and whether they are its own.
+
+    A project without credentials of its own uses the global ones.
+
+    Raises:
+        ValueError: If the credentials are partially set, or no global ones exist.
+    """
+    if project_name is not None:
+        credentials = resolve_entra_credentials(project_name)
+        if credentials is not None:
+            return credentials, True
+    credentials = resolve_entra_credentials(None)
+    assert credentials is not None  # the global lookup raises instead
+    return credentials, False
+
+
 class PydanticAIClient(LLMClient):
     """Generic LLM client for every provider pydantic-ai supports.
 
@@ -99,6 +155,11 @@ class PydanticAIClient(LLMClient):
     used: '{PROJECT}_{TYPE}_API_KEY' first if a project is set, then
     '{TYPE}_API_KEY', where TYPE is ``api_key_env_stem(prefix)``. Without a key
     the provider falls back to its own defaults (e.g. an Ollama without auth).
+
+    Azure can authenticate via Microsoft Entra ID instead, with
+    ``auth_method = "entra_id"`` in its provider config. The service principal
+    then comes from '{PROJECT}_AZURE_TENANT_ID' / '_CLIENT_ID' / '_CLIENT_SECRET',
+    or the same names without the project prefix.
 
     Providers are created lazily on first use and reused afterwards, also by the
     per-request copies from ``with_request_config``.
@@ -120,6 +181,9 @@ class PydanticAIClient(LLMClient):
         self.providers = self._without_api_keys(providers or {})
         self.settings = self._build_settings(settings, timeout, max_retries)
         self._provider_cache: dict[str, Provider[Any]] = {}
+        # Clients and credentials built here for a provider, which the provider
+        # does not close itself. Shared with the per-request copies like the cache.
+        self._owned_resources: list[Any] = []
 
     @staticmethod
     def _build_settings(
@@ -176,9 +240,16 @@ class PydanticAIClient(LLMClient):
                 return api_key
         return None
 
+    def uses_entra_id(self, provider_name: str) -> bool:
+        """Whether ``provider_name`` authenticates via Entra ID instead of an API key."""
+        return provider_auth_method(self.providers, provider_name) == AzureAuthMethod.ENTRA_ID
+
     def provider_args(self, provider_name: str) -> dict[str, Any]:
         """Return the constructor kwargs for ``provider_name``, with its key from env."""
         args = dict(self.providers.get(provider_name, {}))
+        args.pop("auth_method", None)
+        if self.uses_entra_id(provider_name):
+            return args
         api_key = self._find_api_key(provider_name)
         if api_key:
             provider_cls = infer_provider_class(provider_name)
@@ -189,6 +260,9 @@ class PydanticAIClient(LLMClient):
     def _get_provider(self, provider_name: str) -> Provider[Any]:
         """Build the provider with its configured kwargs, cached per name."""
         if provider_name not in self._provider_cache:
+            if self.uses_entra_id(provider_name):
+                self._provider_cache[provider_name] = self._create_entra_id_provider(provider_name)
+                return self._provider_cache[provider_name]
             provider_cls = infer_provider_class(provider_name)
             args = self.provider_args(provider_name)
             try:
@@ -205,6 +279,31 @@ class PydanticAIClient(LLMClient):
                 raise
             self._provider_cache[provider_name] = provider
         return self._provider_cache[provider_name]
+
+    def _create_entra_id_provider(self, provider_name: str) -> Provider[Any]:
+        """Build an Azure provider whose client fetches Entra ID tokens for each request."""
+        # Imported here like azure-identity in 'create_token_provider': only Entra ID needs it.
+        from openai import AsyncAzureOpenAI  # noqa: PLC0415
+
+        credentials, _ = resolve_provider_entra_credentials(self.project_name)
+        args = self.provider_args(provider_name)
+        credential, token_provider = create_token_provider(credentials)
+        try:
+            openai_client = AsyncAzureOpenAI(**args, azure_ad_token_provider=token_provider)
+            provider = infer_provider_class(provider_name)(openai_client=openai_client)
+        except BaseException:
+            self._owned_resources.append(credential)
+            raise
+        self._owned_resources.extend([openai_client, credential])
+        logger.info(
+            "Provider '%s' at '%s' authenticates via Entra ID (tenant '%s', client '%s')%s.",
+            provider_name,
+            args.get("azure_endpoint", "AZURE_OPENAI_ENDPOINT"),
+            credentials.tenant_id,
+            credentials.client_id,
+            f" for project '{self.project_name}'" if self.project_name else "",
+        )
+        return provider
 
     def get_model(self, model: str | None = None) -> Model:
         """Resolve a "<provider>:<model_name>" string to a configured Model."""
@@ -381,3 +480,7 @@ class PydanticAIClient(LLMClient):
             async with provider:
                 pass
         self._provider_cache.clear()
+        # Clients before the credentials their token provider uses.
+        for resource in self._owned_resources:
+            await resource.close()
+        self._owned_resources.clear()

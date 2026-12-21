@@ -416,3 +416,48 @@ class TestEntraIdSuppression:
 
         assert response.status_code == 502
         assert "deployment not found" in response.text
+
+
+class TestPydanticAIEntraIdSuppression:
+    """The same suppression for pydantic-ai's Azure provider with 'auth_method = entra_id'."""
+
+    def _run(self, make_app, tb_connection, auth_method: str, message: str):
+        app = make_app(
+            llm_config={
+                "provider": "pydantic_ai",
+                "model": "azure:gpt-4o",
+                "providers": {
+                    "azure": {
+                        "azure_endpoint": "https://example.openai.azure.com/",
+                        "api_version": "2024-02-01",
+                        "auth_method": auth_method,
+                    }
+                },
+            }
+        )
+        fake = MagicMock()
+        fake.query_llm_with_usage = AsyncMock(side_effect=RuntimeError(message))
+        app.state.llm_factory.get_client = MagicMock(return_value=fake)
+        app.state.llm_factory.has_project_credential = MagicMock(return_value=False)
+
+        with TestClient(app, raise_server_exceptions=False) as scoped:
+            with patch("testbench_ai_service.webui.auth.TBConnection", return_value=tb_connection):
+                scoped.post("/admin/api/session", json={"username": "a", "password": "p"})
+            return scoped.post(
+                "/admin/api/prompts/test",
+                json=body(model="azure:gpt-4o"),
+                headers={"X-CSRF-Token": scoped.cookies["tbai_admin_csrf"]},
+            )
+
+    def test_the_provider_message_is_suppressed(self, make_app, tb_connection):
+        response = self._run(make_app, tb_connection, "entra_id", "401 sig=leaked-token")
+
+        assert response.status_code == 502
+        assert "RuntimeError" in response.text
+        assert "leaked-token" not in response.text
+
+    def test_the_api_key_path_still_reports_the_message(self, make_app, tb_connection):
+        response = self._run(make_app, tb_connection, "api_key", "404 deployment not found")
+
+        assert response.status_code == 502
+        assert "deployment not found" in response.text

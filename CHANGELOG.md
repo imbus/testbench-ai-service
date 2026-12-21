@@ -16,8 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   per provider such as `base_url`; a project's entries are merged over the global ones, those of a
   request are ignored) and `settings` (model settings such as `temperature`). API keys come only
   from the environment: `{PROJECT}_{PROVIDER}_API_KEY`, then `{PROVIDER}_API_KEY`. Providers such
-  as Google, Mistral, Groq and Bedrock need their pydantic-ai extra installed. Microsoft Entra ID
-  and `deployment_mapping` are not supported. The console offers the provider; its model lists then
+  as Google, Mistral, Groq and Bedrock need their pydantic-ai extra installed. Azure can
+  authenticate via Microsoft Entra ID with `auth_method = "entra_id"` in `providers.azure`, using
+  the service principal from `{PROJECT}_AZURE_TENANT_ID`/`_CLIENT_ID`/`_CLIENT_SECRET`, then the
+  same names without the project prefix. `deployment_mapping` is not supported. The console offers the provider; its model lists then
   show only the models added for it under `extra_models`. Documented in
   `docs/llm-providers/pydantic-ai-setup.md`.
 - **Structured output** for `pydantic_ai`: an answer an agent validates against a Pydantic model

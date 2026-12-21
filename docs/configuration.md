@@ -248,7 +248,7 @@ For step-by-step instructions on configuring each provider see the [LLM Provider
 | `azure_endpoint` | String  | Azure OpenAI endpoint URL (required when `provider = "azure_openai"`).                  | —               |
 | `api_version`    | String  | Azure OpenAI API version (required when `provider = "azure_openai"`).                   | —               |
 | `class_path`     | String  | Full Python class path for a custom LLM client (required when `provider = "custom"`).   | —               |
-| `providers`      | Table   | Only for `provider = "pydantic_ai"`: connection settings per provider, such as `base_url`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#connection-settings). | —               |
+| `providers`      | Table   | Only for `provider = "pydantic_ai"`: connection settings per provider, such as `base_url`, or `auth_method = "entra_id"` for `azure`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#connection-settings). | —               |
 | `settings`       | Table   | Only for `provider = "pydantic_ai"`: model settings such as `temperature`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#model-settings). | —               |
 | `timeout`        | Float   | Seconds to wait for an LLM response before giving up. Must be greater than 0. Unset uses the provider SDK's default. | _unset_ |
 | `max_retries`    | Integer | How often the provider SDK retries a failed request. 0 disables retries. Unset uses the SDK's default.           | _unset_ |

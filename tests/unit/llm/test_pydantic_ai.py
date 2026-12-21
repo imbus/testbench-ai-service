@@ -1,6 +1,9 @@
 import json
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
+from openai import AsyncAzureOpenAI
 from pydantic import BaseModel
 from pydantic_ai.exceptions import ModelHTTPError, UserError
 from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, ToolCallPart
@@ -8,13 +11,15 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.usage import RequestUsage
 
-from testbench_ai_service.llm.base import LLMResult, TokenUsage, spent_usage
+from testbench_ai_service.llm import pydantic_ai as pai_module
+from testbench_ai_service.llm.base import AzureAuthMethod, LLMResult, TokenUsage, spent_usage
 from testbench_ai_service.llm.job_log import JobLoggingClient
 from testbench_ai_service.llm.model_routing import ModelRoutingClient
 from testbench_ai_service.llm.pydantic_ai import (
     MissingAPIKeyError,
     PydanticAIClient,
     api_key_env_stem,
+    provider_auth_method,
 )
 from testbench_ai_service.models.prompt import Message
 from testbench_ai_service.usage import UsageRecordingClient, UsageStore
@@ -399,3 +404,171 @@ def test_reasoning_tokens_are_read_under_every_provider_name(key):
     usage = RequestUsage(input_tokens=7, output_tokens=5, details={key: 2})
 
     assert PydanticAIClient._token_usage(usage).reasoning_tokens == 2
+
+
+_ENTRA_VARS = [
+    f"{prefix}AZURE_{name}"
+    for prefix in ("", "CAR_CONFIGURATOR_")
+    for name in ("TENANT_ID", "CLIENT_ID", "CLIENT_SECRET")
+]
+_AZURE_ENTRA = {
+    "azure": {
+        "azure_endpoint": "https://x.openai.azure.com",
+        "api_version": "2024-10-21",
+        "auth_method": "entra_id",
+    }
+}
+
+
+def _set_entra(monkeypatch, prefix="", tenant="tenant-g"):
+    monkeypatch.setenv(f"{prefix}AZURE_TENANT_ID", tenant)
+    monkeypatch.setenv(f"{prefix}AZURE_CLIENT_ID", "client")
+    monkeypatch.setenv(f"{prefix}AZURE_CLIENT_SECRET", "secret")
+
+
+class TestProviderAuthMethod:
+    def test_defaults_to_api_key(self):
+        assert provider_auth_method(None, "azure") == AzureAuthMethod.API_KEY
+        assert provider_auth_method({"azure": {}}, "azure") == AzureAuthMethod.API_KEY
+
+    def test_entra_id_for_azure(self):
+        assert provider_auth_method(_AZURE_ENTRA, "azure") == AzureAuthMethod.ENTRA_ID
+
+    def test_entra_id_is_refused_for_other_providers(self):
+        with pytest.raises(ValueError, match="not supported for provider 'openai'"):
+            provider_auth_method({"openai": {"auth_method": "entra_id"}}, "openai")
+
+    def test_unknown_method_names_the_allowed_ones(self):
+        with pytest.raises(ValueError, match="'api_key', 'entra_id'"):
+            provider_auth_method({"azure": {"auth_method": "oauth"}}, "azure")
+
+
+class TestEntraId:
+    @pytest.fixture(autouse=True)
+    def _clean_entra_env(self, monkeypatch):
+        for name in _ENTRA_VARS:
+            monkeypatch.delenv(name, raising=False)
+
+    @pytest.fixture
+    def token_calls(self, monkeypatch):
+        """Record which service principal each provider was built for."""
+        calls = []
+
+        def fake_create_token_provider(credentials):
+            credential = MagicMock()
+            credential.close = AsyncMock()
+            calls.append((credentials, credential))
+            return credential, AsyncMock(return_value="entra-token")
+
+        monkeypatch.setattr(pai_module, "create_token_provider", fake_create_token_provider)
+        return calls
+
+    def test_azure_client_uses_the_token_provider_not_a_key(self, monkeypatch, token_calls):
+        _set_entra(monkeypatch)
+        monkeypatch.setenv("AZURE_OPENAI_API_KEY", "must-not-be-used")
+        client = PydanticAIClient(providers=_AZURE_ENTRA)
+
+        model = client.get_model("azure:gpt-4o-prod")
+
+        openai_client = model.client
+        assert isinstance(openai_client, AsyncAzureOpenAI)
+        assert openai_client._azure_ad_token_provider is not None
+        assert openai_client.api_key != "must-not-be-used"
+        assert str(openai_client.base_url).startswith("https://x.openai.azure.com/openai")
+        assert token_calls[0][0].tenant_id == "tenant-g"
+
+    async def test_requests_send_the_entra_token(self, monkeypatch):
+        _set_entra(monkeypatch)
+        client = PydanticAIClient(providers=_AZURE_ENTRA)
+        sent = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent["auth"] = request.headers.get("Authorization")
+            return httpx.Response(
+                200,
+                json={
+                    "id": "1",
+                    "object": "chat.completion",
+                    "created": 0,
+                    "model": "gpt-4o",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "stop",
+                            "message": {"role": "assistant", "content": "hi"},
+                        }
+                    ],
+                },
+            )
+
+        def fake_create_token_provider(credentials):
+            credential = MagicMock()
+            credential.close = AsyncMock()
+            return credential, AsyncMock(return_value="entra-token")
+
+        monkeypatch.setattr(pai_module, "create_token_provider", fake_create_token_provider)
+
+        def with_transport(**kwargs):
+            http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            return AsyncAzureOpenAI(**kwargs, http_client=http_client)
+
+        # The client imports AsyncAzureOpenAI from 'openai' when it builds the provider.
+        monkeypatch.setattr("openai.AsyncAzureOpenAI", with_transport)
+
+        text = await client.query_llm("azure:gpt-4o-prod", [Message(role="user", content="Hi")])
+
+        assert text == "hi"
+        assert sent["auth"] == "Bearer entra-token"
+        await client.close()
+
+    def test_project_principal_takes_precedence(self, monkeypatch, token_calls):
+        _set_entra(monkeypatch)
+        _set_entra(monkeypatch, "CAR_CONFIGURATOR_", tenant="tenant-p")
+
+        PydanticAIClient(providers=_AZURE_ENTRA, project_name="Car Configurator").get_model(
+            "azure:gpt-4o-prod"
+        )
+
+        assert token_calls[0][0].tenant_id == "tenant-p"
+
+    def test_project_without_principal_uses_the_global_one(self, monkeypatch, token_calls):
+        _set_entra(monkeypatch)
+
+        PydanticAIClient(providers=_AZURE_ENTRA, project_name="Car Configurator").get_model(
+            "azure:gpt-4o-prod"
+        )
+
+        assert token_calls[0][0].tenant_id == "tenant-g"
+
+    def test_missing_principal_names_the_env_vars(self, token_calls):
+        client = PydanticAIClient(providers=_AZURE_ENTRA)
+
+        with pytest.raises(ValueError, match="AZURE_TENANT_ID"):
+            client.get_model("azure:gpt-4o-prod")
+
+    def test_provider_is_built_once_and_shared_with_copies(self, monkeypatch, token_calls):
+        _set_entra(monkeypatch)
+        base = PydanticAIClient(providers=_AZURE_ENTRA)
+
+        base.get_model("azure:a")
+        base.with_request_config(model="azure:b").get_model("azure:b")
+
+        assert len(token_calls) == 1
+
+    async def test_close_closes_client_and_credential(self, monkeypatch, token_calls):
+        _set_entra(monkeypatch)
+        base = PydanticAIClient(providers=_AZURE_ENTRA)
+        openai_client = base.with_request_config(model="azure:a").get_model().client
+
+        await base.close()
+
+        token_calls[0][1].close.assert_awaited_once()
+        assert openai_client.is_closed()
+
+    def test_other_providers_keep_their_api_keys(self, monkeypatch, token_calls):
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-openai")
+        client = PydanticAIClient(providers=_AZURE_ENTRA)
+
+        assert client.provider_args("openai") == {"api_key": "sk-openai"}
+        assert "auth_method" not in client.provider_args("azure")
+        assert token_calls == []

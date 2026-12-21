@@ -98,6 +98,33 @@ azure_endpoint = "https://your-resource.openai.azure.com"
 api_version = "2025-04-01-preview"
 ```
 
+### Azure OpenAI with Microsoft Entra ID
+
+Azure can authenticate with a service principal instead of an API key. Set `auth_method = "entra_id"` in the `azure` table:
+
+```toml
+# config.toml
+[testbench-ai-service.llm_config]
+provider = "pydantic_ai"
+model = "azure:my-gpt-4o-deployment"
+
+[testbench-ai-service.llm_config.providers.azure]
+azure_endpoint = "https://your-resource.openai.azure.com"
+api_version = "2025-04-01-preview"
+auth_method = "entra_id"
+```
+
+The service principal comes from the same environment variables as for the provider `azure_openai`:
+
+```bash
+# .env
+AZURE_TENANT_ID=your_directory_tenant_id
+AZURE_CLIENT_ID=your_application_client_id
+AZURE_CLIENT_SECRET=your_client_secret
+```
+
+`AZURE_OPENAI_API_KEY` is not read in this mode. How to prepare the app registration and which role it needs is described in [Azure OpenAI Setup](azure-openai-setup.md#option-b-microsoft-entra-id). A project can use its own service principal with the variables prefixed by its normalized name, for example `CAR_CONFIGURATOR_AZURE_TENANT_ID`; without them it uses the global one. `auth_method = "entra_id"` is only accepted for `azure`, and the other providers keep their API keys.
+
 Connection settings are taken only from `config.toml`. `providers` in the `llm_config` of a request is ignored, so that a request cannot send the API keys of the service to another server.
 
 ### Model settings
@@ -150,7 +177,7 @@ routing = "fallback"
 
 - **No automatic routing.** Models starting with `gpt-` or `claude-` are not sent to the OpenAI or Anthropic client.
 - **Structured answers.** An agent that needs its answer in a fixed structure, such as the Test Idea Generator, sends the JSON schema along with the request. In a prompt with several steps this applies to the last step.
-- **Azure OpenAI.** Microsoft Entra ID and `deployment_mapping` are not supported. Use [`azure_openai`](azure-openai-setup.md) for Entra ID; the deployment name goes directly into the model.
+- **Azure OpenAI.** `deployment_mapping` is not supported; the deployment name goes directly into the model. Microsoft Entra ID is configured per provider, see [Azure OpenAI with Microsoft Entra ID](#azure-openai-with-microsoft-entra-id).
 
 ---
 
@@ -160,5 +187,7 @@ routing = "fallback"
 |---|---|---|
 | `Model '...' has no provider prefix` | The model is written without a prefix, often the model of a prompt variant | Set `model` in `llm_config` as `<provider>:<model>` |
 | `No API key found for provider '...'` | The environment variable is not set | Set one of the variables named in the message |
+| `Entra ID authentication ... is incompletely configured` | `auth_method = "entra_id"` is set, but not all three service principal variables | Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` (or all three project-prefixed variants) |
+| `401 Unauthorized` or `403 Forbidden` with Entra ID | The app registration lacks the role on the Azure OpenAI resource | Assign **Cognitive Services OpenAI User**, see [Azure OpenAI Setup](azure-openai-setup.md#prepare-the-app-registration-in-azure) |
 | `Please install the ... package` | The provider needs an additional package | Install it as described under [Requirements](#requirements) |
 | A connection error with `ollama:` | The Ollama server does not run or `base_url` is wrong | Check the address; it ends in `/v1` |

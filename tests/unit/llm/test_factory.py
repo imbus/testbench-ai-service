@@ -1,3 +1,4 @@
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -682,3 +683,35 @@ class TestLLMFactoryPydanticAI:
 
         assert scoped("openai-chat:gpt-4o")
         assert not scoped("anthropic:claude-sonnet-5-5")
+
+
+class TestPydanticAIEntraIdProjectCredential:
+    """The console reports whether a pydantic-ai Azure run used the project's service principal."""
+
+    _PROVIDERS: ClassVar = {
+        "azure": {"azure_endpoint": "https://x.openai.azure.com", "auth_method": "entra_id"}
+    }
+
+    @pytest.fixture(autouse=True)
+    def _entra_env(self, monkeypatch):
+        for prefix in ("", "ALPHA_"):
+            for name in ("TENANT_ID", "CLIENT_ID", "CLIENT_SECRET"):
+                monkeypatch.delenv(f"{prefix}AZURE_{name}", raising=False)
+        for name in ("TENANT_ID", "CLIENT_ID", "CLIENT_SECRET"):
+            monkeypatch.setenv(f"AZURE_{name}", "global")
+
+    def test_global_principal_is_not_a_project_credential(self):
+        config = _make_pydantic_ai_config(model="azure:gpt-4o", providers=self._PROVIDERS)
+
+        assert not LLMFactory().has_project_credential(
+            "Alpha", LLMProvider.PYDANTIC_AI, config, "azure:gpt-4o"
+        )
+
+    def test_project_principal_is_a_project_credential(self, monkeypatch):
+        for name in ("TENANT_ID", "CLIENT_ID", "CLIENT_SECRET"):
+            monkeypatch.setenv(f"ALPHA_AZURE_{name}", "project")
+        config = _make_pydantic_ai_config(model="azure:gpt-4o", providers=self._PROVIDERS)
+
+        assert LLMFactory().has_project_credential(
+            "Alpha", LLMProvider.PYDANTIC_AI, config, "azure:gpt-4o"
+        )
