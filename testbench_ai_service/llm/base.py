@@ -93,6 +93,8 @@ class ToolLoopResult(Generic[T]):
     usage: TokenUsage | None = None
     requests: int = 1
     tool_calls: int = 0
+    #: The tools the model called, in order, once per call.
+    tools_called: tuple[str, ...] = ()
 
 
 class ToolLoopLimitError(RuntimeError):

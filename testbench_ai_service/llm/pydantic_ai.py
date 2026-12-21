@@ -21,6 +21,7 @@ from pydantic_ai.messages import (
     SystemPromptPart,
     TextPart,
     ToolCallPart,
+    ToolReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.models import Model, infer_model
@@ -82,6 +83,11 @@ CUSTOM_PREFIX = "custom"
 
 # What providers call the reasoning part of the output tokens in their usage details.
 _REASONING_DETAILS = ("reasoning_tokens", "thoughts_tokens", "thinking_tokens")
+
+# pydantic-ai greets a first agent run on a terminal with a banner and, from then on, checks
+# https://info.pydantic.dev daily for updates. A service started in a console must neither
+# write that into its log nor call out without the operator knowing; the flag stops both.
+pydantic_ai.BANNER_ENABLED = False
 
 
 class MissingAPIKeyError(ValueError):
@@ -673,6 +679,18 @@ class PydanticAIClient(LLMClient):
             usage=self._token_usage(usage),
             requests=usage.requests,
             tool_calls=usage.tool_calls,
+            tools_called=self._tools_called(result.all_messages()),
+        )
+
+    @staticmethod
+    def _tools_called(messages: list[ModelMessage]) -> tuple[str, ...]:
+        """The tools that answered, in order; the agent's own output tool is not one."""
+        return tuple(
+            part.tool_name
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, ToolReturnPart) and part.tool_kind != "output"
         )
 
     @staticmethod

@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   read with the rights of the user who started the agent; external MCP servers are configured under
   `[testbench-ai-service.mcp_servers.<name>]`, reached over HTTP only, with an explicit
   `allowed_tools` list and a token from `{PROJECT}_MCP_<SERVER>_TOKEN`, then `MCP_<SERVER>_TOKEN`.
-  Every tool call is in the job log. A tool name that is neither a TestBench tool nor a configured
+  Every tool call is on the job page, and the end of each loop names the tools called. A tool name that is neither a TestBench tool nor a configured
   server stops the service at startup. See "Tools and MCP servers" in `docs/configuration.md`.
 - **Test Case Set Reviewer: variant "Review with Context"** ("Prüfung mit Kontext") that reads
   linked requirements, the test theme and neighbouring test case sets with tools where they are
@@ -48,6 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- **pydantic-ai's banner and update check are off**: a service started in a console neither prints
+  the banner on its first agent run nor checks `info.pydantic.dev` for updates.
 - **One LLM client for every provider** (ADR 0005). `openai`, `anthropic`, `azure_openai` and
   `custom` now run through pydantic-ai; existing configurations keep working unchanged and send the
   same requests as before: temperature 0 for chat models, reasoning effort `medium`, Claude

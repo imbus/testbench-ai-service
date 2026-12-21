@@ -571,3 +571,12 @@ class TestEntraId:
         assert client.provider_args("openai") == {"api_key": "sk-openai"}
         assert "auth_method" not in client.provider_args("azure")
         assert token_calls == []
+
+
+def test_pydantic_ai_shows_no_banner_and_checks_for_no_updates():
+    """A console-started service must not log a banner or call info.pydantic.dev."""
+    import pydantic_ai  # noqa: PLC0415
+
+    from testbench_ai_service.llm import pydantic_ai as _client  # noqa: F401, PLC0415
+
+    assert pydantic_ai.BANNER_ENABLED is False

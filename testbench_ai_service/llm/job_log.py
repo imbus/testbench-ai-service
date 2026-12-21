@@ -2,6 +2,7 @@
 
 import itertools
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -50,12 +51,23 @@ def _describe_structured(result: StructuredResult[Any]) -> str:
     return f"{len(text)} characters, {_tokens(result.usage)}{corrected}"
 
 
+def _tools_used(names: tuple[str, ...]) -> str:
+    """'no tool called', or each tool once with how often it was called."""
+    if not names:
+        return "no tool called"
+    counts = Counter(names)
+    listed = ", ".join(
+        name if count == 1 else f"{name} \u00d7{count}" for name, count in counts.items()
+    )
+    return f"{len(names)} tool calls: {listed}"
+
+
 def _describe_loop(result: ToolLoopResult[Any]) -> str:
     output = result.output
     text = output.model_dump_json() if isinstance(output, BaseModel) else str(output)
     return (
         f"{len(text)} characters, {_tokens(result.usage)}, "
-        f"{result.requests} requests, {result.tool_calls} tool calls"
+        f"{result.requests} requests, {_tools_used(result.tools_called)}"
     )
 
 

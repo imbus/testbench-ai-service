@@ -138,6 +138,7 @@ class TestRunToolLoop:
         assert result.output == "Looks fine."
         assert testbench == ["78", "79"]
         assert (result.requests, result.tool_calls) == (3, 2)
+        assert result.tools_called == ("read_test_case_set", "read_test_case_set")
         assert result.usage == TokenUsage(input_tokens=30, output_tokens=6)
 
     async def test_the_model_sees_only_the_allowed_tools(self, monkeypatch):
@@ -165,6 +166,8 @@ class TestRunToolLoop:
         )
 
         assert result.output == Review(score=4)
+        # The agent's own output tool is not a tool the model called for context.
+        assert result.tools_called == ("read_test_case_set",)
 
     async def test_reaching_a_limit_fails_with_the_limit_and_the_spent_tokens(self, monkeypatch):
         client = _client(monkeypatch, _reading_model(reads=10))
@@ -289,6 +292,18 @@ class TestMcp:
 
 
 class TestWrappers:
+    async def test_a_loop_without_tool_calls_says_so(self, job):
+        inner = MagicMock()
+        inner.run_tool_loop = AsyncMock(return_value=ToolLoopResult(output="ok"))
+        await job.step("run")
+
+        with job_scope(job):
+            await JobLoggingClient(inner).run_tool_loop("m", MESSAGES)
+
+        await job.end("succeeded")
+        _, answered = (line["message"] for line in job._steps[-1]["lines"])
+        assert answered.endswith(", no tool called")
+
     async def test_the_loop_is_counted_once_with_all_its_tokens(self):
         inner = MagicMock()
         result = ToolLoopResult(output="ok", usage=TokenUsage(30, 6), requests=3, tool_calls=2)
@@ -302,7 +317,13 @@ class TestWrappers:
 
     async def test_the_loop_is_one_job_log_entry(self, job):
         inner = MagicMock()
-        result = ToolLoopResult(output="ok", usage=TokenUsage(30, 6), requests=3, tool_calls=2)
+        result = ToolLoopResult(
+            output="ok",
+            usage=TokenUsage(30, 6),
+            requests=3,
+            tool_calls=3,
+            tools_called=("read_requirement", "read_test_theme", "read_requirement"),
+        )
         inner.run_tool_loop = AsyncMock(return_value=result)
         await job.step("run")
 
@@ -313,5 +334,6 @@ class TestWrappers:
         sent, answered = (line["message"] for line in job._steps[-1]["lines"])
         assert sent.startswith("Tool loop #1: sent to m")
         assert answered.endswith(
-            "2 characters, 30 input / 6 output tokens, 3 requests, 2 tool calls"
+            "2 characters, 30 input / 6 output tokens, 3 requests, "
+            "3 tool calls: read_requirement \u00d72, read_test_theme"
         )

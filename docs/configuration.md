@@ -570,7 +570,7 @@ A server name uses lowercase letters, digits and `_`. Its bearer token comes fro
 
 **Limits and failures.** A tool result longer than `max_tool_result_chars` is cut, with a note on its full length. A tool loop that reaches `max_requests` or `max_tool_calls` before the model answers fails the item, with the limit named in the job; the model is not asked to answer from what it has. An error the MCP server reports is shown to the model; any other error, such as an unreachable server, fails the item as any error in a step chain does.
 
-**What you see.** The job log has one line per tool loop, with its requests and tool calls, and one line per tool call with its arguments and the result as the model got it. The progress in the TestBench plugin shows the running step as before. The prompt test in the web console sends the step's messages without tools.
+**What you see.** On the job page, in the TestBench plugin and in the web console alike, the AI step shows one line per tool call, e.g. `Tool read_requirement({"key": "REQ-12"}): 840 characters`, which folds open to the result as the model got it. The line that ends a tool loop says which tools were called and how often, e.g. `3 requests, 2 tool calls: read_requirement, read_test_theme`, or `no tool called`. The progress in the TestBench plugin shows the running step as before. The prompt test in the web console sends the step's messages without tools.
 
 ---
 
