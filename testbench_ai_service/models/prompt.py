@@ -77,6 +77,9 @@ class PromptStep(BaseModel):
     #: The model this step is sent to; ``None`` uses the variant's model.
     model: str | None = None
     messages: list[MessageTemplate]
+    #: TestBench tools and MCP servers the model may call; any makes the step a tool loop
+    #: (ADR 0006). Only those the operator allows the agent are given.
+    tools: list[str] = []
 
     @model_validator(mode="after")
     def validate_step(self) -> "PromptStep":
@@ -87,6 +90,9 @@ class PromptStep(BaseModel):
             )
         if not self.messages:
             raise ValueError(f"Step '{self.name}' has no messages.")
+        duplicates = sorted({tool for tool in self.tools if self.tools.count(tool) > 1})
+        if duplicates:
+            raise ValueError(f"Step '{self.name}' names tools twice: {', '.join(duplicates)}")
         return self
 
 
@@ -138,6 +144,10 @@ class PromptVariant(BaseModel):
             return model
         return self.model
 
+    def tools_for(self, step: str | None) -> list[str]:
+        """The tools the step named *step* names; a single prompt has none."""
+        return [] if step is None else self._step(step).tools
+
     def _step(self, name: str) -> PromptStep:
         for step in self.steps:
             if step.name == name:
@@ -177,6 +187,25 @@ class PromptDefinition(BaseModel):
         if not v.startswith("/"):
             raise ValueError("'endpoint_path' must start with '/'.")
         return v
+
+
+def check_step_tools(definition: PromptDefinition, known: frozenset[str], source: object) -> None:
+    """Refuse a step naming a tool that is neither a TestBench tool nor a configured server.
+
+    A typo would otherwise run the step without the tool, unnoticed (ADR 0006).
+
+    Raises:
+        ValueError: A step names an unknown tool; the message names *source*.
+    """
+    for variant in definition.variants:
+        for step in variant.steps:
+            unknown = sorted(set(step.tools) - known)
+            if unknown:
+                raise ValueError(
+                    f"Agent definition '{source}': step '{step.name}' of variant "
+                    f"'{variant.name}' names unknown tools: {', '.join(unknown)}. "
+                    "A tool is a TestBench tool or a configured MCP server."
+                )
 
 
 class Message(BaseModel):

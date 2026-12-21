@@ -119,7 +119,7 @@ class TestDescribeAgentArgs:
 
     def test_an_agent_that_declares_no_args_has_no_fields(self):
         schema = describe_agent_args(
-            _agent("testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer")
+            _agent("testbench_ai_service.agents.test_case_set_describer.agent.TestCaseSetDescriber")
         )
 
         assert schema.available is True

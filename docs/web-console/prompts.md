@@ -80,6 +80,11 @@ is, because that variant may have a step of the old name; the dialog names such
 files so you can adjust them by hand. **Rename only** leaves every reference
 alone.
 
+A step's `tools`, which make it a
+[tool loop](../configuration.md#tools-and-mcp-servers), are set in
+`agent.yaml`. The console does not edit them, but keeps them when it saves the
+variant, renames the step or moves it; removing the step removes them.
+
 Each step has a **+ message** button for its messages. They open in the editor
 like any message and can be edited, moved, removed or moved into a template
 file the same way. Completion offers `steps` and the names of the earlier steps

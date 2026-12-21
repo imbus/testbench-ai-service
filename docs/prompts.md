@@ -185,10 +185,24 @@ variants:
 | `name`     | String        | Name of the step, unique within the variant: lowercase letters, digits and `_`, not starting with a digit. Later steps read its output as `steps.<name>`. | Yes      |
 | `model`    | String        | LLM model for this step. Falls back to the variant's `model`, then to `default_model`.                       | No       |
 | `messages` | List[Message] | The messages sent to the model in this step. At least one.                                                   | Yes      |
+| `tools`    | List[String]  | TestBench tools and MCP servers the model may call in this step, which makes the step a tool loop (see below). | No       |
 
 You can add, remove, rename and reorder steps freely: the agent's code does not know them. A step may only read **earlier** steps. A reference to its own step, a later step or a step the variant does not have is refused when the service loads the prompt and when the web console saves it. A `model` set in the `llm_config` (globally, per project or per request) wins over the models in the prompt, for every step.
 
 In the job log, each model request of a step is labelled with the step's name; the job still shows the agent's work as one step.
+
+A step with `tools` runs as a **tool loop**: the model may call the named tools to read more context, for example a linked requirement, before it answers. Its answer is used like any step's. The step only gets the tools the operator allows the agent in `config.toml`; without them it runs as a plain request. A name that is neither a TestBench tool nor a configured MCP server is refused when the service loads the agent definition. See [Tools and MCP servers](configuration.md#tools-and-mcp-servers) for the tools, the limits and what the operator has to allow.
+
+```yaml
+    steps:
+      - name: "review"
+        tools: ["read_test_case_set", "read_requirement"]
+        messages:
+          - role: "system"
+            file: "full_review_system.jinja"
+          - role: "user"
+            file: "full_review_user.jinja"
+```
 
 #### Message fields
 

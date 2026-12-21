@@ -1,7 +1,15 @@
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider, RoutingFamily
 from testbench_ai_service.models.language import LanguageOption
@@ -217,6 +225,103 @@ class JobsConfig(BaseModel):
     )
 
 
+#: Tool loop limits when the agent block names none (ADR 0006).
+DEFAULT_MAX_REQUESTS = 10
+DEFAULT_MAX_TOOL_CALLS = 20
+DEFAULT_MAX_TOOL_RESULT_CHARS = 20_000
+
+
+def _http_url(url: str | None) -> str | None:
+    """Accept only an http(s) URL: anything else would make the MCP client start a process."""
+    if url is None:
+        return url
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(
+            f"'{url}' is not an http(s) URL. MCP servers are reached over HTTP only; "
+            "the service does not start them as processes."
+        )
+    return url
+
+
+class McpServerConfig(BaseModel):
+    """An MCP server agents may be allowed to use (ADR 0006), reached over HTTP.
+
+    Only the tools in ``allowed_tools`` are offered to a model; a tool the server
+    adds later stays unused until it is listed. A bearer token comes from the
+    environment, never from here: ``{PROJECT}_MCP_<SERVER>_TOKEN``, then
+    ``MCP_<SERVER>_TOKEN``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    allowed_tools: list[str] = Field(
+        default_factory=list,
+        description="The server's tools a model may call; none without this list.",
+    )
+    headers: dict[str, str] = Field(
+        default_factory=dict,
+        description="Further HTTP headers without secrets; the token comes from the environment.",
+    )
+    timeout: float = Field(default=30, gt=0, description="Seconds to wait for an answer.")
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, url: str | None) -> str | None:
+        return _http_url(url)
+
+
+class ProjectMcpServerConfig(BaseModel):
+    """A project's override of one MCP server, field by field; a new server needs a ``url``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str | None = None
+    allowed_tools: list[str] | None = None
+    headers: dict[str, str] | None = None
+    timeout: float | None = Field(default=None, gt=0)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, url: str | None) -> str | None:
+        return _http_url(url)
+
+
+def merge_mcp_server(
+    server: McpServerConfig | None, override: ProjectMcpServerConfig | None
+) -> McpServerConfig:
+    """*server* with the fields *override* sets replaced.
+
+    Raises:
+        ValueError: Neither names a URL.
+    """
+    fields = server.model_dump() if server is not None else {}
+    if override is not None:
+        fields |= override.model_dump(exclude_none=True)
+    if "url" not in fields:
+        raise ValueError("An MCP server defined only for a project needs a 'url'.")
+    return McpServerConfig.model_validate(fields)
+
+
+class ToolSettings(BaseModel):
+    """What one agent may use in tool loops in one project, resolved from the config.
+
+    ``mcp_servers`` holds the allowed servers with the project's fields applied.
+    """
+
+    tools: list[str] = Field(default_factory=list)
+    mcp_servers: dict[str, McpServerConfig] = Field(default_factory=dict)
+    max_requests: int = DEFAULT_MAX_REQUESTS
+    max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS
+    max_tool_result_chars: int = DEFAULT_MAX_TOOL_RESULT_CHARS
+
+    @property
+    def allowed(self) -> frozenset[str]:
+        """Every name a prompt step may use: code tools and MCP servers."""
+        return frozenset(self.tools) | frozenset(self.mcp_servers)
+
+
 class AgentConfig(BaseModel):
     """An agent block of ``config.toml``: on or off, its agent definition and its args.
 
@@ -228,6 +333,25 @@ class AgentConfig(BaseModel):
     enabled: bool
     agent_file: Path
     args: dict[str, Any] = Field(default_factory=dict)
+    tools: list[str] = Field(
+        default_factory=list,
+        description="TestBench tools the agent's prompt steps may use (ADR 0006).",
+    )
+    mcp_servers: list[str] = Field(
+        default_factory=list,
+        description="MCP servers, by name in 'mcp_servers', the agent's prompt steps may use.",
+    )
+    max_requests: int = Field(
+        default=DEFAULT_MAX_REQUESTS, gt=0, description="Model calls per tool loop and item."
+    )
+    max_tool_calls: int = Field(
+        default=DEFAULT_MAX_TOOL_CALLS, gt=0, description="Tool calls per tool loop and item."
+    )
+    max_tool_result_chars: int = Field(
+        default=DEFAULT_MAX_TOOL_RESULT_CHARS,
+        gt=0,
+        description="A longer tool result is cut to this many characters.",
+    )
     endpoint_path: str = Field(default="", exclude=True)
     class_path: str = Field(default="", exclude=True)
 
@@ -243,6 +367,12 @@ class ProjectAgentConfig(BaseModel):
     variant: str | None = None
     agent_file: Path | None = None
     args: dict[str, Any] | None = None
+    #: Replace the global lists when set; the limits replace the global values.
+    tools: list[str] | None = None
+    mcp_servers: list[str] | None = None
+    max_requests: int | None = Field(default=None, gt=0)
+    max_tool_calls: int | None = Field(default=None, gt=0)
+    max_tool_result_chars: int | None = Field(default=None, gt=0)
     endpoint_path: str | None = Field(default=None, exclude=True)
     class_path: str | None = Field(default=None, exclude=True)
 
@@ -278,3 +408,4 @@ class ProjectConfig(BaseModel):
     language: LanguageOption | None = None
     llm_config: LLMConfig | None = None
     agents: dict[str, ProjectAgentConfig] | None = None
+    mcp_servers: dict[str, ProjectMcpServerConfig] | None = None

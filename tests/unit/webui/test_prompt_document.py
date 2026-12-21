@@ -105,7 +105,7 @@ def test_the_document_lists_the_step_chain_in_order_with_its_models(tmp_path):
         agent_yaml("", "coverage")
         + 'name: "x"\ndefault_variant: "A"\ndefault_model: "m"\nvariants:\n'
         '  - name: "A"\n    steps:\n'
-        '      - name: "zeta"\n        model: "cheap-m"\n'
+        '      - name: "zeta"\n        model: "cheap-m"\n        tools: ["read_requirement"]\n'
         '        messages:\n          - role: "system"\n'
         '            file: "aspects_system.jinja"\n'
         '      - name: "alpha"\n'
@@ -122,6 +122,7 @@ def test_the_document_lists_the_step_chain_in_order_with_its_models(tmp_path):
     assert step_message.file == "aspects_system.jinja"
     assert step_message.content == "split it"
     assert variant.step_models == {"zeta": "cheap-m"}
+    assert variant.step_tools == {"zeta": ["read_requirement"]}
     assert variant.messages == []
 
 

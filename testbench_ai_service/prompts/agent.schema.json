@@ -157,6 +157,14 @@
                   "items": {
                     "$ref": "#/definitions/message"
                   }
+                },
+                "tools": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "TestBench tools and MCP servers the model may call in this step, which makes it a tool loop. Only those the operator allows the agent in config.toml are given."
                 }
               },
               "additionalProperties": false

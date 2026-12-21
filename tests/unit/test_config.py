@@ -153,11 +153,10 @@ class TestAgentConfig:
             endpoint_path="/x",
             class_path="a.B",
         )
-        assert cfg.model_dump() == {
-            "enabled": True,
-            "agent_file": Path("reviewer/agent.yaml"),
-            "args": {},
-        }
+        dumped = cfg.model_dump()
+        assert "endpoint_path" not in dumped
+        assert "class_path" not in dumped
+        assert (dumped["enabled"], dumped["agent_file"]) == (True, Path("reviewer/agent.yaml"))
 
 
 class TestProjectAgentConfig:

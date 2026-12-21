@@ -708,6 +708,22 @@ describe('step chain', () => {
     expect(reduce(one, { type: 'removeStep', variant: 'A', step: 'step_1' })).toEqual(one)
   })
 
+  it("keeps a step's tools when it is renamed and drops them when it is removed", () => {
+    const tooled: PromptDocument = {
+      ...twoSteps,
+      variants: [{ ...variantOf(twoSteps), step_tools: { step_2: ['read_requirement'] } }],
+    }
+    const renamed = reduce(tooled, {
+      type: 'renameStep',
+      variant: 'A',
+      from: 'step_2',
+      to: 'review',
+    })
+    expect(variantOf(renamed).step_tools).toEqual({ review: ['read_requirement'] })
+    const removed = reduce(renamed, { type: 'removeStep', variant: 'A', step: 'review' })
+    expect(variantOf(removed).step_tools).toEqual({})
+  })
+
   it('clears a step model with an empty value', () => {
     const modelled = reduce(twoSteps, {
       type: 'setStepModel',

@@ -39,3 +39,26 @@ variants:
         file: "kompakte_pruefung_system.jinja"
       - role: "user"
         file: "kompakte_pruefung_user.jinja"
+  - name: "Prüfung mit Kontext"
+    description: "Umfassende Prüfung, bei der die KI verknüpfte Anforderungen, das Testthema und benachbarte Testfallsätze selbst in TestBench nachliest. Wirkt nur, wenn config.toml dem Agent die Tools erlaubt; sonst wie die umfassende Prüfung."
+    model: "gpt-5.5"
+    vars:
+      glossary:
+        name: "Glossar"
+        description: "Optionales Glossar projektspezifischer Schlüsselwörter. Bei Angabe werden Testschrittnamen auf Compliance geprüft."
+        value_type: "text"
+        required: false
+    steps:
+      - name: "pruefung"
+        tools:
+          - "read_test_case_set"
+          - "read_requirement"
+          - "read_test_theme"
+          - "list_sibling_test_case_sets"
+        messages:
+          - role: "system"
+            file: "umfassende_pruefung_system.jinja"
+          - role: "system"
+            file: "kontext_werkzeuge_system.jinja"
+          - role: "user"
+            file: "umfassende_pruefung_user.jinja"

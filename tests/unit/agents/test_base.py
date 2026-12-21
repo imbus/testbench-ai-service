@@ -8,7 +8,10 @@ from pydantic import BaseModel
 from testbench_ai_service.agents.base import Agent, ChainSteps
 from testbench_ai_service.jobs.handle import JobHandle, job_scope
 from testbench_ai_service.jobs.store import JobStore
-from testbench_ai_service.models.config import PromptConfig
+from testbench_ai_service.models.agent import ExecutionContext
+from testbench_ai_service.models.config import LLMConfig, PromptConfig, ToolSettings
+from testbench_ai_service.models.language import LanguageOption
+from testbench_ai_service.tools.run import ToolRun, tool_run
 
 
 class _ConcreteAgent(Agent):
@@ -250,3 +253,84 @@ async def test_without_chain_steps_the_chain_starts_no_job_step(tmp_path, job):
         )
 
     assert await _steps(job) == []
+
+
+TOOL_CHAIN = """name: "x"
+endpoint_path: "/x"
+class_path: "testbench_ai_service.agents.test_case_set_reviewer.agent.TestCaseSetReviewer"
+default_model: "default-m"
+default_variant: "A"
+variants:
+  - name: "A"
+    steps:
+      - name: "gather"
+        tools: ["read_requirement", "jira"]
+        messages:
+          - role: "user"
+            text: "gather {{ agent.x }}"
+      - name: "final"
+        tools: ["read_test_theme"]
+        messages:
+          - role: "user"
+            text: "final {{ steps.gather }}"
+"""
+
+
+def _looping(*outputs):
+    """A client whose tool loops answer *outputs* in turn; plain queries answer 'plain'."""
+    loops = []
+    pending = list(outputs)
+
+    async def run_tool_loop(model, messages, *, toolsets, deps, limits, output_type=None, **kw):
+        loops.append((model, [m.content for m in messages], toolsets, output_type))
+        return SimpleNamespace(output=pending.pop(0))
+
+    async def query_llm(model, messages, **kwargs):
+        loops.append((model, [m.content for m in messages], None, None))
+        return "plain"
+
+    return SimpleNamespace(run_tool_loop=run_tool_loop, query_llm=query_llm), loops
+
+
+class TestToolSteps:
+    """A step that names tools runs as a tool loop (ADR 0006)."""
+
+    def _run(self, **settings):
+
+        context = ExecutionContext(
+            agent_key="a",
+            user_key="U",
+            project_name="P",
+            project_key="1",
+            language=LanguageOption.ENGLISH,
+            llm_config=LLMConfig(),
+            prompt_config=PromptConfig(file="x.yaml"),
+            templates_dir="t",
+            tools=ToolSettings(**settings),
+        )
+        return ToolRun(context=context, conn=MagicMock())
+
+    async def test_allowed_tools_make_each_step_a_loop(self, tmp_path):
+
+        llm_client, loops = _looping("G", _Answer(value="done"))
+
+        with tool_run(self._run(tools=["read_requirement", "read_test_theme"])):
+            result = await _ConcreteAgent().get_structured_ai_response(
+                llm_client, _llm_config(), _prompt(tmp_path, TOOL_CHAIN), _Answer, {"x": "1"}
+            )
+
+        assert result == _Answer(value="done")
+        (_, first, first_tools, first_type), (_, last, last_tools, last_type) = loops
+        assert (first, first_type) == (["gather 1"], None)
+        assert (last, last_type) == (["final G"], _Answer)
+        assert len(first_tools) == len(last_tools) == 1
+
+    async def test_without_a_tool_run_the_steps_are_plain_calls(self, tmp_path):
+        llm_client, loops = _looping()
+
+        result = await _ConcreteAgent().get_ai_response(
+            llm_client, _llm_config(), _prompt(tmp_path, TOOL_CHAIN), {"x": "1"}
+        )
+
+        assert result.result == "plain"
+        assert [toolsets for *_, toolsets, _ in loops] == [None, None]

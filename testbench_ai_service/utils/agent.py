@@ -20,6 +20,7 @@ from testbench_ai_service.utils.config import (
     get_language_from_config,
     get_llm_config,
     get_prompt_config,
+    get_tool_settings,
 )
 from testbench_ai_service.utils.i18n import get_translation
 from testbench_ai_service.utils.testbench import (
@@ -148,6 +149,7 @@ def build_execution_context(
         llm_config=llm_config,
         prompt_config=prompt_config,
         templates_dir=app_config.templates_dir,
+        tools=get_tool_settings(agent_key, app_config, project_name),
     )
 
 

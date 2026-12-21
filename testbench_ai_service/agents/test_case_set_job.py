@@ -19,6 +19,7 @@ from testbench_ai_service.jobs.items import each, report_failures
 from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.log import logger
 from testbench_ai_service.models.agent import AgentData, ExecutionContext
+from testbench_ai_service.tools.run import ToolItem, tool_item
 from testbench_ai_service.utils.i18n import get_translation
 from testbench_ai_service.utils.testbench import get_test_case_set_details
 
@@ -207,13 +208,16 @@ class _SpecTextRun:
         return prepared
 
     async def _ask_one(self, item: PreparedSpec) -> str:
-        response = await self.agent.get_ai_response(
-            self.llm_client,
-            self.context.llm_config,
-            self.context.prompt_config,
-            self.steps.build_agent_data(item.test_case_set),
-            purpose=item.test_case_set.details.uniqueID,
-        )
+        details = item.test_case_set.details
+        # The test case set the tools of a tool loop start from (ADR 0006).
+        with tool_item(ToolItem(test_case_set_key=details.key, test_case_set_uid=details.uniqueID)):
+            response = await self.agent.get_ai_response(
+                self.llm_client,
+                self.context.llm_config,
+                self.context.prompt_config,
+                self.steps.build_agent_data(item.test_case_set),
+                purpose=details.uniqueID,
+            )
         self.job.log(
             "info",
             self._text("answer", label=tcs_label(item.test_case_set)),

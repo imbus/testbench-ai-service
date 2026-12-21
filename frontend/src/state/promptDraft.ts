@@ -111,10 +111,10 @@ function stepsFrom(entries: [string, PromptMessageDoc[]][]): Record<string, Prom
   return Object.fromEntries(entries)
 }
 
-function withoutStepModel(
-  models: Record<string, string> | undefined,
+function withoutStepModel<V>(
+  models: Record<string, V> | undefined,
   step: string,
-): Record<string, string> | undefined {
+): Record<string, V> | undefined {
   if (!models || !(step in models)) return models
   const rest = { ...models }
   delete rest[step]
@@ -398,6 +398,7 @@ export function promptDraftReducer(
           ...v,
           steps: stepsFrom(Object.entries(v.steps ?? {}).filter(([name]) => name !== action.step)),
           step_models: withoutStepModel(v.step_models, action.step),
+          step_tools: withoutStepModel(v.step_tools, action.step),
         }
       })
 
@@ -414,6 +415,7 @@ export function promptDraftReducer(
           ? { ...message, content: rewriteStepReferences(message.content, action.from, action.to) }
           : message
       const model = variant.step_models?.[action.from]
+      const tools = variant.step_tools?.[action.from]
       return mapVariant(state, action.variant, (v) => ({
         ...v,
         steps: stepsFrom(
@@ -426,6 +428,10 @@ export function promptDraftReducer(
           model === undefined
             ? v.step_models
             : { ...withoutStepModel(v.step_models, action.from), [action.to]: model },
+        step_tools:
+          tools === undefined
+            ? v.step_tools
+            : { ...withoutStepModel(v.step_tools, action.from), [action.to]: tools },
       }))
     }
 

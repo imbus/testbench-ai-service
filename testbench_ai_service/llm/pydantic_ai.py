@@ -1,13 +1,19 @@
 import copy
 import inspect
 import os
+from collections.abc import Sequence
 from typing import Any, TypeVar, cast
 
 import pydantic_ai
 from pydantic import BaseModel, ValidationError
 from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.direct import model_request
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    UnexpectedModelBehavior,
+    UsageLimitExceeded,
+    UserError,
+)
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -20,7 +26,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model, infer_model
 from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.settings import ModelSettings
-from pydantic_ai.usage import RequestUsage, RunUsage
+from pydantic_ai.usage import RequestUsage, RunUsage, UsageLimits
 
 from testbench_ai_service.llm.azure_auth import (
     EntraIdCredentials,
@@ -35,6 +41,10 @@ from testbench_ai_service.llm.base import (
     RoutingFamily,
     StructuredResult,
     TokenUsage,
+    ToolLimits,
+    ToolLoopLimitError,
+    ToolLoopResult,
+    ToolsNotSupportedError,
     attach_spent_usage,
 )
 from testbench_ai_service.llm.custom import CustomModel, build_custom_model
@@ -602,6 +612,67 @@ class PydanticAIClient(LLMClient):
                 output = parsed
         return StructuredResult(
             output=output, usage=self._token_usage(usage), requests=usage.requests
+        )
+
+    async def run_tool_loop(
+        self,
+        model: str,
+        messages: list[Message],
+        *,
+        toolsets: Sequence[Any],
+        deps: Any,
+        limits: ToolLimits,
+        output_type: type[T] | None = None,
+        **kwargs: Any,
+    ) -> ToolLoopResult[Any]:
+        """Run ``messages`` as a pydantic-ai agent with ``toolsets`` until the model answers.
+
+        ``deps`` reaches every tool as ``ctx.deps``. ``limits`` caps the model requests
+        and tool calls; reaching one fails the loop instead of forcing an answer from
+        what the model has so far (ADR 0006).
+
+        Raises:
+            ToolLoopLimitError: A limit was reached first.
+            ToolsNotSupportedError: The model cannot call tools, e.g. an old custom client.
+        """
+        if not messages or messages[-1].role == "assistant":
+            raise ValueError("The last message must be a user or system message.")
+        resolved = self.get_model(model)
+        if not resolved.profile.get("supports_tools", True):
+            raise ToolsNotSupportedError(
+                f"Model '{model}' cannot call tools, but the prompt step names tools."
+            )
+        agent: Agent[Any, Any] = Agent(
+            resolved, output_type=output_type or str, retries={"output": 1}
+        )
+        usage = RunUsage()
+        try:
+            result = await agent.run(
+                message_history=self._to_model_messages(messages),
+                model_settings=self.settings_for(model, kwargs),
+                deps=deps,
+                toolsets=list(toolsets),
+                usage_limits=UsageLimits(
+                    request_limit=limits.max_requests, tool_calls_limit=limits.max_tool_calls
+                ),
+                usage=usage,
+            )
+        except UsageLimitExceeded as e:
+            reached = ToolLoopLimitError(
+                f"The tool loop on '{model}' stopped without an answer: {e} "
+                f"(max_requests = {limits.max_requests}, "
+                f"max_tool_calls = {limits.max_tool_calls})."
+            )
+            attach_spent_usage(reached, self._token_usage(usage))
+            raise reached from e
+        except Exception as e:
+            attach_spent_usage(e, self._token_usage(usage))
+            raise
+        return ToolLoopResult(
+            output=result.output,
+            usage=self._token_usage(usage),
+            requests=usage.requests,
+            tool_calls=usage.tool_calls,
         )
 
     @staticmethod

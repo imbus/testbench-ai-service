@@ -451,6 +451,7 @@ def read_prompt_document(
                     for step in variant.steps
                 },
                 step_models={step.name: step.model for step in variant.steps if step.model},
+                step_tools={step.name: step.tools for step in variant.steps if step.tools},
             )
         )
 
@@ -830,6 +831,8 @@ def build_write_set(request: PromptSaveRequest, prompt_path: Path, prompts_dir: 
                 "name": step,
                 "model": variant.step_models.get(step),
                 "messages": [_message_entry(message, targets) for message in templates],
+                # Only a step with tools gets the key, so a save does not add 'tools: []'.
+                **({"tools": tools} if (tools := variant.step_tools.get(step)) else {}),
             }
             for step, templates in variant.steps.items()
         ]

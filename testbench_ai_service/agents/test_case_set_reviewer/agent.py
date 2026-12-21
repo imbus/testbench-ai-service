@@ -34,6 +34,7 @@ from testbench_ai_service.utils.html_utils import (
     strip_html_body_tags,
 )
 from testbench_ai_service.utils.i18n import get_translation
+from testbench_ai_service.utils.rm_service import RmServiceArgs
 from testbench_ai_service.utils.testbench import (
     get_locked_spec_uids,
     get_test_case_set_catalog,
@@ -55,6 +56,8 @@ class TestCaseSetReviewerAgentData(AgentData, total=False):
 
 class TestCaseSetReviewer(Agent):
     AGENT_DATA_CLASS = TestCaseSetReviewerAgentData
+    #: The RM service gives the read_requirement tool requirement texts (ADR 0006).
+    ARGS_CLASS = RmServiceArgs
     REQUIRED_PERMISSIONS = frozenset(
         {
             PermissionWithCode.ReadOwnUserDetails,

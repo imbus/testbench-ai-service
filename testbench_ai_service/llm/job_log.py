@@ -15,6 +15,7 @@ from testbench_ai_service.llm.base import (
     LLMResult,
     StructuredResult,
     TokenUsage,
+    ToolLoopResult,
     spent_usage,
 )
 from testbench_ai_service.log import _scrub_credentials
@@ -47,6 +48,15 @@ def _describe_structured(result: StructuredResult[Any]) -> str:
     text = output.model_dump_json() if isinstance(output, BaseModel) else str(output)
     corrected = f", {result.requests} requests" if result.requests > 1 else ""
     return f"{len(text)} characters, {_tokens(result.usage)}{corrected}"
+
+
+def _describe_loop(result: ToolLoopResult[Any]) -> str:
+    output = result.output
+    text = output.model_dump_json() if isinstance(output, BaseModel) else str(output)
+    return (
+        f"{len(text)} characters, {_tokens(result.usage)}, "
+        f"{result.requests} requests, {result.tool_calls} tool calls"
+    )
 
 
 class JobLoggingClient(LLMClient):
@@ -90,16 +100,30 @@ class JobLoggingClient(LLMClient):
             _describe_structured,
         )
 
+    async def run_tool_loop(
+        self, model: str, messages: list[Message], **kwargs: Any
+    ) -> ToolLoopResult[Any]:
+        """One request line and one answer line for the loop; each tool call logs itself."""
+        return await self._logged(
+            model,
+            messages,
+            lambda: self.inner.run_tool_loop(model, messages, **kwargs),
+            _describe_loop,
+            kind="Tool loop",
+        )
+
     async def _logged(
         self,
         model: str,
         messages: list[Message],
         call: Callable[[], Awaitable[T]],
         describe: Callable[[T], str],
+        *,
+        kind: str = "AI call",
     ) -> T:
         """Await *call* between its request line and its answer or error line."""
         purpose = _purpose.get()
-        label = f"AI call #{next(self._numbers)}" + (f" ({purpose})" if purpose else "")
+        label = f"{kind} #{next(self._numbers)}" + (f" ({purpose})" if purpose else "")
         size = sum(len(message.content) for message in messages)
         job = current_job()
         job.log("info", f"{label}: sent to {model}, {len(messages)} messages, {size} characters")

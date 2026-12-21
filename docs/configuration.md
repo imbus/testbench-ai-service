@@ -499,6 +499,11 @@ A disabled agent registers no HTTP endpoint at all, and is exempt from the start
 | `enabled`    | Boolean | Whether this agent is active. A disabled agent registers no endpoint. | For a new agent |
 | `agent_file` | String  | Path to the agent's [agent definition](prompts.md) (`agent.yaml`), relative to `prompts_dir/<language>/`. | For a new agent |
 | `args`       | Table   | Agent-specific arguments, see below.                        | No       |
+| `tools`      | List    | TestBench tools the agent's prompt steps may use, see [Tools and MCP servers](#tools-and-mcp-servers). Default: none. | No |
+| `mcp_servers` | List   | MCP servers, by their name under `mcp_servers`, the agent's prompt steps may use. Default: none. | No |
+| `max_requests` | Integer | Model requests per tool loop and item. Default: `10`. | No |
+| `max_tool_calls` | Integer | Tool calls per tool loop and item. Default: `20`. | No |
+| `max_tool_result_chars` | Integer | A longer tool result is cut to this many characters. Default: `20000`. | No |
 
 The rest of an agent is defined in its agent definition, one `agent.yaml` per language: the `name`, `summary` and `description` shown in TestBench and the OpenAPI UI, the `endpoint_path` TestBench calls the agent on, the `class_path` of the Python class that implements it, its prompt variants with `default_variant`, and the defaults of its prompt variables (`default_value` in a variable's declaration). Every language file of one agent must name the same `endpoint_path` and `class_path`; the service refuses to start otherwise. A change to either takes effect after a restart. See the [Prompts](prompts.md) page.
 
@@ -506,7 +511,7 @@ Per-run prompt variable values come from the TestBench plugin request (`prompt_c
 
 **`[testbench-ai-service.agents.<agent_key>.args]`**
 
-Optional agent-specific arguments. Which keys are accepted depends on the agent. They are validated when the service starts. In a project override, the `args` are merged over the global ones, key by key. Of the shipped agents, only the [Test Idea Generator](agents/generate-test-ideas.md#agent-arguments) accepts arguments.
+Optional agent-specific arguments. Which keys are accepted depends on the agent. They are validated when the service starts. In a project override, the `args` are merged over the global ones, key by key. Of the shipped agents, the [Test Idea Generator](agents/generate-test-ideas.md#agent-arguments) and the [Test Case Set Reviewer](agents/test-case-set-reviewer.md#agent-arguments) accept arguments.
 
 **Example:**
 
@@ -519,6 +524,53 @@ agent_file = "generate_test_ideas/agent.yaml"
 [testbench-ai-service.agents.generate_test_ideas.args]
 max_requirements = 20
 ```
+
+### Tools and MCP servers
+
+A prompt step can let the model read more context itself instead of getting only what the agent puts into the prompt. A step that names `tools` in the [agent definition](prompts.md#multi-step-variants) runs as a **tool loop**: the model is asked, calls tools, is asked again with their results, and so on until it answers. The tools only read. What the agent writes back to TestBench still comes from the step chain's answer.
+
+The operator decides what an agent may use. A step gets only those of its tools that the agent's block in `config.toml` allows; nothing is allowed by default. A step that names a tool the agent is not allowed runs without it, and the service log warns once. A step whose tools are all not allowed runs as a plain request.
+
+```toml
+# config.toml
+[testbench-ai-service.agents.test_case_set_reviewer]
+tools = ["read_test_case_set", "read_requirement", "read_test_theme", "list_sibling_test_case_sets"]
+mcp_servers = ["jira"]
+max_requests = 10      # model requests per tool loop and item
+max_tool_calls = 20    # tool calls per tool loop and item
+
+[testbench-ai-service.mcp_servers.jira]
+url = "https://mcp.example.internal/jira"
+allowed_tools = ["search_issues", "get_issue"]
+```
+
+**TestBench tools.** They run on the TestBench connection of the user who started the agent, so the model never reads more than that user may. Where TestBench refuses a read or finds nothing, the model is told so and carries on.
+
+| Tool | Reads | TestBench permission |
+| ---- | ----- | -------------------- |
+| `read_test_case_set` | A test case set of the project, by its key, or the current one: specification, test cases, parameters, test sequence and the keys of its linked requirements. | `ReadTestCaseSetDetails` |
+| `list_sibling_test_case_sets` | The other test case sets of the current one's test theme: key, numbering, name. | `ReadTestThemeTree` |
+| `read_test_theme` | The test theme that contains the current test case set: name, numbering, specification. | `ReadTestThemeDetails` |
+| `read_requirement` | A requirement linked to the current test case set: name, version, status, priority, owner and, with an RM service, its text. | `ReadTovRequirements` |
+
+The permissions are not checked when an agent starts. A user without one gets a result made without that data, and the job log shows the refused reads.
+
+`read_requirement` answers only for requirements that are linked to the current test case set and that TestBench shows the user as assigned below it. Only then does it ask the RM service for the text, if the agent has `rm_service_url`, `rm_username` and `rm_password` in its `args`. The RM service is called with that fixed account, so this check keeps the model from reading requirements the user cannot see.
+
+**MCP servers** are reached over HTTP (Streamable HTTP or SSE). The service never starts an MCP server as a process, so `url` must be an `http://` or `https://` URL. A server's tools are offered to the model as `<server>_<tool>`, and only those in `allowed_tools`: a server that adds a tool, or marks one as read-only, unlocks nothing. Make sure the listed tools only read.
+
+| Option | Type | Description | Required |
+| ------ | ---- | ----------- | -------- |
+| `url` | String | The server's HTTP endpoint. | Yes |
+| `allowed_tools` | List | The server's tools a model may call. Default: none. | No |
+| `headers` | Table | Further HTTP headers, without secrets. | No |
+| `timeout` | Number | Seconds to wait for an answer. Default: `30`. | No |
+
+A server name uses lowercase letters, digits and `_`. Its bearer token comes from the environment, never from `config.toml`: `<PROJECT>_MCP_<SERVER>_TOKEN` for a project (the project name normalized as for API keys), then `MCP_<SERVER>_TOKEN`, e.g. `MCP_JIRA_TOKEN`. A request from the TestBench plugin cannot set MCP servers or tools.
+
+**Limits and failures.** A tool result longer than `max_tool_result_chars` is cut, with a note on its full length. A tool loop that reaches `max_requests` or `max_tool_calls` before the model answers fails the item, with the limit named in the job; the model is not asked to answer from what it has. An error the MCP server reports is shown to the model; any other error, such as an unreachable server, fails the item as any error in a step chain does.
+
+**What you see.** The job log has one line per tool loop, with its requests and tool calls, and one line per tool call with its arguments and the result as the model got it. The progress in the TestBench plugin shows the running step as before. The prompt test in the web console sends the step's messages without tools.
 
 ---
 
@@ -536,6 +588,9 @@ Any global setting can be overridden per TestBench project. The project name mus
 | `agents.<key>.variant`    | String  | Prompt variant to use for this project instead of the agent definition's `default_variant`. |
 | `agents.<key>.agent_file` | String  | The project's fork of the agent definition, e.g. `"en/test_case_set_reviewer__car-configurator/agent.yaml"`. |
 | `agents.<key>.args`       | Table   | Agent arguments, merged over the global `args` key by key. |
+| `agents.<key>.tools`, `agents.<key>.mcp_servers` | List | The tools and MCP servers the agent may use in this project; replace the global lists. |
+| `agents.<key>.max_requests`, `max_tool_calls`, `max_tool_result_chars` | Integer | Tool loop limits for this project. |
+| `mcp_servers.<name>`      | Table   | Fields of an MCP server for this project, over the global ones. A server only this project has needs a `url`. |
 
 A project cannot set prompt variables in `config.toml`. To give a project its own variable defaults, change `default_value` in its fork.
 

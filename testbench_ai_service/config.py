@@ -10,13 +10,16 @@ from testbench_ai_service.models.config import (
     AgentConfig,
     JobsConfig,
     LLMConfig,
+    McpServerConfig,
     ProjectConfig,
     merge_agent_args,
+    merge_mcp_server,
 )
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.logging import LoggingConfig
-from testbench_ai_service.models.prompt import PromptDefinition
+from testbench_ai_service.models.prompt import PromptDefinition, check_step_tools
 from testbench_ai_service.models.webui import AdminUiConfig
+from testbench_ai_service.tools.names import MCP_SERVER_NAME, TESTBENCH_TOOLS
 from testbench_ai_service.transport import (
     DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_MAX_RETRIES,
@@ -160,6 +163,10 @@ class AppConfig(BaseModel):
     )
     jobs: JobsConfig = Field(default_factory=JobsConfig)
     agents: dict[str, AgentConfig] = DEFAULT_AGENTS
+    mcp_servers: dict[str, McpServerConfig] = Field(
+        default_factory=dict,
+        description="MCP servers agents may be allowed to use in tool loops (ADR 0006).",
+    )
     projects: dict[str, ProjectConfig] = Field(default_factory=dict)
     loaded_from: Path | None = Field(
         default=None,
@@ -265,6 +272,81 @@ class AppConfig(BaseModel):
         return default is not None and agent.model_dump() == default.model_dump()
 
     @model_validator(mode="after")
+    def validate_tools(self):
+        """Check MCP server names and every agent's allowed tools and servers (ADR 0006).
+
+        A project may define a server of its own, which then needs a ``url``, and
+        allow it to its agents; other projects cannot see it.
+        """
+        for name in self.mcp_servers:
+            self._check_server_name(name, ("mcp_servers", name))
+        for agent_key, agent in self.agents.items():
+            self._check_allowed(
+                agent.tools, agent.mcp_servers, set(self.mcp_servers), ("agents", agent_key)
+            )
+        for proj_key, project in self.projects.items():
+            servers = set(self.mcp_servers)
+            for name, override in (project.mcp_servers or {}).items():
+                loc = ("projects", proj_key, "mcp_servers", name)
+                self._check_server_name(name, loc)
+                try:
+                    merge_mcp_server(self.mcp_servers.get(name), override)
+                except ValueError as e:
+                    raise_field_validation_error(self, loc, e)
+                servers.add(name)
+            for agent_key, agent_override in (project.agents or {}).items():
+                self._check_allowed(
+                    agent_override.tools or [],
+                    agent_override.mcp_servers or [],
+                    servers,
+                    ("projects", proj_key, "agents", agent_key),
+                )
+        return self
+
+    def _check_server_name(self, name: str, loc: tuple[str, ...]) -> None:
+        if not MCP_SERVER_NAME.fullmatch(name) or name in TESTBENCH_TOOLS:
+            raise_field_validation_error(
+                self,
+                loc,
+                ValueError(
+                    f"MCP server name '{name}' must use lowercase letters, digits and '_', "
+                    "start with a letter and not be the name of a TestBench tool."
+                ),
+            )
+
+    def _check_allowed(
+        self,
+        tools: list[str],
+        servers: list[str],
+        known_servers: set[str],
+        loc: tuple[str, ...],
+    ) -> None:
+        unknown_tools = sorted(set(tools) - TESTBENCH_TOOLS)
+        if unknown_tools:
+            raise_field_validation_error(
+                self,
+                (*loc, "tools"),
+                ValueError(
+                    f"Unknown tools: {', '.join(unknown_tools)}. "
+                    f"Known: {', '.join(sorted(TESTBENCH_TOOLS))}."
+                ),
+            )
+        unknown_servers = sorted(set(servers) - known_servers)
+        if unknown_servers:
+            raise_field_validation_error(
+                self,
+                (*loc, "mcp_servers"),
+                ValueError(f"No MCP server is configured as {', '.join(unknown_servers)}."),
+            )
+
+    def _tool_names(self) -> frozenset[str]:
+        """Every name a prompt step may give as a tool: code tools and configured servers."""
+        servers = set(self.mcp_servers)
+        for project in self.projects.values():
+            servers |= set(project.mcp_servers or {})
+        return TESTBENCH_TOOLS | servers
+
+    @model_validator(mode="after")
     def validate_agent_definitions(self):
         """Validate every agent definition and read its ``endpoint_path`` and ``class_path``.
 
@@ -348,9 +430,11 @@ class AppConfig(BaseModel):
         """
         path = validate_prompt_file(file, prompts_dir=self.prompts_dir, language=language)
         try:
-            return get_prompt_definition(path)
+            definition = get_prompt_definition(path)
         except ValidationError as e:
             raise ValueError(f"Invalid agent definition '{path}': {e}") from e
+        check_step_tools(definition, self._tool_names(), path)
+        return definition
 
     def _read_definition_quietly(self, agent: AgentConfig) -> None:
         """Fill in *agent*'s endpoint and class if its definition can be read; else leave them."""

@@ -38,3 +38,26 @@ variants:
         file: "quick_review_system.jinja"
       - role: "user"
         file: "quick_review_user.jinja"
+  - name: "Review with Context"
+    description: "Comprehensive review in which the AI reads linked requirements, the test theme and neighbouring test case sets from TestBench itself. Takes effect only where config.toml allows the agent the tools; otherwise like the full review."
+    model: "gpt-5.5"
+    vars:
+      glossary:
+        name: "Glossary"
+        description: "Optional glossary of project-specific keyword terms. When provided, test step names are checked for compliance."
+        value_type: "text"
+        required: false
+    steps:
+      - name: "review"
+        tools:
+          - "read_test_case_set"
+          - "read_requirement"
+          - "read_test_theme"
+          - "list_sibling_test_case_sets"
+        messages:
+          - role: "system"
+            file: "full_review_system.jinja"
+          - role: "system"
+            file: "context_tools_system.jinja"
+          - role: "user"
+            file: "full_review_user.jinja"

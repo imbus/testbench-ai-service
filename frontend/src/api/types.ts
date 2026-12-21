@@ -243,6 +243,11 @@ export type PromptVariantDoc = {
   steps?: Record<string, PromptMessageDoc[]>
   /** The model a step names for itself, by step name; a step absent here uses the variant's. */
   step_models?: Record<string, string>
+  /**
+   * The tools a step names, by step name (ADR 0006). The editor keeps them through
+   * a save, rename or removal; they are set in the agent definition file.
+   */
+  step_tools?: Record<string, string[]>
 }
 
 export type PromptDocument = {

@@ -349,6 +349,8 @@ class PromptVariantDoc(BaseModel):
     steps: dict[str, list[PromptMessageDoc]] = {}
     #: The model a step names for itself, by step name; absent steps use ``model``.
     step_models: dict[str, str] = {}
+    #: The tools a step names, by step name; absent steps name none (ADR 0006).
+    step_tools: dict[str, list[str]] = {}
 
 
 class PromptDocumentResponse(BaseModel):

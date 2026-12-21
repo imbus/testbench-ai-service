@@ -439,6 +439,19 @@ def test_a_save_writes_the_steps_in_the_order_sent_with_their_models(steps_promp
     ]
 
 
+def test_a_save_keeps_a_steps_tools_and_adds_none_to_the_others(steps_prompt):
+    """Tools are set in agent.yaml; the console keeps them through a save (ADR 0006)."""
+    path = steps_prompt / "de/coverage/agent.yaml"
+    request = _chain_request({"gather": [_user("look")], "answer": [_user("{{ steps.gather }}")]})
+    request.variants[0].step_tools = {"gather": ["read_requirement"]}
+
+    plan = build_write_set(request, path, steps_prompt)
+
+    gather, answer = yaml.safe_load(plan.writes[path])["variants"][0]["steps"]
+    assert gather["tools"] == ["read_requirement"]
+    assert "tools" not in answer
+
+
 def test_a_step_reading_a_later_step_is_refused(steps_prompt):
     request = _chain_request({"first": [_user("{{ steps.later }}")], "later": [_user("x")]})
 

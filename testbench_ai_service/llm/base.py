@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Generic, TypeVar
@@ -74,6 +75,32 @@ class StructuredResult(Generic[T]):
     output: T
     usage: TokenUsage | None = None
     requests: int = 1
+
+
+@dataclass(frozen=True)
+class ToolLimits:
+    """How far one tool loop may go for one item (ADR 0006)."""
+
+    max_requests: int
+    max_tool_calls: int
+
+
+@dataclass(frozen=True)
+class ToolLoopResult(Generic[T]):
+    """The answer of a tool loop, with the usage, model requests and tool calls it took."""
+
+    output: T
+    usage: TokenUsage | None = None
+    requests: int = 1
+    tool_calls: int = 0
+
+
+class ToolLoopLimitError(RuntimeError):
+    """A tool loop reached a limit before the model answered; the item gets no answer."""
+
+
+class ToolsNotSupportedError(RuntimeError):
+    """The model or client cannot call tools, but the prompt step names some."""
 
 
 def attach_spent_usage(error: Exception, usage: TokenUsage | None) -> None:
@@ -154,6 +181,32 @@ class LLMClient(ABC):
             StructuredOutputError: The LLM gave no valid answer.
         """
         raise NotImplementedError(f"{type(self).__name__} has no structured output.")
+
+    async def run_tool_loop(
+        self,
+        model: str,
+        messages: list[Message],
+        *,
+        toolsets: Sequence[Any],
+        deps: Any,
+        limits: ToolLimits,
+        output_type: type[T] | None = None,
+        **kwargs: Any,
+    ) -> ToolLoopResult[Any]:
+        """
+        Let ``model`` answer ``messages`` while it may call the tools of ``toolsets``.
+
+        The model is asked, calls tools, is asked again with their results, and so
+        on until it answers -- as text, or as ``output_type`` when given.
+
+        Raises:
+            ToolLoopLimitError: ``limits`` were reached first.
+            ToolsNotSupportedError: This client cannot call tools.
+        """
+        raise ToolsNotSupportedError(
+            f"{type(self).__name__} cannot call tools, but the prompt step names tools. "
+            "Use a pydantic-ai model instead (ADR 0005)."
+        )
 
     @abstractmethod
     async def close(self):

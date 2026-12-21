@@ -167,7 +167,9 @@ def test_the_old_built_in_sections_are_gone(language, variables):
 
 
 @pytest.mark.parametrize("language", ["en", "de"])
-@pytest.mark.parametrize("variables", [None, {"test_case_template": ""}, {"test_case_template": TEMPLATE}])
+@pytest.mark.parametrize(
+    "variables", [None, {"test_case_template": ""}, {"test_case_template": TEMPLATE}]
+)
 def test_parameters_stay_in_angle_brackets_and_get_values_under_test_cases(language, variables):
     content = _ideas_system_message(language, variables)
 

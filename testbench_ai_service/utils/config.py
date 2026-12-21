@@ -21,8 +21,11 @@ from testbench_ai_service.migration import MigrationError, migrate_config_file
 from testbench_ai_service.models.config import (
     AgentConfig,
     LLMConfig,
+    ProjectAgentConfig,
     PromptConfig,
+    ToolSettings,
     merge_agent_args,
+    merge_mcp_server,
 )
 from testbench_ai_service.models.language import LanguageOption
 
@@ -594,19 +597,56 @@ def get_agent_config(
         if project_config is not None and project_config.agents is not None:
             override = project_config.agents.get(agent_key, None)
             if override is not None:
-                if override.enabled is not None:
-                    agent_config.enabled = override.enabled
-                if override.args is not None:
-                    # Project args override single keys instead of replacing the whole table
-                    agent_config.args = merge_agent_args(agent_config.args, override.args)
-                if override.agent_file is not None:
-                    agent_config.agent_file = override.agent_file
-                if override.endpoint_path:
-                    agent_config.endpoint_path = override.endpoint_path
-                if override.class_path:
-                    agent_config.class_path = override.class_path
+                _apply_agent_override(agent_config, override)
 
     return agent_config
+
+
+def _apply_agent_override(agent_config: AgentConfig, override: ProjectAgentConfig) -> None:
+    """Apply a project's *override* to *agent_config* in place."""
+    if override.enabled is not None:
+        agent_config.enabled = override.enabled
+    if override.args is not None:
+        # Project args override single keys instead of replacing the whole table
+        agent_config.args = merge_agent_args(agent_config.args, override.args)
+    if override.agent_file is not None:
+        agent_config.agent_file = override.agent_file
+    if override.endpoint_path:
+        agent_config.endpoint_path = override.endpoint_path
+    if override.class_path:
+        agent_config.class_path = override.class_path
+    # Lists replace the global ones whole: what a project names is what it allows.
+    for field in _TOOL_FIELDS:
+        value = getattr(override, field)
+        if value is not None:
+            setattr(agent_config, field, value)
+
+
+_TOOL_FIELDS = ("tools", "mcp_servers", "max_requests", "max_tool_calls", "max_tool_result_chars")
+
+
+def get_tool_settings(
+    agent_key: str, config: AppConfig, project_name: str | None = None
+) -> ToolSettings:
+    """What *agent_key* may use in tool loops in *project_name* (ADR 0006).
+
+    The allowed MCP servers come with the project's fields applied; a server
+    the agent names but no longer exists is left out.
+    """
+    agent_config = get_agent_config(agent_key, config, project_name)
+    project = config.projects.get(project_name) if project_name is not None else None
+    overrides = (project.mcp_servers if project is not None else None) or {}
+    servers = {}
+    for name in agent_config.mcp_servers:
+        if name in config.mcp_servers or name in overrides:
+            servers[name] = merge_mcp_server(config.mcp_servers.get(name), overrides.get(name))
+    return ToolSettings(
+        tools=agent_config.tools,
+        mcp_servers=servers,
+        max_requests=agent_config.max_requests,
+        max_tool_calls=agent_config.max_tool_calls,
+        max_tool_result_chars=agent_config.max_tool_result_chars,
+    )
 
 
 def agent_enabled(agent_key: str, config: AppConfig, project_name: str | None = None) -> bool:

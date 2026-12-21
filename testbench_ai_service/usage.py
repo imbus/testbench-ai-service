@@ -24,6 +24,7 @@ from testbench_ai_service.llm.base import (
     LLMResult,
     StructuredResult,
     TokenUsage,
+    ToolLoopResult,
     spent_usage,
 )
 from testbench_ai_service.log import logger
@@ -222,6 +223,24 @@ class UsageRecordingClient(LLMClient):
         except Exception as e:
             usage = spent_usage(e)
             if usage is not None or isinstance(e, StructuredOutputError):
+                await self.store.record_async(self._provider(model), model, usage)
+            raise
+        await self.store.record_async(self._provider(model), model, result.usage)
+        return result
+
+    async def run_tool_loop(
+        self,
+        model: str,
+        messages: list[Message],
+        **kwargs: Any,
+    ) -> ToolLoopResult[Any]:
+        """Counted as one call, however many requests the loop took; a failed loop that
+        spent tokens is counted too."""
+        try:
+            result = await self.inner.run_tool_loop(model, messages, **kwargs)
+        except Exception as e:
+            usage = spent_usage(e)
+            if usage is not None:
                 await self.store.record_async(self._provider(model), model, usage)
             raise
         await self.store.record_async(self._provider(model), model, result.usage)

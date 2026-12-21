@@ -3,9 +3,9 @@ from enum import Enum
 from pathlib import Path
 from typing import TypedDict
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from testbench_ai_service.models.config import LLMConfig, PromptConfig
+from testbench_ai_service.models.config import LLMConfig, PromptConfig, ToolSettings
 from testbench_ai_service.models.language import LanguageOption
 from testbench_ai_service.models.testbench import FilteringOptions
 
@@ -94,6 +94,8 @@ class ExecutionContext(BaseModel):
     llm_config: LLMConfig
     prompt_config: PromptConfig
     templates_dir: Path
+    #: What the agent's prompt steps may use in tool loops, resolved for the project.
+    tools: ToolSettings = Field(default_factory=ToolSettings)
 
 
 class AgentResult(BaseModel):

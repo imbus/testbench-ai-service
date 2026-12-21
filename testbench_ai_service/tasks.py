@@ -13,9 +13,11 @@ from testbench_ai_service.llm.factory import LLMFactory
 from testbench_ai_service.llm.job_log import JobLoggingClient
 from testbench_ai_service.log import log_context, logger
 from testbench_ai_service.models.agent import ExecutionContext
+from testbench_ai_service.tools.run import ToolRun, tool_run
 from testbench_ai_service.usage import UsageRecordingClient, UsageStore
 from testbench_ai_service.utils.build_prompt_utils import get_prompt_model
 from testbench_ai_service.utils.i18n import get_translation
+from testbench_ai_service.utils.rm_service import RmServiceArgs
 
 _MAX_ERROR_LENGTH = 500
 
@@ -128,7 +130,14 @@ async def _run_agent(
             llm_client = NoLLMClient()
         logger.debug("Initialised llm_client for agent '%s': %s", agent_key, llm_client.__class__)
 
-        await agent.run(context=context, conn=conn, llm_client=llm_client, item_ids=item_ids)
+        args = getattr(agent, "args", None)
+        tools = ToolRun(
+            context=context,
+            conn=conn,
+            rm_service=args if isinstance(args, RmServiceArgs) else None,
+        )
+        with tool_run(tools):
+            await agent.run(context=context, conn=conn, llm_client=llm_client, item_ids=item_ids)
         await job.end("succeeded")
         if job_store is not None and job_id is not None:
             await job_store.run(job_store.finish, job_id, "succeeded")

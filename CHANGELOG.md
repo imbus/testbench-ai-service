@@ -31,6 +31,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Custom models**: `class_path` may name a pydantic-ai `Model` or a function returning one, built
   with the model name and the entries of `providers.custom`. Documented in
   `docs/llm-providers/custom-client.md`.
+- **Tool loops in prompt steps** (ADR 0006): a step that names `tools` in the agent definition lets
+  the model read more context itself before it answers. The operator allows tools per agent in
+  `config.toml` (`tools`, `mcp_servers`, globally or per project; nothing by default), with the
+  limits `max_requests`, `max_tool_calls` and `max_tool_result_chars`. TestBench tools
+  `read_test_case_set`, `list_sibling_test_case_sets`, `read_test_theme` and `read_requirement`
+  read with the rights of the user who started the agent; external MCP servers are configured under
+  `[testbench-ai-service.mcp_servers.<name>]`, reached over HTTP only, with an explicit
+  `allowed_tools` list and a token from `{PROJECT}_MCP_<SERVER>_TOKEN`, then `MCP_<SERVER>_TOKEN`.
+  Every tool call is in the job log. A tool name that is neither a TestBench tool nor a configured
+  server stops the service at startup. See "Tools and MCP servers" in `docs/configuration.md`.
+- **Test Case Set Reviewer: variant "Review with Context"** ("Prüfung mit Kontext") that reads
+  linked requirements, the test theme and neighbouring test case sets with tools where they are
+  allowed. The reviewer now accepts the RM service arguments (`rm_service_url`, ...) for requirement
+  texts.
 
 ### Changed
 
