@@ -17,7 +17,8 @@ ALLOWED_ROUTING: dict[LLMProvider, frozenset[RoutingFamily]] = {
     LLMProvider.ANTHROPIC: frozenset(
         {RoutingFamily.ADAPTIVE, RoutingFamily.BUDGET, RoutingFamily.FALLBACK}
     ),
-    LLMProvider.PYDANTIC_AI: frozenset({RoutingFamily.FALLBACK}),
+    # Every model may run through pydantic_ai, so every family's defaults may apply.
+    LLMProvider.PYDANTIC_AI: frozenset(RoutingFamily),
     LLMProvider.CUSTOM: frozenset({RoutingFamily.FALLBACK}),
 }
 
@@ -78,7 +79,17 @@ class LLMConfig(BaseModel):
     )
     settings: dict | None = Field(
         default=None,
-        description="Only for provider 'pydantic_ai': model settings such as 'temperature'.",
+        description=(
+            "Model settings such as 'temperature' or 'thinking' for every model. A project's "
+            "or request's keys override the global ones key by key."
+        ),
+    )
+    model_settings: dict[str, dict] | None = Field(
+        default=None,
+        description=(
+            "Model settings for one model, keyed by its name with or without provider prefix. "
+            "They override 'settings' of the same scope."
+        ),
     )
 
     model_config = ConfigDict(extra="allow")

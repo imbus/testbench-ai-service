@@ -1,5 +1,6 @@
 import pytest
 
+from testbench_ai_service.llm import families
 from testbench_ai_service.llm.base import RoutingFamily
 from testbench_ai_service.llm.families import (
     BUILTIN_FAMILIES,
@@ -98,3 +99,13 @@ def test_every_builtin_model_has_one_family():
     assert BUILTIN_FAMILIES["gpt-5"] is REASONING
     assert BUILTIN_FAMILIES["claude-sonnet-4-5"] is BUDGET
     assert BUILTIN_FAMILIES["claude-sonnet-4-6"] is ADAPTIVE
+
+
+def test_the_family_sets_are_disjoint():
+    sets = [
+        families.CHAT_MODELS,
+        families.REASONING_MODELS,
+        families.BUDGET_THINKING_MODELS,
+        families.ADAPTIVE_THINKING_MODELS,
+    ]
+    assert sum(len(s) for s in sets) == len(BUILTIN_FAMILIES)

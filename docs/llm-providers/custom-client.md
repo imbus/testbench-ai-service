@@ -5,97 +5,49 @@ title: Custom LLM Client
 
 # Custom LLM Client
 
-If none of the built-in providers fit your needs, you can implement your own LLM client and plug it in via configuration.
+If none of the built-in providers fit your needs, you can plug in your own model through configuration. A custom model is a [Pydantic AI](https://pydantic.dev/docs/ai/) `Model`, so it works with structured answers like every other provider.
 
 ---
 
 ## Requirements
 
 - The TestBench AI Service installed and a `config.toml` present
-- A Python package containing your client implementation, importable from the service's working directory
+- A Python package containing your implementation, importable from the service's working directory
+
+The standalone executable cannot load your own Python package. Use the Python installation for a custom model.
 
 ---
 
-## Interface
+## 1. Implement the model
 
-Your class must extend `LLMClient` from `testbench_ai_service.llm.base` and implement three methods:
-
-```python
-from abc import ABC, abstractmethod
-from testbench_ai_service.models.prompt import Message
-
-class LLMClient(ABC):
-    @abstractmethod
-    def __init__(self, api_key: str | None = None, *args, **kwargs):
-        """
-        Called once when the client is first needed.
-        api_key is always None for custom providers (the service does not load
-        a CUSTOM_API_KEY environment variable). Read your own key from the
-        environment inside __init__ if authentication is required.
-        Additional kwargs from llm_config (timeout, max_retries,
-        _strict_response_validation) are forwarded here if set.
-        """
-
-    @abstractmethod
-    async def query_llm(self, model: str, messages: list[Message], *args, **kwargs) -> str:
-        """
-        Send messages to the model and return the plain-text response.
-        """
-
-    @abstractmethod
-    async def close(self):
-        """
-        Release connections or resources (called on service shutdown).
-        """
-```
-
-The `Message` model has two fields:
-
-| Field | Type | Description |
-|---|---|---|
-| `role` | `"system"` \| `"user"` \| `"assistant"` | Message role |
-| `content` | String | Message text |
-
----
-
-## 1. Implement the client
+`class_path` names either a class derived from `pydantic_ai.models.Model` or a function that returns such a model. The service calls it with the model name as the first argument and the entries of `providers.custom` as keyword arguments:
 
 ```python
-# my_llm/client.py
-import httpx
-from testbench_ai_service.llm.base import LLMClient
-from testbench_ai_service.models.prompt import Message
-
-
-class MyCustomLLMClient(LLMClient):
-    def __init__(self, api_key: str | None = None, **kwargs):
-        self.api_key = api_key
-        self.http = httpx.AsyncClient(
-            base_url="https://my-llm-api.example.com",
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=kwargs.get("timeout", 30),
-        )
-
-    async def query_llm(self, model: str, messages: list[Message], **kwargs) -> str:
-        payload = {
-            "model": model,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
-        }
-        response = await self.http.post("/v1/chat/completions", json=payload)
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
-
-    async def close(self):
-        await self.http.aclose()
+cls_or_function(model_name, **providers_custom)
 ```
 
-:::note
-The example uses `httpx`, which the service does not install. Install the libraries your client imports into the same environment, here with `pip install httpx`.
-:::
+Most in-house LLM APIs speak the OpenAI protocol. A function that builds a Pydantic AI model for it is then enough:
+
+```python
+# my_llm/models.py
+import os
+
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
+
+
+def inhouse_model(model_name: str, base_url: str) -> OpenAIChatModel:
+    provider = OpenAIProvider(base_url=base_url, api_key=os.environ["INHOUSE_API_KEY"])
+    return OpenAIChatModel(model_name, provider=provider)
+```
+
+For an API that speaks no protocol Pydantic AI knows, derive a class from `Model` and implement `request`; see [Custom models](https://pydantic.dev/docs/ai/models/overview/#custom-models) in the Pydantic AI documentation.
+
+Read secrets such as API keys from the environment inside your code. Only settings without secrets belong in `config.toml`.
 
 ## 2. Make the module importable
 
-Place your file so it is importable from the directory where the service is started. For example, put `my_llm/client.py` next to `config.toml`, or add its parent directory to `PYTHONPATH`:
+Place your file so it is importable from the directory where the service is started. For example, put `my_llm/models.py` next to `config.toml`, or add its parent directory to `PYTHONPATH`:
 
 ```bash
 # Windows
@@ -111,39 +63,24 @@ export PYTHONPATH="/path/to/my_llm_parent"
 # config.toml
 [testbench-ai-service.llm_config]
 provider = "custom"
-class_path = "my_llm.client.MyCustomLLMClient"
+class_path = "my_llm.models.inhouse_model"
+model = "inhouse-7b"
+
+[testbench-ai-service.llm_config.providers.custom]
+base_url = "https://llm.example.internal/v1"
 ```
 
-`class_path` must be the fully-qualified Python class path (dotted module path + class name).
+`class_path` is the fully-qualified Python path of the class or function. With `provider = "custom"` every model runs on your model, except models starting with `gpt-`, an o-series name or `claude-`: they still go to OpenAI or Anthropic. To name your model explicitly, write it with the prefix `custom:`, for example `custom:inhouse-7b`.
 
-## 4. Optional: pass extra configuration
-
-The service forwards three specific keys from `llm_config` as `**kwargs` to `__init__`: `timeout`, `max_retries`, and `_strict_response_validation`. Add any of these to your `config.toml` to configure them:
-
-```toml
-# config.toml
-[testbench-ai-service.llm_config]
-provider = "custom"
-class_path = "my_llm.client.MyCustomLLMClient"
-timeout = 60
-```
-
-For any other configuration your client needs (for example, base URLs or custom credentials), read the values from environment variables directly inside `__init__`.
+`settings`, `model_settings`, `timeout` and `max_retries` apply to a custom model as to every other model; see [Model settings](../configuration.md#model-settings).
 
 ---
 
-## API key
+## Older custom clients (deprecated)
 
-No environment variable is required for custom clients — the service passes `None` as `api_key` by default. If your provider requires authentication, read the key from the environment yourself inside `__init__`:
+Up to version 1.4, a custom client was a class derived from `LLMClient` in `testbench_ai_service.llm.base`. Such a class still works: `class_path` may name it, and the service calls it as before with `api_key = None` and `timeout` and `max_retries` from `llm_config`, if set. It answers text only, so structured answers are requested through the prompt. When it is first used, the service logs a warning that this kind of client is deprecated.
 
-```python
-import os
-
-class MyCustomLLMClient(LLMClient):
-    def __init__(self, api_key: str | None = None, **kwargs):
-        self.api_key = api_key or os.getenv("MY_CUSTOM_API_KEY")
-        ...
-```
+Convert such a client into a `Model` when you next change it. If it wraps an OpenAI-compatible API, the function in [step 1](#1-implement-the-model) replaces it entirely.
 
 ---
 
@@ -152,6 +89,8 @@ class MyCustomLLMClient(LLMClient):
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `ModuleNotFoundError` on startup | Module not on `sys.path` | Set `PYTHONPATH` or place the file in the working directory |
-| `AttributeError: module has no attribute 'MyCustomLLMClient'` | Wrong class name in `class_path` | Verify the exact class name in your file |
-| `NotImplementedError` | Abstract method not implemented | Implement all three required methods |
-| Client never closed | `close()` raised an exception | Ensure `close()` handles errors gracefully and always completes |
+| `Class '...' not found in '...'` | Wrong class or function name in `class_path` | Verify the exact name in your file |
+| `'class_path' '...' returned ..., not a pydantic-ai Model` | The function returns something else | Return a `pydantic_ai.models.Model` |
+| `TypeError: ... unexpected keyword argument` | An entry of `providers.custom` is not a parameter of your class or function | Add the parameter or remove the entry |
+| `Model 'custom:...' needs 'class_path'` | `class_path` is missing in the LLM config | Set `class_path` |
+| Warning "LLMClient subclass, which is deprecated" | `class_path` names an older custom client | Convert it into a `Model`, see [Older custom clients](#older-custom-clients-deprecated) |

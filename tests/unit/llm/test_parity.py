@@ -255,3 +255,62 @@ async def test_empty_answer_is_an_error(openai):
     # pydantic-ai refuses an answer without content itself; the client refuses empty text.
     with pytest.raises((RuntimeError, ModelEmptyResponseError)):
         await client(openai, LLMProvider.OPENAI, "openai").query_llm("gpt-4o", MESSAGES)
+
+
+class TestExtraModelsOnAzure:
+    """'extra_models' may name the deployment or the canonical model it stands for."""
+
+    async def test_entry_for_the_deployment(self, azure):
+        c = client(
+            azure,
+            LLMProvider.AZURE_OPENAI,
+            "azure-responses",
+            families={"prod-new": RoutingFamily.REASONING},
+            deployment_mapping={"prod-new": "gpt-9"},
+        )
+
+        await c.query_llm("prod-new", MESSAGES)
+
+        assert c.model_family("prod-new") is RoutingFamily.REASONING
+
+    async def test_entry_for_the_canonical_model(self, azure):
+        c = client(
+            azure,
+            LLMProvider.AZURE_OPENAI,
+            "azure-responses",
+            families={"gpt-9": RoutingFamily.CHAT},
+            deployment_mapping={"prod-new": "gpt-9"},
+        )
+
+        await c.query_llm("prod-new", MESSAGES)
+
+        assert azure.body["temperature"] == 0
+
+
+class TestUsage:
+    async def test_anthropic_cache_tokens_count_as_input(self, anthropic):
+        anthropic.response = {
+            **ANTHROPIC_RESPONSE,
+            "usage": {
+                "input_tokens": 10,
+                "output_tokens": 50,
+                "cache_creation_input_tokens": 100,
+                "cache_read_input_tokens": 1000,
+            },
+        }
+        c = client(anthropic, LLMProvider.ANTHROPIC, "anthropic")
+
+        result = await c.query_llm_with_usage("claude-sonnet-4-6", MESSAGES)
+
+        assert result.usage is not None
+        assert result.usage.input_tokens == 1110
+        assert result.usage.output_tokens == 50
+
+    async def test_openai_without_usage_reports_none(self, openai):
+        openai.response = {key: value for key, value in OPENAI_RESPONSE.items() if key != "usage"}
+
+        result = await client(openai, LLMProvider.OPENAI, "openai").query_llm_with_usage(
+            "gpt-4o", MESSAGES
+        )
+
+        assert result.usage is None

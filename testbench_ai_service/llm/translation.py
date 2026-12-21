@@ -77,7 +77,6 @@ def qualify_model(model: str, provider: LLMProvider) -> str:
 
 
 def translated_providers(
-    provider: LLMProvider,
     providers: dict[str, dict[str, Any]] | None,
     azure_endpoint: str | None = None,
     api_version: str | None = None,
@@ -86,12 +85,14 @@ def translated_providers(
     """
     Return *providers* with the 'azure_openai' connection fields added.
 
-    With provider 'azure_openai', 'azure_endpoint', 'api_version' and
-    'auth_method' become the 'azure-responses' entry; a key the operator set
-    in 'providers.azure-responses' itself wins.
+    When 'azure_endpoint' or 'api_version' is set, they and 'auth_method'
+    become the 'azure-responses' entry, whatever the provider: a request may
+    switch to 'azure_openai', and the client cached for the project must not
+    depend on which request came first. A key the operator set in
+    'providers.azure-responses' itself wins.
     """
     result = {name: dict(args) for name, args in (providers or {}).items()}
-    if provider != LLMProvider.AZURE_OPENAI:
+    if not azure_endpoint and not api_version:
         return result
     legacy: dict[str, Any] = {}
     if azure_endpoint:

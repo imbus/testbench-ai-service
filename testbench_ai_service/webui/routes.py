@@ -12,20 +12,14 @@ from testbench_ai_service.config import AppConfig
 from testbench_ai_service.dependencies import get_app_config
 from testbench_ai_service.jobs.models import JobDetail, JobStatus, JobSummary
 from testbench_ai_service.jobs.store import JobStore, get_job_store
-from testbench_ai_service.llm.base import AzureAuthMethod, LLMProvider
+from testbench_ai_service.llm.base import LLMClient
 from testbench_ai_service.llm.factory import LLMFactory
-from testbench_ai_service.llm.pydantic_ai import (
-    api_key_env_names,
-    model_provider,
-    provider_auth_method,
-)
 from testbench_ai_service.log import get_log_level_int, log_context, logger
 from testbench_ai_service.models.config import LLMConfig
 from testbench_ai_service.models.logging import LogLevel
 from testbench_ai_service.restart import get_restart_controller
 from testbench_ai_service.usage import UsageRecordingClient, UsageStore, get_usage_store
 from testbench_ai_service.utils.config import get_llm_config
-from testbench_ai_service.utils.naming import normalize_project_name
 from testbench_ai_service.webui.activity import MAX_LIMIT, read_activity
 from testbench_ai_service.webui.agent_args import AgentArgsResponse, describe_agent_args
 from testbench_ai_service.webui.agent_context import agent_context_sample
@@ -42,7 +36,7 @@ from testbench_ai_service.webui.auth import (
     require_csrf,
     set_session_cookies,
 )
-from testbench_ai_service.webui.catalogue import PROVIDER_KEY_NAMES, build_catalogue
+from testbench_ai_service.webui.catalogue import build_catalogue
 from testbench_ai_service.webui.config_io import build_config_response, read_config_file
 from testbench_ai_service.webui.fork import build_fork, rollback_fork
 from testbench_ai_service.webui.inflight import TaskRegistry, get_task_registry
@@ -782,41 +776,33 @@ def render_prompt_preview(
     )
 
 
-def _credential_values(provider: LLMProvider, project: str | None, model: str) -> list[str]:
-    """Every credential value a run for this provider could have used.
+def _credential_values(
+    factory: LLMFactory, llm_config: LLMConfig, project: str | None, model: str
+) -> list[str]:
+    """Every API key value a run of *model* could have used.
 
     Returned so the 502 path can mask each one (design D9). Values never leave
-    this process: they are matched against an error message and discarded.
-    An unknown provider (CUSTOM has no variable) yields an empty list, and
-    scrub_all then leaves the message untouched.
+    this process: they are matched against an error message and discarded. A
+    model that names no usable prefix, or authenticates via Entra ID, yields an
+    empty list, and scrub_all then leaves the message untouched.
     """
-    if provider is LLMProvider.PYDANTIC_AI:
-        names = api_key_env_names(model_provider(model), project)
-        return [value for value in map(os.environ.get, names) if value]
-    name = PROVIDER_KEY_NAMES.get(provider)
-    if name is None:
+    try:
+        names = factory.credential_env_names(llm_config, model, project)
+    except ValueError:
         return []
-    candidates = [os.environ.get(name)]
-    if project is not None:
-        candidates.append(os.environ.get(f"{normalize_project_name(project)}_{name}"))
-    return [value for value in candidates if value]
+    return [value for value in map(os.environ.get, names) if value]
 
 
-def _uses_entra_id(provider: LLMProvider, llm_config: LLMConfig, model: str) -> bool:
-    """Whether this run authenticates via Entra ID, directly or through pydantic-ai's Azure."""
-    if provider is LLMProvider.PYDANTIC_AI:
-        try:
-            auth_method = provider_auth_method(llm_config.providers, model_provider(model))
-        except ValueError:
-            return False
-        return auth_method == AzureAuthMethod.ENTRA_ID
-    return (
-        provider is LLMProvider.AZURE_OPENAI and llm_config.auth_method == AzureAuthMethod.ENTRA_ID
-    )
+def _uses_entra_id(factory: LLMFactory, llm_config: LLMConfig, model: str) -> bool:
+    """Whether this run authenticates via Entra ID."""
+    try:
+        return factory.uses_entra_id(llm_config, model)
+    except ValueError:
+        return False
 
 
 def _provider_error_detail(
-    exc: Exception, provider: LLMProvider, llm_config: LLMConfig, secrets: list[str], *, model: str
+    exc: Exception, factory: LLMFactory, llm_config: LLMConfig, secrets: list[str], *, model: str
 ) -> str:
     """What a failed provider call may say back to the operator (design D9/§6).
 
@@ -833,7 +819,7 @@ def _provider_error_detail(
     the log, where the caller has already recorded the full exception with
     ``exc_info``.
     """
-    if _uses_entra_id(provider, llm_config, model):
+    if _uses_entra_id(factory, llm_config, model):
         return (
             f"{type(exc).__name__}: the provider's message was suppressed because this "
             "request authenticates via Entra ID, which yields a credential object rather "
@@ -875,8 +861,9 @@ async def run_prompt_test(
     factory: LLMFactory = request.app.state.llm_factory
 
     provider = factory.resolve_provider(llm_config, body.model)
-    secrets = _credential_values(provider, body.project, body.model)
+    secrets = _credential_values(factory, llm_config, body.project, body.model)
 
+    client: LLMClient
     try:
         client = factory.get_client(
             config=llm_config, prompt_model=body.model, project_name=body.project
@@ -886,7 +873,9 @@ async def run_prompt_test(
             status_code=status.HTTP_400_BAD_REQUEST, detail=scrub_all(str(e), secrets)
         ) from e
 
-    client = UsageRecordingClient(client, usage_store, str(provider))
+    client = UsageRecordingClient(
+        client, usage_store, lambda model: factory.service(llm_config, model)
+    )
 
     scope = "global"
     if body.project is not None and factory.has_project_credential(
@@ -909,7 +898,7 @@ async def run_prompt_test(
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail=_provider_error_detail(
-                        e, provider, llm_config, secrets, model=body.model
+                        e, factory, llm_config, secrets, model=body.model
                     ),
                 ) from e
 

@@ -659,3 +659,111 @@ def test_extra_models_accept_the_pydantic_ai_provider():
     )
 
     assert config.extra_models["ollama:qwen3"].provider is LLMProvider.PYDANTIC_AI
+
+
+class TestGetLLMConfigSettings:
+    """'settings' and 'model_settings' merge key by key in the order of ADR 0005."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.config = MagicMock()
+        self.config.llm_config = LLMConfig(
+            provider=LLMProvider.OPENAI,
+            settings={"temperature": 0.1, "max_tokens": 1000},
+            model_settings={"gpt-5": {"thinking": "high", "max_tokens": 2000}},
+        )
+        self.config.projects = {}
+
+    def test_global_values_stay_without_overrides(self):
+        result = get_llm_config(self.config)
+
+        assert result.settings == {"temperature": 0.1, "max_tokens": 1000}
+        assert result.model_settings == {"gpt-5": {"thinking": "high", "max_tokens": 2000}}
+
+    def test_project_settings_override_key_by_key(self):
+        self.config.projects["p"] = ProjectConfig(
+            llm_config=LLMConfig(settings={"temperature": 0.5})
+        )
+
+        result = get_llm_config(self.config, "p")
+
+        assert result.settings == {"temperature": 0.5, "max_tokens": 1000}
+
+    def test_project_settings_win_over_global_model_settings(self):
+        self.config.projects["p"] = ProjectConfig(
+            llm_config=LLMConfig(settings={"max_tokens": 3000})
+        )
+
+        result = get_llm_config(self.config, "p")
+
+        assert result.model_settings == {"gpt-5": {"thinking": "high"}}
+
+    def test_project_model_settings_win_over_project_settings(self):
+        self.config.projects["p"] = ProjectConfig(
+            llm_config=LLMConfig(
+                settings={"max_tokens": 3000},
+                model_settings={"gpt-5": {"max_tokens": 4000}},
+            )
+        )
+
+        result = get_llm_config(self.config, "p")
+
+        assert result.settings["max_tokens"] == 3000
+        assert result.model_settings == {"gpt-5": {"thinking": "high", "max_tokens": 4000}}
+
+    def test_request_settings_win_over_everything(self):
+        self.config.projects["p"] = ProjectConfig(
+            llm_config=LLMConfig(model_settings={"gpt-5": {"thinking": "low"}})
+        )
+        request = LLMConfig(settings={"thinking": "medium"})
+
+        result = get_llm_config(self.config, "p", request_config=request)
+
+        assert result.settings["thinking"] == "medium"
+        assert "thinking" not in result.model_settings.get("gpt-5", {})
+
+
+class TestGetLLMConfigConnectionFields:
+    """A request cannot redirect the service's credentials (ADR 0005)."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.config = MagicMock()
+        self.config.llm_config = LLMConfig(
+            provider=LLMProvider.AZURE_OPENAI,
+            azure_endpoint="https://global.openai.azure.com",
+            api_version="2024-10-21",
+            auth_method=AzureAuthMethod.ENTRA_ID,
+        )
+        self.config.projects = {}
+        config_module._warned_request_providers.clear()
+
+    def test_request_connection_fields_are_ignored(self, caplog):
+        request = LLMConfig(
+            provider=LLMProvider.AZURE_OPENAI,
+            azure_endpoint="https://attacker.example",
+            api_version="1999-01-01",
+            model="gpt-4o",
+        )
+
+        with caplog.at_level("WARNING", logger="testbench_ai_service"):
+            result = get_llm_config(self.config, request_config=request)
+
+        assert result.azure_endpoint == "https://global.openai.azure.com"
+        assert result.api_version == "2024-10-21"
+        assert result.auth_method == AzureAuthMethod.ENTRA_ID
+        assert result.model == "gpt-4o"
+        assert any("connection settings" in r.getMessage() for r in caplog.records)
+
+    def test_project_may_set_them(self):
+        self.config.projects["p"] = ProjectConfig(
+            llm_config=LLMConfig(
+                provider=LLMProvider.AZURE_OPENAI,
+                azure_endpoint="https://project.openai.azure.com",
+                api_version="2024-10-21",
+            )
+        )
+
+        result = get_llm_config(self.config, "p")
+
+        assert result.azure_endpoint == "https://project.openai.azure.com"

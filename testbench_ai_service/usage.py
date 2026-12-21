@@ -11,6 +11,7 @@ paid for its LLM call.
 
 import asyncio
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -175,10 +176,22 @@ class UsageRecordingClient(LLMClient):
     provider bills a failed request is not something the service can know.
     """
 
-    def __init__(self, inner: LLMClient, store: UsageStore, provider: str) -> None:
+    def __init__(
+        self, inner: LLMClient, store: UsageStore, provider: str | Callable[[str], str]
+    ) -> None:
+        """
+        Args:
+            inner: The client whose calls are counted.
+            store: Where they are counted.
+            provider: The provider each row is counted under, or a function
+                naming it for a model, when the models of one run differ.
+        """
         self.inner = inner
         self.store = store
         self.provider = provider
+
+    def _provider(self, model: str) -> str:
+        return self.provider if isinstance(self.provider, str) else self.provider(model)
 
     async def query_llm(self, model: str, messages: list[Message], **kwargs: Any) -> str:
         result = await self.query_llm_with_usage(model=model, messages=messages, **kwargs)
@@ -188,7 +201,7 @@ class UsageRecordingClient(LLMClient):
         self, model: str, messages: list[Message], **kwargs: Any
     ) -> LLMResult:
         result = await self.inner.query_llm_with_usage(model=model, messages=messages, **kwargs)
-        await self.store.record_async(self.provider, model, result.usage)
+        await self.store.record_async(self._provider(model), model, result.usage)
         return result
 
     def supports_structured_output(self, model: str) -> bool:
@@ -209,9 +222,9 @@ class UsageRecordingClient(LLMClient):
         except Exception as e:
             usage = spent_usage(e)
             if usage is not None or isinstance(e, StructuredOutputError):
-                await self.store.record_async(self.provider, model, usage)
+                await self.store.record_async(self._provider(model), model, usage)
             raise
-        await self.store.record_async(self.provider, model, result.usage)
+        await self.store.record_async(self._provider(model), model, result.usage)
         return result
 
     async def close(self) -> None:

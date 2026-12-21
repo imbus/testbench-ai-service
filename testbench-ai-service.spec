@@ -57,6 +57,14 @@ hiddenimports = (
     + collect_submodules("aiohttp")
     + collect_submodules("msal")
     + collect_submodules("msal_extensions")
+    # Every LLM call runs through pydantic-ai (ADR 0005), which imports the
+    # provider, model and profile module of a "<provider>:" prefix by name on
+    # first use. Static analysis cannot see those imports; without them the
+    # binary starts and fails on the first LLM call. Modules whose optional
+    # SDK is not installed (google, mistral, ...) are skipped by PyInstaller.
+    + collect_submodules("pydantic_ai.providers")
+    + collect_submodules("pydantic_ai.models")
+    + collect_submodules("pydantic_ai.profiles")
     + [
         # uvicorn server implementation modules loaded by string at runtime
         "uvicorn.lifespan.on",

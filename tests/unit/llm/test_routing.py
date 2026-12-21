@@ -1,9 +1,10 @@
-from testbench_ai_service.llm.anthropic import (
+from testbench_ai_service.llm.base import LLMProvider, RoutingFamily
+from testbench_ai_service.llm.families import (
     ADAPTIVE_THINKING_MODELS,
     BUDGET_THINKING_MODELS,
+    CHAT_MODELS,
+    REASONING_MODELS,
 )
-from testbench_ai_service.llm.base import LLMProvider, RoutingFamily
-from testbench_ai_service.llm.openai import CHAT_MODELS, REASONING_MODELS
 from testbench_ai_service.llm.routing import (
     BUILTIN_ROUTING,
     builtin_models_by_provider,

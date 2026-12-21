@@ -51,7 +51,6 @@ def test_service_name(prefix, service):
 class TestTranslatedProviders:
     def test_azure_fields_become_the_azure_responses_entry(self):
         result = translated_providers(
-            LLMProvider.AZURE_OPENAI,
             None,
             azure_endpoint="https://x.openai.azure.com",
             api_version="2024-10-21",
@@ -66,23 +65,23 @@ class TestTranslatedProviders:
         }
 
     def test_api_key_auth_adds_no_auth_method(self):
-        result = translated_providers(
-            LLMProvider.AZURE_OPENAI, None, azure_endpoint="https://x", api_version="v"
-        )
+        result = translated_providers(None, azure_endpoint="https://x", api_version="v")
         assert "auth_method" not in result["azure-responses"]
 
     def test_explicit_entry_wins(self):
         result = translated_providers(
-            LLMProvider.AZURE_OPENAI,
             {"azure-responses": {"api_version": "explicit"}, "ollama": {"base_url": "b"}},
             azure_endpoint="https://x",
             api_version="legacy",
         )
-        assert result["azure-responses"] == {"azure_endpoint": "https://x", "api_version": "explicit"}
+        assert result["azure-responses"] == {
+            "azure_endpoint": "https://x",
+            "api_version": "explicit",
+        }
         assert result["ollama"] == {"base_url": "b"}
 
-    def test_other_providers_are_unchanged(self):
+    def test_without_azure_fields_nothing_is_added(self):
         providers = {"ollama": {"base_url": "b"}}
-        result = translated_providers(LLMProvider.OPENAI, providers, azure_endpoint="ignored")
+        result = translated_providers(providers)
         assert result == providers
         assert result is not providers

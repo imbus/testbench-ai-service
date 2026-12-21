@@ -423,23 +423,62 @@ def _warn_ignored_request_providers(project_name: str | None) -> None:
         return
     _warned_request_providers.add(project_name)
     logger.warning(
-        "Ignoring 'providers' in the request's LLM configuration%s. Providers can only be "
-        "set in the global or project configuration.",
+        "Ignoring the connection settings in the request's LLM configuration%s "
+        "('providers', 'azure_endpoint', 'api_version', 'auth_method', 'class_path'). "
+        "They can only be set in the global or project configuration.",
         f" for project '{project_name}'" if project_name else "",
     )
+
+
+# Fields that decide where requests go and with which credentials. A request may
+# not set them: the cached client of a project is built from them, and a request
+# must not point the service's keys or Entra ID tokens at another host.
+_CONNECTION_FIELDS = ("providers", "azure_endpoint", "api_version", "auth_method", "class_path")
+
+
+def _merge_settings(
+    base_settings: dict | None,
+    base_model_settings: dict[str, dict] | None,
+    settings: dict | None,
+    model_settings: dict[str, dict] | None,
+) -> tuple[dict, dict[str, dict]]:
+    """
+    Lay a narrower scope's settings over a wider one's, key by key (ADR 0005).
+
+    The narrower ``settings`` also win over the wider scope's ``model_settings``,
+    so the order is: wider settings < wider model settings < narrower settings
+    < narrower model settings.
+    """
+    merged = {**(base_settings or {}), **(settings or {})}
+    overridden = set(settings or {})
+    merged_models = {
+        model: {key: value for key, value in values.items() if key not in overridden}
+        for model, values in (base_model_settings or {}).items()
+    }
+    for model, values in (model_settings or {}).items():
+        merged_models[model] = {**merged_models.get(model, {}), **(values or {})}
+    return merged, {model: values for model, values in merged_models.items() if values}
 
 
 def _overlay_llm_config(base: LLMConfig, override: LLMConfig) -> LLMConfig:
     """Apply the fields *override* states onto *base*.
 
-    ``agent_models`` is merged key by key and ``providers`` per provider name, so
-    a project setting 'azure' keeps the global 'ollama'.
+    ``agent_models`` is merged key by key, ``providers`` per provider name (so
+    a project setting 'azure' keeps the global 'ollama'), and ``settings`` and
+    ``model_settings`` key by key as ``_merge_settings`` describes.
     """
     update = override.model_dump(exclude_unset=True)
     if "agent_models" in update:
         update["agent_models"] = {**base.agent_models, **update["agent_models"]}
     if "providers" in update:
         update["providers"] = _merge_providers(base.providers, update["providers"])
+    if "settings" in update or "model_settings" in update:
+        update["settings"], update["model_settings"] = _merge_settings(
+            base.settings,
+            base.model_settings,
+            update.get("settings"),
+            update.get("model_settings"),
+        )
     return base.model_copy(update=update)
 
 
@@ -485,11 +524,12 @@ def get_llm_config(
 
     # Override with request config if provided
     if request_config:
-        if request_config.providers is not None:
+        if request_config.model_fields_set & set(_CONNECTION_FIELDS):
             _warn_ignored_request_providers(project_name)
-        global_and_project_providers = llm_config.providers
+        connection = {name: getattr(llm_config, name) for name in _CONNECTION_FIELDS}
         llm_config = _overlay_llm_config(llm_config, request_config)
-        llm_config.providers = global_and_project_providers
+        for name, value in connection.items():
+            setattr(llm_config, name, value)
 
     if agent_key is not None and (agent_model := llm_config.agent_models.get(agent_key)):
         llm_config = llm_config.model_copy(update={"model": agent_model})

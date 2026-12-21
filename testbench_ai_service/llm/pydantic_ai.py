@@ -307,13 +307,16 @@ class PydanticAIClient(LLMClient):
         return self.deployment_mapping.get(bare_model_name(qualified))
 
     def model_family(self, model: str) -> RoutingFamily:
-        """The family of *model*: configured, else by its canonical or own name, else fallback."""
+        """The family of *model*: configured, else by its canonical or own name, else fallback.
+
+        'extra_models' may name an Azure deployment or the canonical model it stands for.
+        """
         qualified = self.resolve_model(model)
         bare = bare_model_name(qualified)
-        for name in (qualified, bare):
-            if name in self.families:
-                return self.families[name]
         canonical = self.canonical_model(qualified)
+        for name in (qualified, bare, canonical):
+            if name is not None and name in self.families:
+                return self.families[name]
         for name in (canonical, bare):
             if name is not None and name in BUILTIN_FAMILIES:
                 return BUILTIN_FAMILIES[name]
@@ -366,6 +369,15 @@ class PydanticAIClient(LLMClient):
                 args["api_key"] = api_key
         return args
 
+    def get_provider(self, provider_name: str) -> Provider[Any]:
+        """Return the provider for a prefix, built on first use with its key or credential.
+
+        Raises:
+            MissingAPIKeyError: If the provider needs an API key and none is set.
+            ValueError: If its Entra ID credentials are incomplete.
+        """
+        return self._get_provider(provider_name)
+
     def _get_provider(self, provider_name: str) -> Provider[Any]:
         """Build the provider with its configured kwargs, cached per name."""
         if provider_name not in self._provider_cache:
@@ -399,7 +411,9 @@ class PydanticAIClient(LLMClient):
         credential, token_provider = create_token_provider(credentials)
         try:
             openai_client = AsyncAzureOpenAI(**args, azure_ad_token_provider=token_provider)
-            provider = infer_provider_class(provider_name)(openai_client=openai_client)
+            # Only the Azure providers in ENTRA_ID_PROVIDERS get here; they take 'openai_client'.
+            provider_cls = cast(Any, infer_provider_class(provider_name))
+            provider = cast(Provider[Any], provider_cls(openai_client=openai_client))
         except BaseException:
             self._owned_resources.append(credential)
             raise
@@ -430,8 +444,13 @@ class PydanticAIClient(LLMClient):
         if canonical is None:
             return resolved
         provider = self._get_provider(prefix)
-        return type(resolved)(  # type: ignore[call-arg]
-            resolved.model_name, provider=provider, profile=provider.model_profile(canonical)
+        # An Azure model class (chat or responses), rebuilt with the canonical model's profile.
+        model_cls = cast(Any, type(resolved))
+        return cast(
+            Model,
+            model_cls(
+                resolved.model_name, provider=provider, profile=provider.model_profile(canonical)
+            ),
         )
 
     def _get_custom_model(self, model_name: str) -> Model:

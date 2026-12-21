@@ -63,7 +63,7 @@ class TestLLMConfig:
     def test_custom_provider_with_valid_class_path_succeeds(self):
         cfg = LLMConfig(
             provider=LLMProvider.CUSTOM,
-            class_path="testbench_ai_service.llm.openai.OpenAIClient",
+            class_path="testbench_ai_service.llm.base.NoLLMClient",
         )
         assert cfg.provider == LLMProvider.CUSTOM
 

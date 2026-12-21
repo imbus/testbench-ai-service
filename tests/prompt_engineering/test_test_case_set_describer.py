@@ -1,4 +1,3 @@
-import os
 import textwrap
 from pathlib import Path
 
@@ -7,7 +6,8 @@ from dotenv import load_dotenv
 
 from testbench_ai_service.agents.test_case_set_describer.agent import TestCaseSetDescriber
 from testbench_ai_service.config import DEFAULT_AGENTS, PROMPTS_DIR
-from testbench_ai_service.llm.openai import OpenAIClient
+from testbench_ai_service.llm.base import LLMProvider
+from testbench_ai_service.llm.pydantic_ai import PydanticAIClient
 from testbench_ai_service.models.config import LLMConfig, PromptConfig
 
 load_dotenv()
@@ -17,9 +17,8 @@ load_dotenv()
 class TestTestCaseSetDescriberPromptingEnglish:
     @pytest.fixture(autouse=True)
     async def setup(self):
-        api_key = os.getenv("OPENAI_API_KEY")
         self.llm_config = LLMConfig()
-        self.llm_client = OpenAIClient(api_key=api_key)
+        self.llm_client = PydanticAIClient(provider=LLMProvider.OPENAI)
         self.default_prompt_config: PromptConfig = DEFAULT_AGENTS["test_case_set_describer"].prompt
         self.prompt_file = Path(PROMPTS_DIR / "en" / self.default_prompt_config.file)
         self.prompt_config = PromptConfig(
@@ -100,9 +99,8 @@ class TestTestCaseSetDescriberPromptingEnglish:
 class TestTestCaseSetDescriberPromptingGerman:
     @pytest.fixture(autouse=True)
     async def setup(self):
-        api_key = os.getenv("OPENAI_API_KEY")
         self.llm_config = LLMConfig()
-        self.llm_client = OpenAIClient(api_key=api_key)
+        self.llm_client = PydanticAIClient(provider=LLMProvider.OPENAI)
         self.default_prompt_config: PromptConfig = DEFAULT_AGENTS["test_case_set_describer"].prompt
         self.prompt_file = Path(PROMPTS_DIR / "de" / self.default_prompt_config.file)
         self.prompt_config = PromptConfig(

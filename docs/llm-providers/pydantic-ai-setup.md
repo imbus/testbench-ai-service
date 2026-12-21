@@ -71,7 +71,7 @@ provider = "pydantic_ai"
 model = "mistral:mistral-large-latest"
 ```
 
-The built-in prompts name their models without a provider prefix. Set `model`, or [`agent_models`](../configuration.md#model-per-agent) for single agents, so that every agent runs on a model with a prefix. A model without one is refused.
+A model without a prefix gets one by its name: `gpt-*` and o-series models run on `openai`, `claude-*` models on `anthropic`, so the built-in prompts work as they are. Any other model needs a prefix; without one it is refused.
 
 ### Connection settings
 
@@ -123,9 +123,9 @@ AZURE_CLIENT_ID=your_application_client_id
 AZURE_CLIENT_SECRET=your_client_secret
 ```
 
-`AZURE_OPENAI_API_KEY` is not read in this mode. How to prepare the app registration and which role it needs is described in [Azure OpenAI Setup](azure-openai-setup.md#option-b-microsoft-entra-id). A project can use its own service principal with the variables prefixed by its normalized name, for example `CAR_CONFIGURATOR_AZURE_TENANT_ID`; without them it uses the global one. `auth_method = "entra_id"` is only accepted for `azure`, and the other providers keep their API keys.
+`AZURE_OPENAI_API_KEY` is not read in this mode. How to prepare the app registration and which role it needs is described in [Azure OpenAI Setup](azure-openai-setup.md#option-b-microsoft-entra-id). A project can use its own service principal with the variables prefixed by its normalized name, for example `CAR_CONFIGURATOR_AZURE_TENANT_ID`; without them it uses the global one. `auth_method = "entra_id"` is only accepted for `azure` and `azure-responses`, and the other providers keep their API keys.
 
-Connection settings are taken only from `config.toml`. `providers` in the `llm_config` of a request is ignored, so that a request cannot send the API keys of the service to another server.
+Connection settings are taken only from `config.toml`. `providers`, `azure_endpoint`, `api_version`, `auth_method` and `class_path` in the `llm_config` of a request are ignored, so that a request cannot send the API keys of the service to another server.
 
 ### Model settings
 
@@ -138,7 +138,7 @@ temperature = 0
 max_tokens = 4000
 ```
 
-Other settings are `top_p`, `seed` and `thinking`. Not every model supports every setting. `timeout` and `max_retries` are set directly in `llm_config`, as for the other providers. A project or a request that sets `settings` replaces the whole table.
+Other settings are `top_p`, `seed` and `thinking`. Not every model supports every setting. `timeout` and `max_retries` are set directly in `llm_config`, as for the other providers. A project's or request's `settings` override the global ones key by key, and `model_settings` hold settings for single models; see [Model settings](../configuration.md#model-settings).
 
 ## 3. Optional: per-project configuration
 
@@ -175,9 +175,10 @@ routing = "fallback"
 
 ## Differences from the other providers
 
-- **No automatic routing.** Models starting with `gpt-` or `claude-` are not sent to the OpenAI or Anthropic client.
-- **Structured answers.** An agent that needs its answer in a fixed structure, such as the Test Idea Generator, sends the JSON schema along with the request. In a prompt with several steps this applies to the last step.
-- **Azure OpenAI.** `deployment_mapping` is not supported; the deployment name goes directly into the model. Microsoft Entra ID is configured per provider, see [Azure OpenAI with Microsoft Entra ID](#azure-openai-with-microsoft-entra-id).
+Every provider runs through the same client, so `pydantic_ai` behaves like the others: an OpenAI or Claude model gets the same default settings whether you write `gpt-4o` or `openai:gpt-4o`, and structured answers send the JSON schema along with the request for every provider. What differs:
+
+- **A prefix is needed** for every model that is not a `gpt-*`, o-series or `claude-*` model, because `pydantic_ai` has no default provider.
+- **Azure OpenAI.** `azure:` uses the Chat Completions API and `azure-responses:` the Responses API, which provider `azure_openai` uses. Microsoft Entra ID is configured per provider, see [Azure OpenAI with Microsoft Entra ID](#azure-openai-with-microsoft-entra-id). `deployment_mapping` names the model a deployment stands for, as described in [Azure OpenAI Setup](azure-openai-setup.md#5-map-deployment-names-to-canonical-models).
 
 ---
 

@@ -19,16 +19,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   as Google, Mistral, Groq and Bedrock need their pydantic-ai extra installed. Azure can
   authenticate via Microsoft Entra ID with `auth_method = "entra_id"` in `providers.azure`, using
   the service principal from `{PROJECT}_AZURE_TENANT_ID`/`_CLIENT_ID`/`_CLIENT_SECRET`, then the
-  same names without the project prefix. `deployment_mapping` is not supported. The console offers the provider; its model lists then
+  same names without the project prefix. The console offers the provider; its model lists then
   show only the models added for it under `extra_models`. Documented in
   `docs/llm-providers/pydantic-ai-setup.md`.
-- **Structured output** for `pydantic_ai`: an answer an agent validates against a Pydantic model
+- **Structured output** for every provider: an answer an agent validates against a Pydantic model
   (`get_structured_ai_response`, in a step chain the last step) is requested with the model's JSON
-  schema instead of through the prompt alone. A custom client can do the same by implementing
-  `supports_structured_output` and `query_structured_with_usage`. Other providers are unchanged.
+  schema instead of through the prompt alone.
+- **`model_settings`** in `[testbench-ai-service.llm_config]`: model settings for one model, keyed
+  by its name with or without provider prefix, globally and per project. See "Model settings" in
+  `docs/configuration.md`.
+- **Custom models**: `class_path` may name a pydantic-ai `Model` or a function returning one, built
+  with the model name and the entries of `providers.custom`. Documented in
+  `docs/llm-providers/custom-client.md`.
 
 ### Changed
 
+- **One LLM client for every provider** (ADR 0005). `openai`, `anthropic`, `azure_openai` and
+  `custom` now run through pydantic-ai; existing configurations keep working unchanged and send the
+  same requests as before: temperature 0 for chat models, reasoning effort `medium`, Claude
+  thinking budgets and `max_tokens` as before, Azure through the Responses API, the same API key
+  variables. `settings` now apply to every provider, and a project's or request's `settings`
+  override the global ones key by key instead of replacing the whole table. `thinking` replaces the
+  fixed reasoning effort and can be set per model. Models without a provider prefix get one by
+  their name (`gpt-*`/o-series to OpenAI or Azure, `claude-*` to Anthropic), also with
+  `pydantic_ai`. `extra_models.<name>.routing` now names the family whose default settings a model
+  gets, and accepts every family for `pydantic_ai`. `deployment_mapping` also applies to `azure:`
+  and `azure-responses:` models.
+- **A request can no longer change the connection settings**: `providers`, `azure_endpoint`,
+  `api_version`, `auth_method` and `class_path` in a request's `llm_config` are ignored with a
+  warning, so a request cannot send the service's credentials to another host.
+- **Custom clients derived from `LLMClient` are deprecated.** They still work, answer text only
+  and are warned about once when first used. They no longer receive `_strict_response_validation`.
+- An empty answer from a model is an error for every provider, as it was for OpenAI and Anthropic.
 - The service now installs `openai` 3.
 
 ## [1.4.1][1.4.1] - 2026-12-21

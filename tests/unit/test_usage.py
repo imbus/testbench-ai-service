@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from testbench_ai_service.llm.base import LLMProvider, LLMResult, TokenUsage
+from testbench_ai_service.llm.base import LLMResult, TokenUsage
 from testbench_ai_service.models.prompt import Message
 from testbench_ai_service.tasks import run_agent
 from testbench_ai_service.usage import (
@@ -157,7 +157,7 @@ class TestRunAgentCountsUsage:
         )
         factory = MagicMock()
         factory.get_client.return_value = inner
-        factory.resolve_provider.return_value = LLMProvider.OPENAI
+        factory.service.return_value = "openai"
 
         async def agent_run(context, conn, llm_client, item_ids):
             await llm_client.query_llm(model="gpt-5", messages=MESSAGES)

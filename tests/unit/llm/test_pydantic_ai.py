@@ -14,7 +14,6 @@ from pydantic_ai.usage import RequestUsage
 from testbench_ai_service.llm import pydantic_ai as pai_module
 from testbench_ai_service.llm.base import AzureAuthMethod, LLMResult, TokenUsage, spent_usage
 from testbench_ai_service.llm.job_log import JobLoggingClient
-from testbench_ai_service.llm.model_routing import ModelRoutingClient
 from testbench_ai_service.llm.pydantic_ai import (
     MissingAPIKeyError,
     PydanticAIClient,
@@ -368,7 +367,7 @@ class TestStructuredResult:
     async def test_the_agents_wrappers_pass_it_through_and_count_it(self, scripted, tmp_path):
         store = UsageStore(tmp_path / "usage.sqlite")
         inner = UsageRecordingClient(scripted(VALID, INVALID, INVALID), store, "pydantic_ai")
-        client = JobLoggingClient(ModelRoutingClient(lambda _model: inner))
+        client = JobLoggingClient(inner)
 
         assert (await query_structured(client, "x:y", MESSAGES, Review)).score == 3
         with pytest.raises(StructuredOutputError):

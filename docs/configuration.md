@@ -248,8 +248,9 @@ For step-by-step instructions on configuring each provider see the [LLM Provider
 | `azure_endpoint` | String  | Azure OpenAI endpoint URL (required when `provider = "azure_openai"`).                  | —               |
 | `api_version`    | String  | Azure OpenAI API version (required when `provider = "azure_openai"`).                   | —               |
 | `class_path`     | String  | Full Python class path for a custom LLM client (required when `provider = "custom"`).   | —               |
-| `providers`      | Table   | Only for `provider = "pydantic_ai"`: connection settings per provider, such as `base_url`, or `auth_method = "entra_id"` for `azure`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#connection-settings). | —               |
-| `settings`       | Table   | Only for `provider = "pydantic_ai"`: model settings such as `temperature`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#model-settings). | —               |
+| `providers`      | Table   | Connection settings per provider prefix, such as `base_url`, or `auth_method = "entra_id"` for `azure`. Needed mainly with `provider = "pydantic_ai"`. See [Pydantic AI Setup](llm-providers/pydantic-ai-setup.md#connection-settings). | —               |
+| `settings`       | Table   | Model settings for every model, such as `temperature`, `max_tokens` or `thinking`. See [Model settings](#model-settings). | —               |
+| `model_settings` | Table   | Model settings for one model, keyed by model name. See [Model settings](#model-settings). | —               |
 | `timeout`        | Float   | Seconds to wait for an LLM response before giving up. Must be greater than 0. Unset uses the provider SDK's default. | _unset_ |
 | `max_retries`    | Integer | How often the provider SDK retries a failed request. 0 disables retries. Unset uses the SDK's default.           | _unset_ |
 
@@ -329,11 +330,11 @@ The service automatically routes each request to the correct client based on the
 
 For example, if `provider = "openai"` is configured globally but a prompt variant specifies `model: "claude-sonnet-4-6"`, the service automatically uses the Anthropic client for that variant. The corresponding API key (`ANTHROPIC_API_KEY`) must be set in the environment.
 
-With `provider = "pydantic_ai"` nothing is rerouted: every model goes through that client and needs a provider prefix, for example `anthropic:claude-sonnet-4-6`.
+A model may also name its provider as a prefix, for example `anthropic:claude-sonnet-4-6` or `ollama:qwen3`; a prefix always wins over these rules. With `provider = "pydantic_ai"` there is no fallback provider: a model that neither starts with `gpt-`, an o-series name or `claude-` nor names a prefix is refused.
 
 ### Adding a model the service does not know yet
 
-The clients know a fixed set of models and how to request each one. A newer model is still sent, but as a plain fallback request: without reasoning effort or thinking, and with a warning in the log. To use such a model properly, add it to `extra_models` with its provider and the request shape (`routing`) its client should use. No code change is needed, and the web console offers the model in its model lists.
+The service knows a fixed set of models and the default settings each one gets, for example temperature 0 for a chat model or thinking for a Claude model. A newer model is still sent, but without these defaults. To give it the defaults of a known model family, add it to `extra_models` with its provider and its family (`routing`). No code change is needed, and the web console offers the model in its model lists. Settings you configure yourself always win over these defaults, see [Model settings](#model-settings).
 
 **`[testbench-ai-service.llm_config.extra_models."<model name>"]`**
 
@@ -342,13 +343,13 @@ The clients know a fixed set of models and how to request each one. A newer mode
 | `provider` | String | `openai`, `azure_openai`, `anthropic`, `pydantic_ai` or `custom` |
 | `routing`  | String | The request shape, see below                      |
 
-| `routing`   | Providers                     | Request                                                       |
+| `routing`   | Providers                     | Default settings                                              |
 | ----------- | ----------------------------- | ------------------------------------------------------------- |
-| `chat`      | `openai`, `azure_openai`      | Chat model, temperature 0                                     |
-| `reasoning` | `openai`, `azure_openai`      | Reasoning model with a reasoning effort                       |
-| `adaptive`  | `anthropic`                   | Adaptive thinking with an effort                              |
-| `budget`    | `anthropic`                   | Extended thinking with a token budget derived from the effort |
-| `fallback`  | all (the only one for `pydantic_ai` and `custom`) | Plain request, as for an unknown model                      |
+| `chat`      | `openai`, `azure_openai`, `pydantic_ai` | Temperature 0                                       |
+| `reasoning` | `openai`, `azure_openai`, `pydantic_ai` | Reasoning effort `medium`                           |
+| `adaptive`  | `anthropic`, `pydantic_ai`    | Adaptive thinking with effort `high`, `max_tokens` 16000      |
+| `budget`    | `anthropic`, `pydantic_ai`    | Extended thinking with a budget of 4096 tokens (`low` 2048, `high` 8192), `max_tokens` 8192 |
+| `fallback`  | all (the only one for `custom`) | None; for Anthropic `max_tokens` 4096                       |
 
 Any other combination is refused when the configuration is loaded, and so is an entry for a model the clients already know: such a model is offered automatically.
 
@@ -360,6 +361,33 @@ Any other combination is refused when the configuration is loaded, and so is an 
 provider = "openai"
 routing = "reasoning"
 ```
+
+### Model settings
+
+`settings` holds settings for every model, `model_settings` settings for one model. Common keys are `temperature`, `max_tokens`, `top_p`, `seed` and `thinking` (`false`, `true`, `"low"`, `"medium"` or `"high"`); not every model supports every key, and a key a model does not support is left out of its request. `thinking` sets the reasoning effort of OpenAI reasoning models and the thinking of Claude models. `timeout` and `max_retries` are set directly in `llm_config`.
+
+```toml
+# config.toml
+[testbench-ai-service.llm_config.settings]
+temperature = 0.2
+
+[testbench-ai-service.llm_config.model_settings."gpt-5"]
+thinking = "high"
+
+[testbench-ai-service.llm_config.model_settings."claude-sonnet-4-6"]
+max_tokens = 32000
+```
+
+A `model_settings` entry without a provider prefix applies to the model however it is written, so `"gpt-5"` also applies to `openai:gpt-5`; an entry with a prefix applies only to that one.
+
+The settings of a request are combined key by key, so setting one key keeps the others. From weakest to strongest:
+
+1. the default settings of the model's family, see [Adding a model the service does not know yet](#adding-a-model-the-service-does-not-know-yet)
+2. global `settings`
+3. global `model_settings` of the model
+4. the project's `settings`
+5. the project's `model_settings` of the model
+6. the request's `settings`
 
 ### Setting the API key
 

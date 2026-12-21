@@ -1,21 +1,19 @@
-"""The models each client knows how to call, as one derived table.
+"""The built-in models and their families, grouped for the console.
 
-**This module writes down no model names.** It reads the four frozensets the
-clients already dispatch on, so "which models exist" and "which models route
-properly" cannot drift apart (design D7). Adding a model to a client's set is
-the single act that both routes it and lists it.
-
-Import direction is one-way: this module imports the clients, never the other
-way round. A client that needs to name a family imports ``RoutingFamily`` from
-``llm.base``, which imports nothing of ours.
+**This module writes down no model names.** It reads the four frozensets of
+``llm.families``, which also decide each model's default settings, so "which
+models exist" and "which models get the right defaults" cannot drift apart
+(design D7). Adding a model to a family's set is the single act that both gives
+it its defaults and lists it.
 """
 
-from testbench_ai_service.llm.anthropic import (
+from testbench_ai_service.llm.base import LLMProvider, RoutingFamily
+from testbench_ai_service.llm.families import (
     ADAPTIVE_THINKING_MODELS,
     BUDGET_THINKING_MODELS,
+    CHAT_MODELS,
+    REASONING_MODELS,
 )
-from testbench_ai_service.llm.base import LLMProvider, RoutingFamily
-from testbench_ai_service.llm.openai import CHAT_MODELS, REASONING_MODELS
 
 #: Every built-in model, mapped to the branch its client would take.
 BUILTIN_ROUTING: dict[str, RoutingFamily] = {
