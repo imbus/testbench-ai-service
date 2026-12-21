@@ -51,6 +51,33 @@ The person who writes or changes an agent definition's prompt variants and their
 without touching agent code.
 _Avoid_: Admin, configurator
 
+### Models
+
+**Provider prefix**:
+The part of a model name before the colon that names the LLM service the model is called on,
+such as `openai`, `azure-responses` or `ollama` in `ollama:qwen3`.
+_Avoid_: Provider (unqualified), model provider
+
+**Default prefix**:
+The provider prefix a model named without one gets when no name rule claims it; the
+configured provider decides it.
+_Avoid_: Default provider, fallback provider
+
+**Model family**:
+A group of models that share the same default settings, such as chat models, reasoning models
+or models with budget or adaptive thinking; it decides defaults only, not where a request goes.
+_Avoid_: Routing family, default profile, model type
+
+**Canonical model**:
+The well-known model a freely named deployment stands for, which gives the deployment its
+model family.
+_Avoid_: Base model, real model
+
+**Model settings**:
+Settings that apply to one model only, wherever it is used, ranking between the settings of
+their own scope and those of the next narrower one.
+_Avoid_: Per-model config, model overrides
+
 ### Jobs
 
 **Job step**:
