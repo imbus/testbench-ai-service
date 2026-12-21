@@ -21,8 +21,8 @@ consists of prompt steps.
 _Avoid_: Prompt version, template
 
 **Prompt step**:
-One model call within a prompt variant, with its own messages, an optional model of its own
-and a step name.
+One model call within a prompt variant, or one tool loop if the step names tools, with its own
+messages, an optional model of its own and a step name.
 _Avoid_: AI step, stage, job step
 
 **Step name**:
@@ -50,6 +50,30 @@ _Avoid_: Final output, overall result
 The person who writes or changes an agent definition's prompt variants and their templates,
 without touching agent code.
 _Avoid_: Admin, configurator
+
+### Tools
+
+**Tool**:
+A read the model may call during a prompt step to fetch context itself, either a TestBench
+read defined in code, running with the rights of the user who started the agent, or a tool of
+an MCP server.
+_Avoid_: Function, action, skill
+
+**MCP server**:
+An external server, reached over HTTP, whose tools the operator makes available to agents by
+name and by an explicit list of its allowed tools.
+_Avoid_: Plugin, connector, integration
+
+**Allowed tools**:
+The tools and MCP servers the operator lets one agent use, globally or per project; a prompt
+step gets only those of its own tools that are allowed.
+_Avoid_: Whitelist, tool permissions, tool config
+
+**Tool loop**:
+A prompt step that names tools: the model is asked, calls tools, is asked again with their
+results, and so on until it answers or a limit ends the step; its answer is the step output
+or chain answer as for any step.
+_Avoid_: Agent step, agentic step, agent loop
 
 ### Models
 
