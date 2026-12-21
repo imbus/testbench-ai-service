@@ -152,7 +152,7 @@ class TestRunToolLoop:
 
         assert seen == ["read_test_case_set"]
 
-    async def test_a_structured_answer(self, monkeypatch):
+    async def test_a_model_without_native_output_answers_with_an_output_tool(self, monkeypatch):
         class Review(BaseModel):
             score: int
 
@@ -161,12 +161,32 @@ class TestRunToolLoop:
                 return ModelResponse(parts=[ToolCallPart("read_test_case_set", {})])
             return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"score": 4})])
 
-        result = await _loop(
-            _client(monkeypatch, FunctionModel(respond)), _tools(), output_type=Review
-        )
+        model = FunctionModel(respond, profile=ModelProfile(supports_json_schema_output=False))
+        result = await _loop(_client(monkeypatch, model), _tools(), output_type=Review)
 
         assert result.output == Review(score=4)
         # The agent's own output tool is not a tool the model called for context.
+        assert result.tools_called == ("read_test_case_set",)
+
+    async def test_a_model_with_native_output_answers_in_json_not_with_an_output_tool(
+        self, monkeypatch
+    ):
+        # gpt-5.5 with reasoning mostly hung when it had to call an output tool after a
+        # tool result; the answer's schema as the response format came back every time.
+        class Review(BaseModel):
+            score: int
+
+        def respond(messages, info: AgentInfo) -> ModelResponse:
+            assert info.output_tools == []
+            assert info.model_request_parameters.output_mode == "native"
+            if len(messages) == 1:
+                return ModelResponse(parts=[ToolCallPart("read_test_case_set", {})])
+            return ModelResponse(parts=[TextPart('{"score": 4}')])
+
+        model = FunctionModel(respond, profile=ModelProfile(supports_json_schema_output=True))
+        result = await _loop(_client(monkeypatch, model), _tools(), output_type=Review)
+
+        assert result.output == Review(score=4)
         assert result.tools_called == ("read_test_case_set",)
 
     async def test_reaching_a_limit_fails_with_the_limit_and_the_spent_tokens(self, monkeypatch):

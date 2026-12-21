@@ -78,6 +78,12 @@ answer through the existing write-back templates. The Test Case Set Reviewer is 
   tells the model so instead of being refused when the definition is loaded. The standard
   variants keep running without tools; the "with context" variants cost more.
 
+- **A structured answer of a loop comes as JSON in the reply, not through an output
+  tool,** where the model supports native structured output (2026-12-21). gpt-5.5 with
+  reasoning left most requests hanging until the timeout when it had to call the output
+  tool after a tool result; with the schema as response format every request came back.
+  Models without native structured output keep the output tool.
+
 ## Considered Options
 
 - **The operator allows tools per agent in `config.toml`, a step gets the intersection.** The

@@ -45,6 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   permission each needs, and the configured MCP servers with their allowed tools, each with a
   switch; the tree marks steps with tools. The list comes from the new `GET /admin/api/tools`,
   which names servers but never their URL or headers.
+- **Tool loops with a structured answer no longer hang on gpt-5.5**: the answer comes as JSON
+  in the reply instead of through an output tool, where the model supports that. Before, the
+  request after a tool result mostly ran into the timeout ("Test Ideas with Context").
 - **Variants with context for the other agents**: the Test Case Set Describer gets "Description
   with Context" ("Beschreibung mit Kontext"), the Defect Explainer "Explanation with Context"
   ("Erklärung mit Kontext"), the Test Idea Generator "Test Ideas with Context" ("Testideen mit

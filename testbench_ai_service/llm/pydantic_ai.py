@@ -6,7 +6,7 @@ from typing import Any, TypeVar, cast
 
 import pydantic_ai
 from pydantic import BaseModel, ValidationError
-from pydantic_ai import Agent, capture_run_messages
+from pydantic_ai import Agent, NativeOutput, capture_run_messages
 from pydantic_ai.direct import model_request
 from pydantic_ai.exceptions import (
     ModelAPIError,
@@ -649,7 +649,7 @@ class PydanticAIClient(LLMClient):
                 f"Model '{model}' cannot call tools, but the prompt step names tools."
             )
         agent: Agent[Any, Any] = Agent(
-            resolved, output_type=output_type or str, retries={"output": 1}
+            resolved, output_type=self._loop_output(resolved, output_type), retries={"output": 1}
         )
         usage = RunUsage()
         try:
@@ -681,6 +681,22 @@ class PydanticAIClient(LLMClient):
             tool_calls=usage.tool_calls,
             tools_called=self._tools_called(result.all_messages()),
         )
+
+    @staticmethod
+    def _loop_output(model: Model, output_type: type[T] | None) -> Any:
+        """How a tool loop asks for its answer: as JSON in the reply where the model can.
+
+        A reasoning model that has to call an output tool after a tool result (OpenAI then
+        sends ``tool_choice=required``) often never answers: gpt-5.5 left 9 of 10 such
+        requests hanging until the timeout, while the same request with the answer's schema
+        as the response format came back every time. Models without native structured
+        output keep the output tool.
+        """
+        if output_type is None:
+            return str
+        if model.profile.get("supports_json_schema_output", False):
+            return NativeOutput(output_type)
+        return output_type
 
     @staticmethod
     def _tools_called(messages: list[ModelMessage]) -> tuple[str, ...]:
