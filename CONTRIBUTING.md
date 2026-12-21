@@ -107,6 +107,23 @@ at `/admin` rather than through the dev server. `python build_binary.py` runs
 `npm ci && npm run build` for you; pass `--skip-frontend` to package whatever is
 already built.
 
+## Publishing to PyPI
+
+Do not run `flit publish` in your checkout: Flit packages whatever lies in the
+git-ignored `testbench_ai_service/static/`, which may be stale or missing. Use
+the release script instead:
+
+```bash
+python release.py                           # build and check only, artefacts in dist/
+python release.py --publish                 # then upload to PyPI
+python release.py --publish --repository testpypi
+```
+
+It exports the committed `HEAD` into a temporary folder, builds the web console
+and the wheel and sdist there, checks that both contain the console, smoke-tests
+the wheel in a fresh venv and only then uploads. It refuses to run while the
+working tree has uncommitted changes. Flit and Node 20+ must be installed.
+
 ## Code Style & Linting
 
 This project uses [Ruff](https://docs.astral.sh/ruff/) for linting and formatting, and [mypy](https://mypy-lang.org/) for static type checking.
