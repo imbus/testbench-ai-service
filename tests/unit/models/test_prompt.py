@@ -136,7 +136,7 @@ class TestPromptVariantSteps:
     def test_a_variant_with_steps_and_no_messages_is_valid(self):
         variant = PromptVariant(name="A", messages=[], steps=[_step("one")])
 
-        assert variant.templates_for(0)[0].text == "hi"
+        assert variant.templates_for("one")[0].text == "hi"
 
     def test_steps_keep_the_order_of_the_file(self):
         variant = PromptVariant(
@@ -144,7 +144,7 @@ class TestPromptVariantSteps:
         )
 
         assert [step.name for step in variant.steps] == ["b", "a"]
-        assert variant.templates_for(1)[0].text == "second"
+        assert variant.templates_for("a")[0].text == "second"
 
     def test_without_a_step_the_messages_are_used(self):
         variant = PromptVariant(name="A", messages=[_message("plain")])
@@ -161,7 +161,7 @@ class TestPromptVariantSteps:
             PromptVariant(name="A", messages=[], steps=[{"name": "one", "messages": []}])
 
     def test_a_step_without_a_name_is_rejected(self):
-        with pytest.raises(ValidationError, match="Step names must not be empty"):
+        with pytest.raises(ValidationError, match="Step name ' ' is not an identifier"):
             PromptVariant(name="A", messages=[], steps=[_step(" ")])
 
     def test_two_steps_of_the_same_name_are_rejected(self):
@@ -172,8 +172,8 @@ class TestPromptVariantSteps:
         with pytest.raises(ValidationError):
             PromptVariant(name="A", messages=[], steps={"one": [_message()]})
 
-    def test_a_step_position_the_variant_lacks_raises_value_error(self):
+    def test_a_step_the_variant_lacks_raises_value_error(self):
         variant = PromptVariant(name="A", messages=[], steps=[_step("one")])
 
-        with pytest.raises(ValueError, match=r"Variant 'A' has no step 2; it has 1 step\(s\)"):
-            variant.templates_for(1)
+        with pytest.raises(ValueError, match="Variant 'A' has no step 'two'"):
+            variant.templates_for("two")

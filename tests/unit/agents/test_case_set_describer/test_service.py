@@ -12,6 +12,7 @@ from testbench_ai_service.llm.base import LLMProvider
 from testbench_ai_service.models.agent import AgentResult, ExecutionContext
 from testbench_ai_service.models.config import LLMConfig, PromptConfig
 from testbench_ai_service.models.language import LanguageOption
+from testbench_ai_service.utils.agent import MIN_TESTBENCH_VERSION
 from testbench_ai_service.utils.i18n import load_translations
 from tests.unit.jobs.test_store import _create
 
@@ -284,6 +285,9 @@ class TestGetAiResponse:
     @pytest.fixture(autouse=True)
     def setup(self):
         self.service = TestCaseSetDescriber()
+        # A variant with a single prompt; the prompt itself is mocked per test.
+        with patch.object(TestCaseSetDescriber, "prompt_chain", return_value=[None]):
+            yield
 
     async def test_wraps_llm_output_in_use_case_result(self):
         llm_client = MagicMock()

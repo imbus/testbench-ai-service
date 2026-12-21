@@ -343,7 +343,7 @@ Leave **Target directory** empty to use that default name.
 ## 11. Connect TestBench and check the jobs
 
 Activate the AI Service plugins in the TestBench client (see
-[TestBench integration](../testbench-integration.md#ai-service-plugins-in-TestBench))
+[TestBench integration](../testbench-integration.md#ai-service-plugins-in-testbench))
 and run an agent from there.
 
 The **Jobs** screen lists the runs you started, newest first. It refreshes

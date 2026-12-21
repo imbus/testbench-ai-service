@@ -50,6 +50,9 @@ dependencies = [
   "python-dotenv>=1.2.2,<2.0.0",
   "openai>=2.30.0,<4.0.0",
   "anthropic>=0.97.0,<2.0.0",
+  # Imported directly by the LLM clients; newer openai/anthropic SDKs depend on
+  # httpx2 and no longer install httpx.
+  "httpx>=0.28.1,<1.0.0",
   "azure-identity>=1.25.0,<2.0.0",
   "aiohttp>=3.9,<4.0.0",
   "PyYAML>=6.0.4,<7.0.0",

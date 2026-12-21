@@ -408,6 +408,9 @@ class TestGetAiResponse:
     @pytest.fixture(autouse=True)
     def setup(self):
         self.service = DefectExplainer()
+        # A variant with a single prompt; the prompt itself is mocked per test.
+        with patch.object(DefectExplainer, "prompt_chain", return_value=[None]):
+            yield
 
     async def test_wraps_llm_output_in_use_case_result(self):
         llm_client = MagicMock()

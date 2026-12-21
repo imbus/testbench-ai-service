@@ -11,6 +11,7 @@ from testbench_ai_service.llm.base import LLMProvider
 from testbench_ai_service.models.agent import AgentResult, ExecutionContext
 from testbench_ai_service.models.config import LLMConfig, PromptConfig
 from testbench_ai_service.models.language import LanguageOption
+from testbench_ai_service.utils.agent import MIN_TESTBENCH_VERSION
 from testbench_ai_service.utils.i18n import load_translations
 from tests.unit.jobs.test_store import _create
 
@@ -348,6 +349,9 @@ class TestGetAiResponse:
     @pytest.fixture(autouse=True)
     def setup(self):
         self.service = TestCaseSetReviewer()
+        # A variant with a single prompt; the prompt itself is mocked per test.
+        with patch.object(TestCaseSetReviewer, "prompt_chain", return_value=[None]):
+            yield
 
     async def test_returns_use_case_result(self):
         llm_client = MagicMock()
@@ -381,4 +385,5 @@ class TestGetAiResponse:
             await self.service.get_ai_response(llm_client, llm_config, prompt_config)
 
         call_kwargs = llm_client.query_llm.call_args
-        assert call_kwargs.kwargs.get("model") or call_kwargs.args[0] == "gpt-4o-from-prompt"
+        used_model = call_kwargs.kwargs.get("model") or call_kwargs.args[0]
+        assert used_model == "gpt-4o-from-prompt"
