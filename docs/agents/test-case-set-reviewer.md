@@ -208,7 +208,7 @@ The reviewer accepts the RM service arguments of the [Test Idea Generator](gener
 
 ### Reading context with tools
 
-*Review with Context* runs the full review as a tool loop: the model may read linked requirements, the test theme and the other test case sets of the theme from TestBench before it writes its findings, e.g. whether the steps cover a linked requirement. Its step names the four tools in the agent definition; nothing has to be switched on in `config.toml`. For requirement texts, give the reviewer the RM service args:
+*Review with Context* runs the full review as a tool loop. Its prompt has the model read the context first: the reviewed test case set, to learn its linked requirements, then each of those requirements, the test theme and the list of the theme's other test case sets, opening one of them only where its name suggests an overlap. Then it checks whether the steps cover the linked requirements and whether another test case set already checks the same. Its step names the four tools in the agent definition; nothing has to be switched on in `config.toml`. For requirement texts, give the reviewer the RM service args:
 
 ```toml
 # config.toml
