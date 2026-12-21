@@ -33,6 +33,7 @@ Options:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import io
 import shutil
 import subprocess
@@ -80,9 +81,7 @@ def _ensure_clean_worktree() -> None:
 
 
 def _ensure_flit() -> None:
-    try:
-        import flit  # noqa: PLC0415, F401
-    except ImportError:
+    if importlib.util.find_spec("flit") is None:
         sys.exit("ERROR: Flit is not installed. Run: pip install -e .[dev]")
 
 
