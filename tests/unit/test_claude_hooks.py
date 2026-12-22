@@ -1,9 +1,11 @@
 """The Claude Code hooks in ``.claude/hooks``: the merge gate and the change tracking."""
 
 import importlib.util
+import io
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -68,7 +70,12 @@ class TestMergeGate:
             "git merge feature > log 2>&1",
             "if true; then git merge feature; fi",
             "bash -c 'git merge feature'",
-            "echo don't\ngit merge feature",
+            'echo "" && git merge feature',
+            "# don't squash\ngit merge feature\n# won't push",
+            "timeout 60 git merge feature",
+            "env -i git merge feature",
+            "bash <<'EOF'\ngit merge feature\nEOF",
+            "cat <<EOF > notes\ndon't\nEOF\ngit merge feature",
         ],
     )
     def test_an_unreviewed_commit_is_blocked_and_a_recorded_one_is_not(self, repo, command):
@@ -77,6 +84,51 @@ class TestMergeGate:
         _record(repo, "feature")
 
         assert review_gate.gate(repo, command) == 0
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "try { git merge feature } catch {}",
+            "if ($?) { git merge feature }",
+            "git merge `\n  --no-ff feature",
+        ],
+    )
+    def test_the_same_in_powershell(self, repo, command):
+        assert review_gate.gate(repo, command, powershell=True) == review_gate.BLOCK
+
+        _record(repo, "feature")
+
+        assert review_gate.gate(repo, command, powershell=True) == 0
+
+    def test_the_previous_branch_is_resolved(self, repo):
+        _git(repo, "switch", "-q", "feature")
+        _git(repo, "switch", "-q", "main")
+        assert review_gate.gate(repo, "git merge -") == review_gate.BLOCK
+
+        _record(repo, "feature")
+
+        assert review_gate.gate(repo, "git merge -") == 0
+
+    def test_another_repository_is_left_alone(self, repo, tmp_path):
+        other = tmp_path / "other"
+        other.mkdir()
+        _git(other, "init", "-q", "-b", "main")
+        _commit(other, "a.txt")
+
+        assert review_gate.gate(repo, "git -C ../other merge main~0") == 0
+        assert review_gate.gate(repo, "cd ../other && git merge main~0") == 0
+
+    def test_a_crash_blocks_a_merge(self, repo, monkeypatch):
+        def crash(*_):
+            raise IndexError
+
+        event = {"cwd": str(repo), "tool_input": {"command": "git merge feature"}}
+        stdin = SimpleNamespace(buffer=io.BytesIO(json.dumps(event).encode()))
+        monkeypatch.setattr(review_gate.sys, "stdin", stdin)
+        monkeypatch.setattr(review_gate.sys, "argv", ["review_gate.py"])
+        monkeypatch.setattr(review_gate, "gate", crash)
+
+        assert review_gate.main() == review_gate.BLOCK
 
     def test_a_commit_after_the_review_is_blocked(self, repo):
         _record(repo, "feature")
@@ -103,6 +155,9 @@ class TestMergeGate:
             "git merge-base main feature",
             'git commit -m "x && git merge feature"',
             "git log --merge",
+            "cat > notes.md <<'EOF'\nThen run:\ngit merge feature\nEOF",
+            'grep "" file',
+            "echo done # git merge feature",
         ],
     )
     def test_other_commands_pass(self, repo, command):
@@ -141,6 +196,7 @@ class TestPullRequestGate:
         return calls
 
     def test_option_values_are_not_taken_for_the_pull_request(self, repo, gh):
+        _git(repo, "remote", "add", "origin", "https://example.com/owner/name.git")
         command = 'gh pr merge --squash --subject "Title" -R owner/name 42'
         _record(repo, "HEAD")
         assert review_gate.gate(repo, command) == review_gate.BLOCK
@@ -148,6 +204,12 @@ class TestPullRequestGate:
         _record(repo, "feature")
         assert review_gate.gate(repo, command) == 0
         assert gh[-1][-2:] == ["--repo", "owner/name"]
+
+    @pytest.mark.parametrize("command", ["git push && gh pr merge 42", "git switch x; gh pr merge"])
+    def test_a_head_that_the_command_line_changes_is_blocked(self, repo, gh, command):
+        _record(repo, "feature")
+
+        assert review_gate.gate(repo, command) == review_gate.BLOCK
 
     def test_an_unknown_head_is_blocked_even_if_the_local_one_is_reviewed(self, repo, gh):
         _record(repo, "HEAD")
@@ -157,7 +219,7 @@ class TestPullRequestGate:
 
 class TestSessionChanges:
     def _changes(self, repo):
-        return set(checks.session_changes(repo, checks.load_state(repo, "s")))
+        return set(checks.session_changes(repo, checks.load_states(repo, "s")[str(repo)]))
 
     def test_only_the_work_of_the_session_counts(self, repo):
         (repo / "before.txt").write_text("user's own", encoding="utf-8")
@@ -186,6 +248,24 @@ class TestSessionChanges:
 
         assert self._changes(repo) == {"on_other.txt"}
 
+    @pytest.mark.parametrize("command", [["switch", "-q"], ["merge", "-q", "--ff-only"]])
+    def test_older_commits_of_a_branch_do_not_count(self, repo, command):
+        checks.ensure_state(repo, "s")
+
+        _git(repo, *command, "feature")
+
+        assert self._changes(repo) == set()
+
+    def test_commits_count_after_a_rebase(self, repo):
+        _commit(repo, "main2.txt")
+        _git(repo, "switch", "-q", "feature")
+        checks.ensure_state(repo, "s")
+        _commit(repo, "own.txt")
+
+        _git(repo, "rebase", "-q", "main")
+
+        assert self._changes(repo) == {"own.txt"}
+
     def test_files_from_a_merge_do_not_count(self, repo):
         checks.ensure_state(repo, "s")
         _commit(repo, "own.txt")
@@ -195,45 +275,120 @@ class TestSessionChanges:
 
 
 class TestStop:
+    """``on_stop`` with the tools replaced by *tools*: a result or an error per tool."""
+
+    @pytest.fixture
+    def runs(self):
+        return []
+
+    @pytest.fixture
+    def tools(self, monkeypatch, runs):
+        results: dict = {tool: {} for tool in ("ruff", "mypy", "pytest", "tsc", "vitest")}
+
+        def fake(tool):
+            def find(*_):
+                runs.append(tool)
+                if isinstance(results[tool], Exception):
+                    raise results[tool]
+                return results[tool]
+
+            return find
+
+        for tool in results:
+            monkeypatch.setattr(checks, f"{tool}_problems", fake(tool))
+        return results
+
     @pytest.fixture
     def event(self, repo):
         checks.ensure_state(repo, "s")
         (repo / "new.py").write_text("x = 1\n", encoding="utf-8")
         return {"session_id": "s"}
 
-    def test_skipped_checks_are_tried_again(self, repo, event, monkeypatch, capsys):
-        runs = []
-        results = [([], ["mypy: no .venv"]), ([], [])]
-
-        def check_changes(*_):
-            runs.append(1)
-            return results[len(runs) - 1]
-
-        monkeypatch.setattr(checks, "check_changes", check_changes)
+    def test_only_the_check_that_could_not_run_is_tried_again(
+        self, repo, event, tools, runs, capsys
+    ):
+        tools["mypy"] = checks.ToolError("no .venv")
 
         assert checks.on_stop(repo, event) == 0
         assert "no .venv" in json.loads(capsys.readouterr().out)["systemMessage"]
         assert checks.on_stop(repo, event) == 0
+        assert capsys.readouterr().out == ""
+        tools["mypy"] = {}
         assert checks.on_stop(repo, event) == 0
-        assert len(runs) == 2
+        assert checks.on_stop(repo, event) == 0
+        assert runs == ["ruff", "mypy", "mypy", "mypy"]
 
-    def test_new_problems_block_once(self, repo, event, monkeypatch, capsys):
-        monkeypatch.setattr(checks, "check_changes", lambda *_: (["mypy:\nbad"], []))
+    def test_a_timeout_is_not_repeated_for_the_same_files(self, repo, event, tools, runs):
+        tools["mypy"] = checks.ToolTimeoutError("timed out")
+
+        checks.on_stop(repo, event)
+        checks.on_stop(repo, event)
+
+        assert runs == ["ruff", "mypy"]
+
+    def test_the_same_problem_blocks_once(self, repo, event, tools, capsys):
+        tools["ruff"] = {"new.py: F821": ["line 1"]}
 
         assert checks.on_stop(repo, event) == checks.BLOCK
-        assert "bad" in capsys.readouterr().err
+        assert "new.py: F821  (line 1)" in capsys.readouterr().err
+        assert checks.on_stop(repo, event) == 0
 
-    def test_type_errors_survive_a_vitest_timeout(self, repo, monkeypatch):
-        def timeout(*_):
-            raise checks.ToolError("timed out")
+    def test_type_errors_survive_a_vitest_timeout(self, repo, tools):
+        tools["tsc"] = {"TS2322": [""]}
+        tools["vitest"] = checks.ToolTimeoutError("timed out")
 
-        monkeypatch.setattr(checks, "tsc_problems", lambda _: {"TS2322": [""]})
-        monkeypatch.setattr(checks, "vitest_problems", timeout)
+        report = checks.check_changes(repo, {"frontend/src/a.ts": "hash"}, {})
 
-        sections, skipped = checks.check_changes(repo, {"frontend/src/a.ts": "hash"})
+        assert report.sections == ["tsc:\nTS2322"]
+        assert report.notes == ["vitest timed out"]
 
-        assert sections == ["tsc:\nTS2322"]
-        assert skipped == ["vitest: timed out"]
+    def test_an_edited_file_in_another_worktree_is_checked(
+        self, repo, event, tools, tmp_path, capsys
+    ):
+        other = tmp_path / "other"
+        _git(repo, "worktree", "add", "-q", str(other), "feature")
+        (repo / "new.py").unlink()
+        (other / "edited.py").write_text("x = 1\n", encoding="utf-8")
+        checks.ensure_state(other, "s", "edited.py")
+        tools["mypy"] = {"edited.py: bad": [""]}
+
+        assert checks.on_stop(repo, event) == checks.BLOCK
+        assert str(other) in capsys.readouterr().err
+
+
+def test_a_missing_tool_is_not_taken_for_a_clean_result(monkeypatch):
+    monkeypatch.setattr(checks, "project_python", lambda _: "python")
+    monkeypatch.setattr(checks, "run", lambda *_: (1, "", "python: No module named ruff"))
+
+    with pytest.raises(checks.ToolError, match="ruff is not installed"):
+        checks.ruff_problems(ROOT, ["a.py"])
+
+
+class TestRelatedTests:
+    @pytest.mark.parametrize(
+        ("changed", "expected"),
+        [
+            ("testbench_ai_service/llm/factory.py", "tests/unit/llm/test_factory.py"),
+            (
+                "testbench_ai_service/agents/test_case_set_job.py",
+                "tests/unit/agents/test_case_set_reviewer/test_service.py",
+            ),
+            (
+                "tests/integration/test_general_routes.py",
+                "tests/integration/test_general_routes.py",
+            ),
+        ],
+    )
+    def test_finds_tests(self, changed, expected):
+        tests, untested = checks.related_tests(ROOT, [changed])
+
+        assert expected in tests
+        assert untested == []
+
+    def test_names_files_without_tests(self):
+        name = "testbench_ai_service/no_such_module.py"
+
+        assert checks.related_tests(ROOT, [name]) == ([], [name])
 
 
 def test_every_hook_command_tolerates_a_missing_script():

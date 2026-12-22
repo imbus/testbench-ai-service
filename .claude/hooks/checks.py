@@ -40,6 +40,10 @@ class ToolError(Exception):
     """A tool could not run, so its check says nothing about the code."""
 
 
+class ToolTimeoutError(ToolError):
+    """The tool was too slow; trying again with the same files would only take as long."""
+
+
 def run(args: list[str], cwd: Path, timeout: int = TOOL_TIMEOUT) -> tuple[int, str, str]:
     try:
         done = subprocess.run(
@@ -54,7 +58,7 @@ def run(args: list[str], cwd: Path, timeout: int = TOOL_TIMEOUT) -> tuple[int, s
             env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"},
         )
     except subprocess.TimeoutExpired as e:
-        raise ToolError(f"timed out after {timeout} s: {' '.join(args[:4])}") from e
+        raise ToolTimeoutError(f"timed out after {timeout} s: {' '.join(args[:4])}") from e
     except OSError as e:
         raise ToolError(f"could not start {args[0]}: {e}") from e
     return done.returncode, done.stdout, done.stderr
@@ -77,6 +81,16 @@ def project_python(root: Path) -> str:
     raise ToolError("no .venv in this checkout (create it with: uv sync --all-extras)")
 
 
+def run_python_tool(
+    root: Path, tool: str, args: list[str], timeout: int = TOOL_TIMEOUT
+) -> tuple[int, str, str]:
+    code, out, err = run([project_python(root), "-m", tool, *args], root, timeout)
+    # Python exits with 1 then, like the tools do when they find problems.
+    if f"No module named {tool}" in err:
+        raise ToolError(f"{tool} is not installed (run: uv sync --all-extras)")
+    return code, out, err
+
+
 def node_tool(root: Path, script: str) -> list[str]:
     path = root / "frontend" / "node_modules" / script
     if not path.is_file():
@@ -92,8 +106,8 @@ def ruff_problems(root: Path, files: Iterable[str]) -> dict[str, list[str]]:
     files = list(files)
     if not files:
         return {}
-    ruff = [project_python(root), "-m", "ruff"]
-    code, out, err = run([*ruff, "check", "--force-exclude", "--output-format=json", *files], root)
+    args = ["check", "--force-exclude", "--output-format=json", *files]
+    code, out, err = run_python_tool(root, "ruff", args)
     if code not in (0, 1):
         raise ToolError(f"ruff failed: {err.strip()[-300:]}")
     problems: dict[str, list[str]] = {}
@@ -101,7 +115,8 @@ def ruff_problems(root: Path, files: Iterable[str]) -> dict[str, list[str]]:
         path = Path(item["filename"]).relative_to(root).as_posix()
         key = f"{path}: {item['code']} {item['message']}"
         problems.setdefault(key, []).append(f"line {item['location']['row']}")
-    _, out, _ = run([*ruff, "format", "--check", "--force-exclude", *files], root)
+    args = ["format", "--check", "--force-exclude", *files]
+    _, out, _ = run_python_tool(root, "ruff", args)
     for line in out.splitlines():
         if line.startswith("Would reformat: "):
             path = line.removeprefix("Would reformat: ").replace("\\", "/")
@@ -111,7 +126,7 @@ def ruff_problems(root: Path, files: Iterable[str]) -> dict[str, list[str]]:
 
 def mypy_problems(root: Path) -> dict[str, list[str]]:
     args = ["--no-pretty", "--no-error-summary", "--no-color-output"]
-    code, out, err = run([project_python(root), "-m", "mypy", *args], root)
+    code, out, err = run_python_tool(root, "mypy", args)
     if code not in (0, 1):
         raise ToolError(f"mypy failed: {(err or out).strip()[-300:]}")
     problems: dict[str, list[str]] = {}
@@ -129,7 +144,7 @@ def pytest_problems(
     if not targets:
         return {}
     args = ["-q", "-rfE", "--tb=no", "-W", "ignore", *targets]
-    code, out, err = run([project_python(root), "-m", "pytest", *args], root, timeout)
+    code, out, err = run_python_tool(root, "pytest", args, timeout)
     problems: dict[str, list[str]] = {}
     for line in out.splitlines():
         if match := re.match(r"(?:FAILED|ERROR) (tests\S*/.*?)(?: - (.*))?$", line):
@@ -211,68 +226,79 @@ def uncommitted_files(root: Path) -> list[str]:
     return names + git(root, "ls-files", "--others", "--exclude-standard").splitlines()
 
 
-def committed_files(root: Path, base: str) -> list[str]:
-    """Files of the commits made since *base*, without what merges and pulls brought in."""
-    args = ["log", "--first-parent", "--no-merges", "--no-renames", "--name-only", "--format="]
-    revisions = [f"{base}..HEAD"]
-    if git(root, "rev-parse", "--verify", "--quiet", "origin/main"):
-        revisions.append("^origin/main")
-    return [name for name in git(root, *args, *revisions).splitlines() if name]
+def reflog(root: Path) -> list[tuple[str, str]]:
+    """Commit and action of everything that moved HEAD in this worktree, newest first."""
+    lines = git(root, "log", "-g", "--format=%H %gs", "HEAD").splitlines()
+    return [(line[:40], line[41:]) for line in lines]
 
 
-def state_file(root: Path, session: str) -> Path:
-    git_dir = root / git(root, "rev-parse", "--git-dir")
+def committed_files(root: Path, known_entries: int) -> list[str]:
+    """Files of the commits made here since the reflog had *known_entries*.
+
+    Asking the reflog for commits leaves out what a pull, merge or branch switch brought in, and
+    still finds the files after a rebase.
+    """
+    entries = reflog(root)
+    made = [
+        commit
+        for commit, action in entries[: max(len(entries) - known_entries, 0)]
+        if action.startswith(("commit", "cherry-pick", "revert"))
+    ]
+    if not made:
+        return []
+    names = git(root, "show", "--no-renames", "--name-only", "--format=", *made)
+    return [name for name in names.splitlines() if name]
+
+
+def states_file(root: Path, session: str) -> Path:
+    """One file per session with the state of each worktree it works in."""
     safe_name = re.sub(r"[^\w-]", "_", session)
-    return git_dir / "claude-checks" / f"{safe_name}.json"
+    common_dir = root / git(root, "rev-parse", "--git-common-dir")
+    return common_dir / "claude-checks" / f"{safe_name}.json"
 
 
-def load_state(root: Path, session: str) -> dict[str, Any] | None:
+def load_states(root: Path, session: str) -> dict[str, dict[str, Any]]:
     try:
-        state: dict[str, Any] = json.loads(state_file(root, session).read_text(encoding="utf-8"))
+        states: dict[str, dict[str, Any]] = json.loads(
+            states_file(root, session).read_text(encoding="utf-8")
+        )
     except (OSError, ValueError):
-        return None
-    return state
+        return {}
+    return states
+
+
+def save_state(root: Path, session: str, state: dict[str, Any]) -> None:
+    path = states_file(root, session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    states = {**load_states(root, session), str(root): state}
+    path.write_text(json.dumps(states), encoding="utf-8")
+
+
+def new_state(root: Path, dirty: dict[str, str]) -> dict[str, Any]:
+    return {"reflog": len(reflog(root)), "dirty": dirty, "checked": {}}
 
 
 def ensure_state(root: Path, session: str, edited: str | None = None) -> None:
-    """Remember the checkout as this session first saw it: its commit and uncommitted files.
+    """Remember the checkout as this session first saw it: its history and uncommitted files.
 
     *edited* is the file whose edit led here. It is the session's own work, although it is
     uncommitted by now.
     """
-    if load_state(root, session):
+    state = load_states(root, session).get(str(root))
+    if state and (state.get("edited") or not edited):
         return
-    dirty = digests(root, uncommitted_files(root))
-    dirty.pop(edited or "", None)
-    save_state(root, session, {"base": git(root, "rev-parse", "HEAD"), "dirty": dirty})
-    for old in state_file(root, session).parent.glob("*.json"):
-        if time.time() - old.stat().st_mtime > STATE_MAX_AGE:
-            old.unlink(missing_ok=True)
-
-
-def save_state(root: Path, session: str, state: dict[str, Any]) -> None:
-    path = state_file(root, session)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state), encoding="utf-8")
-
-
-def is_ancestor(root: Path, commit: str) -> bool:
-    return bool(commit) and git(root, "merge-base", commit, "HEAD") == commit
-
-
-def session_base(root: Path, base: str) -> str:
-    """The commit this session's work starts from: *base*, or where it switched branches."""
-    if is_ancestor(root, base):
-        return base
-    for line in git(root, "log", "-g", "--format=%H %gs", "HEAD").splitlines():
-        commit, _, action = line.partition(" ")
-        if action.startswith("checkout: moving"):
-            return commit if is_ancestor(root, commit) else "HEAD"
-    return "HEAD"
+    if not state:
+        dirty = digests(root, uncommitted_files(root))
+        dirty.pop(edited or "", None)
+        state = new_state(root, dirty)
+        for old in states_file(root, session).parent.glob("*.json"):
+            if time.time() - old.stat().st_mtime > STATE_MAX_AGE:
+                old.unlink(missing_ok=True)
+    save_state(root, session, {**state, "edited": bool(edited)})
 
 
 def session_changes(root: Path, state: dict[str, Any]) -> dict[str, str]:
-    names = uncommitted_files(root) + committed_files(root, session_base(root, state["base"]))
+    names = uncommitted_files(root) + committed_files(root, state["reflog"])
     dirty = state["dirty"]
     return {f: h for f, h in digests(root, names).items() if dirty.get(f) != h}
 
@@ -294,17 +320,36 @@ def tests_for_source(unit: Path, path: Path) -> set[Path]:
     return found
 
 
-def related_tests(root: Path, files: Iterable[str]) -> list[str]:
-    """Test files for changed files, found by the naming convention of ``tests/unit``."""
+def tests_naming(root: Path, path: Path) -> set[Path]:
+    """Tests that name the module *path*, or for other files the folder they are in."""
+    module = ".".join(path.with_suffix("").parts) if path.suffix == ".py" else path.parent.name
+    tests = [*(root / "tests/unit").rglob("test_*.py"), *(root / "tests/integration").glob("*.py")]
+    pattern = re.compile(rf"\b{re.escape(module)}\b")
+    found = {t for t in tests if pattern.search(t.read_text(encoding="utf-8", errors="replace"))}
+    return {t for t in found if t.name.startswith("test_")}
+
+
+def related_tests(root: Path, files: Iterable[str]) -> tuple[list[str], list[str]]:
+    """Tests for the changed files, and the changed package files without any.
+
+    The naming convention of ``tests/unit`` comes first; a file without a test of that name gets
+    the tests that mention it.
+    """
     unit = root / "tests" / "unit"
     found: set[Path] = set()
+    untested: list[str] = []
     for name in files:
         path = Path(name)
-        if name.startswith("tests/unit/") and re.fullmatch(r"test_.*\.py", path.name):
+        is_test = name.startswith(("tests/unit/", "tests/integration/"))
+        if is_test and re.fullmatch(r"test_.*\.py", path.name):
             found.add(root / name)
         elif path.parts[0] == PACKAGE:
-            found |= tests_for_source(unit, path)
-    return sorted(p.relative_to(root).as_posix() for p in found if p.is_file())
+            tests = {t for t in tests_for_source(unit, path) if t.is_file()}
+            tests = tests or tests_naming(root, path)
+            found |= tests
+            if not tests and path.suffix == ".py":
+                untested.append(name)
+    return sorted(p.relative_to(root).as_posix() for p in found if p.is_file()), untested
 
 
 # --- Hooks ---------------------------------------------------------------------------------
@@ -317,9 +362,9 @@ def on_edit(root: Path, event: dict[str, Any]) -> int:
     name = path.relative_to(root).as_posix()
     ensure_state(root, event.get("session_id", "unknown"), name)
     if path.suffix == ".py":
-        ruff = [project_python(root), "-m", "ruff"]
-        run([*ruff, "check", "--force-exclude", "--select=I", "--fix", "-q", name], root)
-        run([*ruff, "format", "--force-exclude", "-q", name], root)
+        fix_imports = ["check", "--force-exclude", "--select=I", "--fix", "-q", name]
+        run_python_tool(root, "ruff", fix_imports)
+        run_python_tool(root, "ruff", ["format", "--force-exclude", "-q", name])
         found = ruff_problems(root, [name])
         # An import is often added one edit before its first use; ``stop`` checks F401.
         found = {key: places for key, places in found.items() if ": F401 " not in key}
@@ -338,63 +383,92 @@ def on_edit(root: Path, event: dict[str, Any]) -> int:
     return 0
 
 
-def check_changes(root: Path, changes: dict[str, str]) -> tuple[list[str], list[str]]:
-    """Return a section per check with new problems, and the checks that could not run."""
-    python_files = [f for f in changes if f.endswith(".py")]
-    existing = [f for f in python_files if (root / f).is_file()]
-    frontend_files = [f for f in changes if f.startswith("frontend/src/")]
-    tests = related_tests(root, changes)
-    baseline = load_baseline()
-    sections: list[str] = []
-    skipped: list[str] = []
+class Report:
+    """What the checks of one worktree found: problems for Claude, notes for the user."""
 
-    def check(tool: str, find: Callable[[], dict[str, list[str]]]) -> None:
-        try:
-            new = new_problems(find(), baseline.get(tool, {}))
-        except ToolError as e:
-            skipped.append(f"{tool}: {e}")
+    def __init__(self, checked: dict[str, str], fingerprint: str) -> None:
+        self.sections: list[str] = []
+        self.notes: list[str] = []
+        #: Check -> the changes it last ran on, so that nothing is checked or reported twice.
+        self.checked = dict(checked)
+        self.fingerprint = fingerprint
+        self.baseline = load_baseline()
+
+    def check(self, tool: str, find: Callable[[], dict[str, list[str]]]) -> None:
+        if self.checked.get(tool) == self.fingerprint:
             return
-        if new:
-            more = [f"... and {len(new) - MAX_REPORTED} more"] if len(new) > MAX_REPORTED else []
-            sections.append("\n".join([f"{tool}:", *new[:MAX_REPORTED], *more]))
+        try:
+            new = new_problems(find(), self.baseline.get(tool, {}))
+        except ToolTimeoutError as e:
+            self.notes.append(f"{tool} {e}")
+        except ToolError as e:
+            # Tried again at the next stop, but mentioned only once.
+            if self.checked.get(f"{tool} note") != self.fingerprint:
+                self.notes.append(f"{tool} could not run: {e}")
+                self.checked[f"{tool} note"] = self.fingerprint
+            return
+        else:
+            if new:
+                more = len(new) - MAX_REPORTED
+                lines = new[:MAX_REPORTED] + ([f"... and {more} more"] if more > 0 else [])
+                self.sections.append("\n".join([f"{tool}:", *lines]))
+        self.checked[tool] = self.fingerprint
 
+
+def check_changes(root: Path, changes: dict[str, str], checked: dict[str, str]) -> Report:
+    report = Report(checked, hashlib.sha256(json.dumps(changes).encode()).hexdigest())
+    python_files = [f for f in changes if f.endswith(".py")]
+    frontend_files = [f for f in changes if f.startswith("frontend/src/")]
     if python_files:
-        check("ruff", lambda: ruff_problems(root, existing))
-        check("mypy", lambda: mypy_problems(root))
+        existing = [f for f in python_files if (root / f).is_file()]
+        report.check("ruff", lambda: ruff_problems(root, existing))
+        report.check("mypy", lambda: mypy_problems(root))
+    tests, untested = related_tests(root, changes)
     if tests:
-        check("pytest", lambda: pytest_problems(root, tests))
+        report.check("pytest", lambda: pytest_problems(root, tests))
+    if untested and checked.get("untested") != report.fingerprint:
+        report.notes.append("No related tests found for " + ", ".join(untested))
+        report.checked["untested"] = report.fingerprint
     if frontend_files:
-        check("tsc", lambda: tsc_problems(root))
-        check("vitest", lambda: vitest_problems(root, frontend_files))
-    return sections, skipped
+        report.check("tsc", lambda: tsc_problems(root))
+        report.check("vitest", lambda: vitest_problems(root, frontend_files))
+    return report
 
 
 def on_stop(root: Path, event: dict[str, Any]) -> int:
     session = event.get("session_id", "unknown")
+    states = load_states(root, session)
     # Without a state the session came here later, e.g. into a worktree: check what is uncommitted.
-    state = load_state(root, session) or {"base": git(root, "rev-parse", "HEAD"), "dirty": {}}
-    changes = session_changes(root, state)
-    fingerprint = hashlib.sha256(json.dumps(changes).encode()).hexdigest()
-    if not changes or state.get("checked") == fingerprint:
-        return 0
-    sections, skipped = check_changes(root, changes)
-    if not skipped:
-        save_state(root, session, {**state, "checked": fingerprint})
+    states.setdefault(str(root), new_state(root, {}))
+    sections: list[str] = []
+    notes: list[str] = []
+    for name, state in states.items():
+        checkout = Path(name)
+        # Other worktrees count only if this session edited files in them.
+        if not checkout.is_dir() or (checkout != root and not state.get("edited")):
+            continue
+        changes = session_changes(checkout, state)
+        if not changes:
+            continue
+        report = check_changes(checkout, changes, state["checked"])
+        if report.checked != state["checked"]:
+            save_state(checkout, session, {**state, "checked": report.checked})
+        where = "" if checkout == root else f"In {checkout}:\n"
+        sections += [where + section for section in report.sections]
+        notes += [where + note for note in report.notes]
 
-    skipped_note = "Checks that could not run: " + "; ".join(skipped) if skipped else ""
     if sections and not event.get("stop_hook_active"):
         print(
             "Problems that are not in .claude/hooks/baseline.json:\n\n"
-            + "\n\n".join([*sections, skipped_note]).strip()
+            + "\n\n".join([*sections, *notes])
             + "\n\nFix what your change caused. If something is not from your change, leave it and"
             " say so in your reply. Do not add entries to the baseline to get past this check.",
             file=sys.stderr,
         )
         return BLOCK
     # Claude had its chance to fix them: tell the user instead of looping.
-    notes = ["Still failing after a fix attempt:\n" + "\n\n".join(sections)] if sections else []
-    if skipped_note:
-        notes.append(skipped_note)
+    if sections:
+        notes.insert(0, "Still failing after a fix attempt:\n" + "\n\n".join(sections))
     if notes:
         print(json.dumps({"systemMessage": "\n".join(notes)}))
     return 0
