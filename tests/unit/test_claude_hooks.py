@@ -178,6 +178,23 @@ class TestMergeGate:
 
         assert review_gate.gate(repo.parent, command, powershell=True) == review_gate.BLOCK
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git push",
+            "git -c http.extraHeader=x push origin feature",
+            "git --no-pager push",
+            "git -C . push",
+            "git commit -m x && git push",
+        ],
+    )
+    def test_a_push_is_blocked(self, repo, command):
+        assert review_gate.gate(repo, command) == review_gate.BLOCK
+        assert review_gate.gate(repo, command, powershell=True) == review_gate.BLOCK
+
+    def test_a_message_that_mentions_push_passes(self, repo):
+        assert review_gate.gate(repo, 'git commit -m "push the button"') == 0
+
 
 class TestPullRequestGate:
     @pytest.fixture
@@ -237,6 +254,27 @@ class TestSessionChanges:
         checks.ensure_state(repo, "s", "base.txt")
 
         assert self._changes(repo) == {"base.txt"}
+
+    def test_parallel_edits_both_count(self, repo):
+        """Two edits in one message: the first hook already sees the second file changed."""
+        (repo / "a.txt").write_text("edited", encoding="utf-8")
+        (repo / "b.txt").write_text("edited", encoding="utf-8")
+
+        checks.ensure_state(repo, "s", "a.txt")
+        checks.ensure_state(repo, "s", "b.txt")
+
+        assert self._changes(repo) == {"a.txt", "b.txt"}
+
+    def test_a_stale_lock_is_taken_over(self, repo, monkeypatch):
+        monkeypatch.setattr(checks, "LOCK_TIMEOUT", 0.2)
+        lock = checks.states_file(repo, "s").with_suffix(".lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("", encoding="utf-8")
+
+        checks.ensure_state(repo, "s")
+
+        assert str(repo) in checks.load_states(repo, "s")
+        assert not lock.exists()
 
     def test_commits_after_a_branch_switch_count(self, repo):
         _git(repo, "branch", "other")
@@ -403,3 +441,17 @@ def test_every_hook_command_tolerates_a_missing_script():
 
     assert commands
     assert all('[ ! -f "$f" ] ||' in command for command in commands)
+
+
+def test_the_baseline_covers_every_test_folder_the_stop_hook_runs(monkeypatch, tmp_path):
+    folders = []
+    monkeypatch.setattr(checks, "BASELINE", tmp_path / "baseline.json")
+    monkeypatch.setattr(checks, "ruff_problems", lambda *_: {})
+    monkeypatch.setattr(checks, "mypy_problems", lambda *_: {})
+    monkeypatch.setattr(
+        checks, "pytest_problems", lambda _root, files, **_: folders.extend(files) or {}
+    )
+
+    checks.update_baseline(tmp_path)
+
+    assert set(folders) == {"tests/unit", "tests/integration"}

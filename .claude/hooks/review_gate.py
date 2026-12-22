@@ -3,7 +3,7 @@
 
 * no argument: PreToolUse hook for shell commands. Blocks (exit code 2) ``git merge`` and
   ``gh pr merge`` unless the commit to be merged is recorded as reviewed. A commit it cannot
-  determine is blocked, too.
+  determine is blocked, too. Blocks every ``git push``: the user pushes.
 * ``record``:  records HEAD as reviewed. Run it once the findings are dealt with and committed.
 
 Any later commit needs a new review. The records live in the repository's common git directory, so
@@ -297,6 +297,10 @@ def record(cwd: Path) -> int:
 def gate(cwd: Path, command: str, powershell: bool = False) -> int:
     merges = Merges(cwd)
     merges.read(command, powershell)
+    if merges.pushed:
+        # Settings deny "git push *", but a pattern misses forms like "git -c x=y push".
+        print("git push blocked: in this project the user pushes. Commit locally.", file=sys.stderr)
+        return BLOCK
     path = records_file(cwd)
     reviewed = path.read_text(encoding="utf-8").split() if path.is_file() else []
     unknown = [ref for ref, commit in merges.commits.items() if not commit]

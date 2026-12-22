@@ -92,4 +92,4 @@ exempt. Never record a commit that was not reviewed.
 - `config.toml`, `prompts/`, `templates/` and `usage.sqlite` at the root are local runtime files. The
   shipped prompts and templates are under `testbench_ai_service/`.
 - Work on a branch, never on `main`. Commit subjects: `fix(console): Store only the chosen language`.
-- Commit locally; the user pushes. `.claude/settings.json` denies `git push`.
+- Commit locally; the user pushes. The settings and `review_gate.py` block `git push`.

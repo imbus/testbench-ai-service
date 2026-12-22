@@ -22,7 +22,8 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ MAX_REPORTED = 25
 TEST_TIMEOUT = 300
 TOOL_TIMEOUT = 180
 STATE_MAX_AGE = 14 * 24 * 3600
+LOCK_TIMEOUT = 10.0
 BLOCK = 2
 
 
@@ -196,7 +198,8 @@ def update_baseline(root: Path) -> int:
     found = {
         "ruff": ruff_problems(root, ["."]),
         "mypy": mypy_problems(root),
-        "pytest": pytest_problems(root, ["tests/unit"], timeout=3600),
+        # Both folders: the stop hook runs related tests from each.
+        "pytest": pytest_problems(root, ["tests/unit", "tests/integration"], timeout=3600),
     }
     counts = {
         tool: {key: len(places) for key, places in sorted(problems.items())}
@@ -278,23 +281,50 @@ def new_state(root: Path, dirty: dict[str, str]) -> dict[str, Any]:
     return {"reflog": len(reflog(root)), "dirty": dirty, "checked": {}}
 
 
+@contextmanager
+def state_lock(root: Path, session: str) -> Iterator[None]:
+    """Parallel edits run their hooks at the same time; one at a time reads and writes the state.
+
+    A lock older than LOCK_TIMEOUT is left over from a killed hook and is taken over.
+    """
+    lock = states_file(root, session).with_suffix(".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + LOCK_TIMEOUT
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            try:
+                stale = time.time() - lock.stat().st_mtime > LOCK_TIMEOUT
+            except OSError:
+                stale = False  # released meanwhile
+            if stale or time.monotonic() > deadline:
+                lock.unlink(missing_ok=True)
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def ensure_state(root: Path, session: str, edited: str | None = None) -> None:
     """Remember the checkout as this session first saw it: its history and uncommitted files.
 
     *edited* is the file whose edit led here. It is the session's own work, although it is
-    uncommitted by now.
+    uncommitted by now, also when a parallel edit's hook took it for the user's.
     """
-    state = load_states(root, session).get(str(root))
-    if state and (state.get("edited") or not edited):
-        return
-    if not state:
-        dirty = digests(root, uncommitted_files(root))
-        dirty.pop(edited or "", None)
-        state = new_state(root, dirty)
-        for old in states_file(root, session).parent.glob("*.json"):
-            if time.time() - old.stat().st_mtime > STATE_MAX_AGE:
-                old.unlink(missing_ok=True)
-    save_state(root, session, {**state, "edited": bool(edited)})
+    with state_lock(root, session):
+        state = load_states(root, session).get(str(root))
+        if state and not edited:
+            return
+        if not state:
+            state = new_state(root, digests(root, uncommitted_files(root)))
+            for old in states_file(root, session).parent.glob("*.json"):
+                if time.time() - old.stat().st_mtime > STATE_MAX_AGE:
+                    old.unlink(missing_ok=True)
+        state["dirty"].pop(edited or "", None)
+        save_state(root, session, {**state, "edited": state.get("edited") or bool(edited)})
 
 
 def session_changes(root: Path, state: dict[str, Any]) -> dict[str, str]:
