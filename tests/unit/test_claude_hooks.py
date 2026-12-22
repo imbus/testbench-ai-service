@@ -549,3 +549,54 @@ def test_each_worktree_is_checked_against_its_own_baseline(tmp_path):
     baseline.write_text('{"mypy": {"old.py: error": 1}}', encoding="utf-8")
 
     assert checks.load_baseline(tmp_path) == {"mypy": {"old.py: error": 1}}
+
+
+class TestRobustness:
+    @staticmethod
+    def _venv(folder):
+        for python in (folder / "Scripts" / "python.exe", folder / "bin" / "python"):
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("", encoding="utf-8")
+
+    def test_the_checkouts_own_venv_comes_first(self, monkeypatch, tmp_path):
+        self._venv(tmp_path / "checkout" / ".venv")
+        self._venv(tmp_path / "short")
+        monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(tmp_path / "short"))
+
+        python = checks.project_python(tmp_path / "checkout")
+
+        assert Path(python).is_relative_to(tmp_path / "checkout")
+
+    def test_the_configured_venv_serves_a_checkout_without_one(self, monkeypatch, tmp_path):
+        self._venv(tmp_path / "short")
+        monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(tmp_path / "short"))
+
+        python = checks.project_python(tmp_path / "checkout")
+
+        assert Path(python).is_relative_to(tmp_path / "short")
+
+    def test_a_path_in_another_form_does_not_crash_ruff(self, monkeypatch, tmp_path):
+        found = [{"filename": "X:/junction/a.py", "code": "F401", "message": "unused",
+                  "location": {"row": 3}}]  # fmt: skip
+        monkeypatch.setattr(checks, "run_python_tool", lambda *_, **__: (1, json.dumps(found), ""))
+
+        problems = checks.ruff_problems(tmp_path, ["a.py"])
+
+        assert any("F401 unused" in key for key in problems)
+
+    def test_a_state_file_removed_meanwhile_does_not_crash(self, repo, monkeypatch):
+        old = checks.states_file(repo, "other").with_suffix(".json")
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text("{}", encoding="utf-8")
+        real_stat = Path.stat
+
+        def stat(path, *args, **kwargs):
+            if path == old:
+                raise FileNotFoundError(path)  # another session removed it
+            return real_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", stat)
+
+        checks.ensure_state(repo, "s")
+
+        assert str(repo) in checks.load_states(repo, "s")

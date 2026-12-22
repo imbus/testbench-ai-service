@@ -53,7 +53,10 @@ class ToolTimeoutError(ToolError):
 def run(
     args: list[str], cwd: Path, timeout: float = TOOL_TIMEOUT, *, budgeted: bool = False
 ) -> tuple[int, str, str]:
-    """*budgeted*: a check of the stop hook, so it ends with the hook's budget."""
+    """*budgeted*: a check of the stop hook, so it ends with the hook's budget.
+
+    Known limit: a timeout kills only the tool, not processes it started. On Windows, workers
+    that keep its output open (vitest's forks) can hold the hook until Claude Code kills it."""
     cut_short = False
     if budgeted and deadline is not None:
         left = deadline - time.monotonic()
@@ -91,8 +94,9 @@ def git(root: Path, *args: str) -> str:
 def project_python(root: Path) -> str:
     """The project's interpreter; another checkout's may have different dependencies."""
     venvs = [root / ".venv"]
+    # Second: an absolute UV_PROJECT_ENVIRONMENT may belong to the checkout the session started in.
     if configured := os.environ.get("UV_PROJECT_ENVIRONMENT"):
-        venvs.insert(0, root / configured)
+        venvs.append(root / configured)
     for venv in venvs:
         for candidate in (venv / "Scripts" / "python.exe", venv / "bin" / "python"):
             if candidate.is_file():
@@ -131,7 +135,10 @@ def ruff_problems(root: Path, files: Iterable[str]) -> dict[str, list[str]]:
         raise ToolError(f"ruff failed: {err.strip()[-300:]}")
     problems: dict[str, list[str]] = {}
     for item in json.loads(out or "[]"):
-        path = Path(item["filename"]).relative_to(root).as_posix()
+        try:
+            path = Path(item["filename"]).resolve().relative_to(root).as_posix()
+        except ValueError:  # e.g. reached through a junction or a subst drive
+            path = Path(item["filename"]).as_posix()
         key = f"{path}: {item['code']} {item['message']}"
         problems.setdefault(key, []).append(f"line {item['location']['row']}")
     args = ["format", "--check", "--force-exclude", *files]
@@ -359,8 +366,11 @@ def ensure_state(root: Path, session: str, edited: str | None = None) -> None:
         if not state:
             state = new_state(root, digests(root, uncommitted_files(root)))
             for old in states_file(root, session).parent.glob("*.json"):
-                if time.time() - old.stat().st_mtime > STATE_MAX_AGE:
-                    old.unlink(missing_ok=True)
+                try:
+                    if time.time() - old.stat().st_mtime > STATE_MAX_AGE:
+                        old.unlink(missing_ok=True)
+                except OSError:
+                    pass  # another session removed it
         state["dirty"].pop(edited or "", None)
         save_state(root, session, {**state, "edited": state.get("edited") or bool(edited)})
 
