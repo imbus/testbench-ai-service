@@ -493,8 +493,6 @@ class TestRelatedTests:
                 "tests/integration/test_general_routes.py",
             ),
             ("tests/integration/conftest.py", "tests/integration"),
-            ("tests/conftest.py", "tests/unit"),
-            ("tests/conftest.py", "tests/integration"),
             ("tests/fixtures/path_vectors.json", "tests/unit/webui/test_paths.py"),
         ],
     )
@@ -504,9 +502,16 @@ class TestRelatedTests:
         assert expected in tests
         assert untested == []
 
-    def test_names_test_support_without_tests(self):
-        name = "tests/helpers/__init__.py"
-
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "tests/helpers/__init__.py",
+            # Their folder is the whole suite: about 6 minutes, more than the stop budget.
+            "tests/conftest.py",
+            "tests/unit/conftest.py",
+        ],
+    )
+    def test_names_test_support_it_does_not_run(self, name):
         assert checks.related_tests(ROOT, [name]) == ([], [name])
 
     def test_names_files_without_tests(self):

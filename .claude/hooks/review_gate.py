@@ -10,8 +10,10 @@ Any later commit needs a new review. The records live in the repository's common
 all worktrees share them and nothing is committed. This is a reminder, not a security boundary:
 ``git pull`` and merges made outside Claude Code (a terminal, the GitHub website) are not checked.
 Neither are commands hidden in backticks, ``$(...)`` inside quotes, ``iex``/``Invoke-Expression``,
-``cmd /c`` or a heredoc piped into a shell, merges through a git alias or ``gh api``, and Bash
-``$'...'`` strings may confuse the parser. Without a ``python`` on PATH the hook cannot run.
+``cmd /c``, a heredoc piped into a shell or ``bash -ec``, merges through a git alias or ``gh api``,
+and Bash ``$'...'`` strings may confuse the parser. A ``cd`` in a subshell or undone by ``popd``
+still counts for later commands, and ``git merge main`` passes even after the same command line
+moved ``main``. Without a ``python`` on PATH the hook cannot run.
 """
 
 import json

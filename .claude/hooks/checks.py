@@ -273,8 +273,10 @@ def committed_files(root: Path, known_entries: int) -> list[str]:
     Asking the reflog for commits leaves out what a pull, merge or branch switch brought in, and
     still finds the files after a rebase.
 
-    Known limit: the state counts entries. When ``git gc`` expires old entries during the session,
+    Known limits: the state counts entries. When ``git gc`` expires old entries during the session,
     the count is too high and the session's commits are missed; uncommitted files still count.
+    Commits written by ``git rebase --continue`` are not counted, so conflicts resolved in a rebase
+    are not checked.
     """
     entries = reflog(root)
     made = [
@@ -415,11 +417,14 @@ def tests_naming(root: Path, path: Path) -> set[Path]:
 
 
 def tests_for_support(root: Path, path: Path) -> set[Path]:
-    """Tests that use a changed conftest, helper or fixture file under ``tests/``."""
+    """Tests that use a changed conftest, helper or fixture file under ``tests/``.
+
+    A conftest of ``tests`` or ``tests/unit`` gets none: its folder is the whole suite, which takes
+    longer than the stop budget. It is named in the note instead.
+    """
     if path.name == "conftest.py":
-        if path.parent == Path("tests"):
-            return {root / "tests" / "unit", root / "tests" / "integration"}
-        return {root / path.parent}
+        whole_suite = path.parent in (Path("tests"), Path("tests/unit"))
+        return set() if whole_suite else {root / path.parent}
     module = path.parent if path.name == "__init__.py" else path.with_suffix("")
     parts = module.parts
     if path.suffix == ".py":
@@ -541,7 +546,9 @@ def check_changes(root: Path, changes: dict[str, str], checked: dict[str, str]) 
     if tests:
         report.check("pytest", lambda: pytest_problems(root, tests))
     if untested and checked.get("untested") != report.fingerprint:
-        report.notes.append("No related tests found for " + ", ".join(untested))
+        report.notes.append(
+            "No related tests run for " + ", ".join(untested) + "; run the tests that use them."
+        )
         report.checked["untested"] = report.fingerprint
     if frontend_files:
         report.check("tsc", lambda: tsc_problems(root))
@@ -553,7 +560,8 @@ def on_stop(root: Path, event: dict[str, Any]) -> int:
     global deadline  # noqa: PLW0603 - one budget for every tool of this run
     deadline = time.monotonic() + STOP_BUDGET
     session = event.get("session_id", "unknown")
-    states = load_states(root, session)
+    with state_lock(root, session):  # an edit hook may be writing it right now
+        states = load_states(root, session)
     # Without a state the session came here later, e.g. into a worktree: check what is uncommitted.
     states.setdefault(str(root), new_state(root, {}))
     sections: list[str] = []
