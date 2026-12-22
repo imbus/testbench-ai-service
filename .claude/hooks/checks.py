@@ -327,6 +327,13 @@ def ensure_state(root: Path, session: str, edited: str | None = None) -> None:
         save_state(root, session, {**state, "edited": state.get("edited") or bool(edited)})
 
 
+def save_checked(root: Path, session: str, checked: dict[str, str]) -> None:
+    """Store what the stop hook checked, keeping what edit hooks changed while it ran."""
+    with state_lock(root, session):
+        state = load_states(root, session).get(str(root)) or new_state(root, {})
+        save_state(root, session, {**state, "checked": checked})
+
+
 def session_changes(root: Path, state: dict[str, Any]) -> dict[str, str]:
     names = uncommitted_files(root) + committed_files(root, state["reflog"])
     dirty = state["dirty"]
@@ -482,7 +489,7 @@ def on_stop(root: Path, event: dict[str, Any]) -> int:
             continue
         report = check_changes(checkout, changes, state["checked"])
         if report.checked != state["checked"]:
-            save_state(checkout, session, {**state, "checked": report.checked})
+            save_checked(checkout, session, report.checked)
         where = "" if checkout == root else f"In {checkout}:\n"
         sections += [where + section for section in report.sections]
         notes += [where + note for note in report.notes]

@@ -118,11 +118,12 @@ class TestMergeGate:
         assert review_gate.gate(repo, "git -C ../other merge main~0") == 0
         assert review_gate.gate(repo, "cd ../other && git merge main~0") == 0
 
-    def test_a_crash_blocks_a_merge(self, repo, monkeypatch):
+    @pytest.mark.parametrize("command", ["git merge feature", "git push origin feature"])
+    def test_a_crash_blocks_a_merge_or_push(self, repo, monkeypatch, command):
         def crash(*_):
             raise IndexError
 
-        event = {"cwd": str(repo), "tool_input": {"command": "git merge feature"}}
+        event = {"cwd": str(repo), "tool_input": {"command": command}}
         stdin = SimpleNamespace(buffer=io.BytesIO(json.dumps(event).encode()))
         monkeypatch.setattr(review_gate.sys, "stdin", stdin)
         monkeypatch.setattr(review_gate.sys, "argv", ["review_gate.py"])
@@ -264,6 +265,19 @@ class TestSessionChanges:
         checks.ensure_state(repo, "s", "b.txt")
 
         assert self._changes(repo) == {"a.txt", "b.txt"}
+
+    def test_saving_the_checks_keeps_an_edit_made_meanwhile(self, repo):
+        (repo / "a.txt").write_text("user's own", encoding="utf-8")
+        checks.ensure_state(repo, "s")
+        # The stop hook works on its copy while an edit hook claims a.txt.
+        checks.ensure_state(repo, "s", "a.txt")
+
+        checks.save_checked(repo, "s", {"a.txt": "hash"})
+
+        state = checks.load_states(repo, "s")[str(repo)]
+        assert "a.txt" not in state["dirty"]
+        assert state["edited"]
+        assert state["checked"] == {"a.txt": "hash"}
 
     def test_a_stale_lock_is_taken_over(self, repo, monkeypatch):
         monkeypatch.setattr(checks, "LOCK_TIMEOUT", 0.2)

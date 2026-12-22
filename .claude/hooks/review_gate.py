@@ -336,7 +336,7 @@ def main() -> int:
         return gate(Path(event.get("cwd") or Path.cwd()), command, powershell)
     except Exception as e:  # a crash would let the command run
         print(f"review_gate.py failed: {e!r}", file=sys.stderr)
-        return BLOCK if "merge" in command else 1
+        return BLOCK if "merge" in command or "push" in command else 1
 
 
 if __name__ == "__main__":
