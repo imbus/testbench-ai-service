@@ -35,6 +35,10 @@ TEST_TIMEOUT = 300
 TOOL_TIMEOUT = 180
 STATE_MAX_AGE = 14 * 24 * 3600
 LOCK_TIMEOUT = 10.0
+#: Time for all checks of one stop. Claude Code kills the hook at its timeout in settings.json.
+STOP_BUDGET = 780
+#: When the stop hook's budget ends; tools that would run past it are cut short.
+deadline: float | None = None
 BLOCK = 2
 
 
@@ -46,7 +50,16 @@ class ToolTimeoutError(ToolError):
     """The tool was too slow; trying again with the same files would only take as long."""
 
 
-def run(args: list[str], cwd: Path, timeout: int = TOOL_TIMEOUT) -> tuple[int, str, str]:
+def run(
+    args: list[str], cwd: Path, timeout: float = TOOL_TIMEOUT, *, budgeted: bool = False
+) -> tuple[int, str, str]:
+    """*budgeted*: a check of the stop hook, so it ends with the hook's budget."""
+    cut_short = False
+    if budgeted and deadline is not None:
+        left = deadline - time.monotonic()
+        if left <= 1:
+            raise ToolError("not run: the stop hook's time is used up; it runs at the next stop")
+        cut_short, timeout = left < timeout, min(timeout, left)
     try:
         done = subprocess.run(
             args,
@@ -60,6 +73,10 @@ def run(args: list[str], cwd: Path, timeout: int = TOOL_TIMEOUT) -> tuple[int, s
             env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"},
         )
     except subprocess.TimeoutExpired as e:
+        if cut_short:
+            raise ToolError(
+                "cut short: the stop hook's time ran out; it runs at the next stop"
+            ) from e
         raise ToolTimeoutError(f"timed out after {timeout} s: {' '.join(args[:4])}") from e
     except OSError as e:
         raise ToolError(f"could not start {args[0]}: {e}") from e
@@ -86,7 +103,7 @@ def project_python(root: Path) -> str:
 def run_python_tool(
     root: Path, tool: str, args: list[str], timeout: int = TOOL_TIMEOUT
 ) -> tuple[int, str, str]:
-    code, out, err = run([project_python(root), "-m", tool, *args], root, timeout)
+    code, out, err = run([project_python(root), "-m", tool, *args], root, timeout, budgeted=True)
     # Python exits with 1 then, like the tools do when they find problems.
     if f"No module named {tool}" in err:
         raise ToolError(f"{tool} is not installed (run: uv sync --all-extras)")
@@ -159,7 +176,9 @@ def pytest_problems(
 
 def tsc_problems(root: Path) -> dict[str, list[str]]:
     """Type errors of the frontend. It has no baseline: it is clean."""
-    code, out, err = run([*node_tool(root, "typescript/bin/tsc"), "-b"], root / "frontend")
+    code, out, err = run(
+        [*node_tool(root, "typescript/bin/tsc"), "-b"], root / "frontend", budgeted=True
+    )
     return {(out or err).strip()[-2000:]: [""]} if code else {}
 
 
@@ -170,7 +189,9 @@ def vitest_problems(root: Path, files: list[str]) -> dict[str, list[str]]:
         return {}
     vitest = node_tool(root, "vitest/vitest.mjs")
     args = ["related", "--run", "--passWithNoTests", "--reporter=dot", "--testTimeout=30000"]
-    code, out, err = run([*vitest, *args, *existing], root / "frontend", TEST_TIMEOUT)
+    code, out, err = run(
+        [*vitest, *args, *existing], root / "frontend", TEST_TIMEOUT, budgeted=True
+    )
     return {(err or out).strip()[-3000:]: [""]} if code else {}
 
 
@@ -473,6 +494,8 @@ def check_changes(root: Path, changes: dict[str, str], checked: dict[str, str]) 
 
 
 def on_stop(root: Path, event: dict[str, Any]) -> int:
+    global deadline  # noqa: PLW0603 - one budget for every tool of this run
+    deadline = time.monotonic() + STOP_BUDGET
     session = event.get("session_id", "unknown")
     states = load_states(root, session)
     # Without a state the session came here later, e.g. into a worktree: check what is uncommitted.

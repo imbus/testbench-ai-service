@@ -4,6 +4,8 @@ import importlib.util
 import io
 import json
 import subprocess
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -410,10 +412,45 @@ class TestStop:
 
 def test_a_missing_tool_is_not_taken_for_a_clean_result(monkeypatch):
     monkeypatch.setattr(checks, "project_python", lambda _: "python")
-    monkeypatch.setattr(checks, "run", lambda *_: (1, "", "python: No module named ruff"))
+    monkeypatch.setattr(checks, "run", lambda *_, **__: (1, "", "python: No module named ruff"))
 
     with pytest.raises(checks.ToolError, match="ruff is not installed"):
         checks.ruff_problems(ROOT, ["a.py"])
+
+
+class TestStopBudget:
+    """Claude Code kills the stop hook at its timeout; then nothing is reported at all."""
+
+    SLEEP = (sys.executable, "-c", "import time; time.sleep(5)")
+
+    def test_the_budget_ends_before_the_hook_is_killed(self):
+        settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        (group,) = settings["hooks"]["Stop"]
+
+        assert group["hooks"][0]["timeout"] >= checks.STOP_BUDGET + 60
+
+    def test_a_tool_cut_short_runs_again_at_the_next_stop(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(checks, "deadline", time.monotonic() + 0.5)
+
+        with pytest.raises(checks.ToolError) as error:
+            checks.run(list(self.SLEEP), tmp_path, budgeted=True)
+
+        assert not isinstance(error.value, checks.ToolTimeoutError)
+
+    def test_no_tool_starts_once_the_budget_is_used(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(checks, "deadline", time.monotonic() - 1)
+        started = time.monotonic()
+
+        with pytest.raises(checks.ToolError) as error:
+            checks.run(list(self.SLEEP), tmp_path, budgeted=True)
+
+        assert not isinstance(error.value, checks.ToolTimeoutError)
+        assert time.monotonic() - started < 1
+
+    def test_git_ignores_the_budget(self, monkeypatch, repo):
+        monkeypatch.setattr(checks, "deadline", time.monotonic() - 1)
+
+        assert checks.git(repo, "rev-parse", "--is-inside-work-tree") == "true"
 
 
 class TestRelatedTests:
