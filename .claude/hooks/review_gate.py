@@ -208,6 +208,8 @@ class Merges:
         self.refs_moved = False
         self.switched = False
         self.pushed = False
+        #: Where merges run; a review is recorded in the repository it was made for.
+        self.repositories: set[Path] = set()
         self.commits: dict[str, str] = {}
 
     def read(self, command: str, powershell: bool = False) -> None:
@@ -245,6 +247,7 @@ class Merges:
             return
         cwd = directory(self.cwd, options.get("-C", "."))
         merge_options, refs = split_options(rest[1:], MERGE_OPTIONS)
+        self.repositories.add(cwd)
         repository = common_dir(cwd)
         # Outside any repository there is nothing to compare with: check the merge.
         other_repository = None not in (repository, self.repository) and (
@@ -301,8 +304,10 @@ def gate(cwd: Path, command: str, powershell: bool = False) -> int:
         # Settings deny "git push *", but a pattern misses forms like "git -c x=y push".
         print("git push blocked: in this project the user pushes. Commit locally.", file=sys.stderr)
         return BLOCK
-    path = records_file(cwd)
-    reviewed = path.read_text(encoding="utf-8").split() if path.is_file() else []
+    reviewed: list[str] = []
+    for place in {cwd, *merges.repositories}:
+        path = records_file(place)
+        reviewed += path.read_text(encoding="utf-8").split() if path.is_file() else []
     unknown = [ref for ref, commit in merges.commits.items() if not commit]
     missing = [
         f"{ref} ({commit[:10]})"
@@ -329,14 +334,15 @@ def gate(cwd: Path, command: str, powershell: bool = False) -> int:
 def main() -> int:
     if sys.argv[1:] == ["record"]:
         return record(Path.cwd())
-    event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    command = event.get("tool_input", {}).get("command", "")
-    powershell = event.get("tool_name") == "PowerShell"
+    raw = sys.stdin.buffer.read()
     try:
+        event = json.loads(raw.decode("utf-8"))
+        command = event["tool_input"].get("command", "")
+        powershell = event.get("tool_name") == "PowerShell"
         return gate(Path(event.get("cwd") or Path.cwd()), command, powershell)
     except Exception as e:  # a crash would let the command run
         print(f"review_gate.py failed: {e!r}", file=sys.stderr)
-        return BLOCK if "merge" in command or "push" in command else 1
+        return BLOCK if b"merge" in raw or b"push" in raw else 1
 
 
 if __name__ == "__main__":

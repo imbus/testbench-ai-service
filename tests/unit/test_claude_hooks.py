@@ -195,6 +195,24 @@ class TestMergeGate:
         assert review_gate.gate(repo, command) == review_gate.BLOCK
         assert review_gate.gate(repo, command, powershell=True) == review_gate.BLOCK
 
+    @pytest.mark.parametrize(
+        "command", ["git -C repo merge feature", "cd repo && git merge feature"]
+    )
+    def test_a_review_recorded_in_the_merged_repository_counts(self, repo, command):
+        """The session may start outside the repository, e.g. in the folder above it."""
+        _record(repo, "feature")
+
+        assert review_gate.gate(repo.parent, command) == 0
+
+    @pytest.mark.parametrize(
+        "stdin", [b"\xff git push", b'{"tool_input": null, "note": "git merge"}']
+    )
+    def test_an_unreadable_event_blocks_a_merge_or_push(self, monkeypatch, stdin):
+        monkeypatch.setattr(review_gate.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(stdin)))
+        monkeypatch.setattr(review_gate.sys, "argv", ["review_gate.py"])
+
+        assert review_gate.main() == review_gate.BLOCK
+
     def test_a_message_that_mentions_push_passes(self, repo):
         assert review_gate.gate(repo, 'git commit -m "push the button"') == 0
 
@@ -280,6 +298,14 @@ class TestSessionChanges:
         assert "a.txt" not in state["dirty"]
         assert state["edited"]
         assert state["checked"] == {"a.txt": "hash"}
+
+    def test_a_lock_taken_over_meanwhile_is_left_to_its_new_owner(self, repo):
+        lock = checks.states_file(repo, "s").with_suffix(".lock")
+
+        with checks.state_lock(repo, "s"):
+            lock.write_text("another hook", encoding="utf-8")
+
+        assert lock.read_text(encoding="utf-8") == "another hook"
 
     def test_a_stale_lock_is_taken_over(self, repo, monkeypatch):
         monkeypatch.setattr(checks, "LOCK_TIMEOUT", 0.2)
@@ -506,3 +532,11 @@ def test_the_baseline_covers_every_test_folder_the_stop_hook_runs(monkeypatch, t
     checks.update_baseline(tmp_path)
 
     assert set(folders) == {"tests/unit", "tests/integration"}
+
+
+def test_each_worktree_is_checked_against_its_own_baseline(tmp_path):
+    baseline = tmp_path / ".claude" / "hooks" / "baseline.json"
+    baseline.parent.mkdir(parents=True)
+    baseline.write_text('{"mypy": {"old.py: error": 1}}', encoding="utf-8")
+
+    assert checks.load_baseline(tmp_path) == {"mypy": {"old.py: error": 1}}

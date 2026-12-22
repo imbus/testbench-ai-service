@@ -34,7 +34,7 @@ MAX_REPORTED = 25
 TEST_TIMEOUT = 300
 TOOL_TIMEOUT = 180
 STATE_MAX_AGE = 14 * 24 * 3600
-LOCK_TIMEOUT = 10.0
+LOCK_TIMEOUT = 30.0  # below the 60 s of the edit hook, above hashing a large checkout
 #: Time for all checks of one stop. Claude Code kills the hook at its timeout in settings.json.
 STOP_BUDGET = 780
 #: When the stop hook's budget ends; tools that would run past it are cut short.
@@ -198,9 +198,13 @@ def vitest_problems(root: Path, files: list[str]) -> dict[str, list[str]]:
 # --- Baseline ------------------------------------------------------------------------------
 
 
-def load_baseline() -> dict[str, dict[str, int]]:
+def load_baseline(root: Path | None = None) -> dict[str, dict[str, int]]:
+    """The baseline of the checkout *root*: another worktree may be on a branch with its own."""
+    own = root / ".claude" / "hooks" / "baseline.json" if root else BASELINE
     try:
-        data: dict[str, dict[str, int]] = json.loads(BASELINE.read_text(encoding="utf-8"))
+        data: dict[str, dict[str, int]] = json.loads(
+            (own if own.is_file() else BASELINE).read_text(encoding="utf-8")
+        )
     except (OSError, ValueError):
         return {}
     return data
@@ -306,27 +310,34 @@ def new_state(root: Path, dirty: dict[str, str]) -> dict[str, Any]:
 def state_lock(root: Path, session: str) -> Iterator[None]:
     """Parallel edits run their hooks at the same time; one at a time reads and writes the state.
 
-    A lock older than LOCK_TIMEOUT is left over from a killed hook and is taken over.
+    A lock older than LOCK_TIMEOUT is left over from a killed hook and is taken over. A hook whose
+    lock was taken over leaves the new owner's lock alone.
     """
     lock = states_file(root, session).with_suffix(".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + LOCK_TIMEOUT
+    token = f"{os.getpid()} {time.time_ns()}"
     while True:
         try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
+            handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             try:
-                stale = time.time() - lock.stat().st_mtime > LOCK_TIMEOUT
+                if time.time() - lock.stat().st_mtime > LOCK_TIMEOUT:
+                    lock.unlink(missing_ok=True)
             except OSError:
-                stale = False  # released meanwhile
-            if stale or time.monotonic() > deadline:
-                lock.unlink(missing_ok=True)
+                pass  # released meanwhile
             time.sleep(0.05)
+            continue
+        os.write(handle, token.encode())
+        os.close(handle)
+        break
     try:
         yield
     finally:
-        lock.unlink(missing_ok=True)
+        try:
+            if lock.read_text(encoding="utf-8") == token:
+                lock.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def ensure_state(root: Path, session: str, edited: str | None = None) -> None:
@@ -426,7 +437,7 @@ def on_edit(root: Path, event: dict[str, Any]) -> int:
         found = ruff_problems(root, [name])
         # An import is often added one edit before its first use; ``stop`` checks F401.
         found = {key: places for key, places in found.items() if ": F401 " not in key}
-        if new := new_problems(found, load_baseline().get("ruff", {})):
+        if new := new_problems(found, load_baseline(root).get("ruff", {})):
             print("New ruff findings in the edited file:\n" + "\n".join(new), file=sys.stderr)
             return BLOCK
     elif name.startswith("frontend/src/") and path.suffix in PRETTIER_SUFFIXES:
@@ -444,13 +455,13 @@ def on_edit(root: Path, event: dict[str, Any]) -> int:
 class Report:
     """What the checks of one worktree found: problems for Claude, notes for the user."""
 
-    def __init__(self, checked: dict[str, str], fingerprint: str) -> None:
+    def __init__(self, root: Path, checked: dict[str, str], fingerprint: str) -> None:
         self.sections: list[str] = []
         self.notes: list[str] = []
         #: Check -> the changes it last ran on, so that nothing is checked or reported twice.
         self.checked = dict(checked)
         self.fingerprint = fingerprint
-        self.baseline = load_baseline()
+        self.baseline = load_baseline(root)
 
     def check(self, tool: str, find: Callable[[], dict[str, list[str]]]) -> None:
         if self.checked.get(tool) == self.fingerprint:
@@ -474,7 +485,7 @@ class Report:
 
 
 def check_changes(root: Path, changes: dict[str, str], checked: dict[str, str]) -> Report:
-    report = Report(checked, hashlib.sha256(json.dumps(changes).encode()).hexdigest())
+    report = Report(root, checked, hashlib.sha256(json.dumps(changes).encode()).hexdigest())
     python_files = [f for f in changes if f.endswith(".py")]
     frontend_files = [f for f in changes if f.startswith("frontend/src/")]
     if python_files:
