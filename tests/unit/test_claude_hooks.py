@@ -492,6 +492,10 @@ class TestRelatedTests:
                 "tests/integration/test_general_routes.py",
                 "tests/integration/test_general_routes.py",
             ),
+            ("tests/integration/conftest.py", "tests/integration"),
+            ("tests/conftest.py", "tests/unit"),
+            ("tests/conftest.py", "tests/integration"),
+            ("tests/fixtures/path_vectors.json", "tests/unit/webui/test_paths.py"),
         ],
     )
     def test_finds_tests(self, changed, expected):
@@ -499,6 +503,11 @@ class TestRelatedTests:
 
         assert expected in tests
         assert untested == []
+
+    def test_names_test_support_without_tests(self):
+        name = "tests/helpers/__init__.py"
+
+        assert checks.related_tests(ROOT, [name]) == ([], [name])
 
     def test_names_files_without_tests(self):
         name = "testbench_ai_service/no_such_module.py"

@@ -9,6 +9,8 @@
 Any later commit needs a new review. The records live in the repository's common git directory, so
 all worktrees share them and nothing is committed. This is a reminder, not a security boundary:
 ``git pull`` and merges made outside Claude Code (a terminal, the GitHub website) are not checked.
+Neither are commands hidden in backticks, ``$(...)`` inside quotes, ``iex``/``Invoke-Expression``,
+``cmd /c`` or a heredoc piped into a shell, and without a ``python`` on PATH the hook cannot run.
 """
 
 import json

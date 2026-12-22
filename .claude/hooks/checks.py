@@ -265,6 +265,9 @@ def committed_files(root: Path, known_entries: int) -> list[str]:
 
     Asking the reflog for commits leaves out what a pull, merge or branch switch brought in, and
     still finds the files after a rebase.
+
+    Known limit: the state counts entries. When ``git gc`` expires old entries during the session,
+    the count is too high and the session's commits are missed; uncommitted files still count.
     """
     entries = reflog(root)
     made = [
@@ -312,6 +315,9 @@ def state_lock(root: Path, session: str) -> Iterator[None]:
 
     A lock older than LOCK_TIMEOUT is left over from a killed hook and is taken over. A hook whose
     lock was taken over leaves the new owner's lock alone.
+
+    Known limit: taking over is not atomic. When two hooks find the same stale lock at once, both
+    may get it and one state update can be lost. That needs a killed hook and two parallel edits.
     """
     lock = states_file(root, session).with_suffix(".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -398,8 +404,32 @@ def tests_naming(root: Path, path: Path) -> set[Path]:
     return {t for t in found if t.name.startswith("test_")}
 
 
+def tests_for_support(root: Path, path: Path) -> set[Path]:
+    """Tests that use a changed conftest, helper or fixture file under ``tests/``."""
+    if path.name == "conftest.py":
+        if path.parent == Path("tests"):
+            return {root / "tests" / "unit", root / "tests" / "integration"}
+        return {root / path.parent}
+    module = path.parent if path.name == "__init__.py" else path.with_suffix("")
+    parts = module.parts
+    if path.suffix == ".py":
+        # "tests.helpers.x", or "from tests.helpers import x"
+        pattern = rf"\b{re.escape('.'.join(parts))}\b"
+        if len(parts) > 1:
+            parent = re.escape(".".join(parts[:-1]))
+            pattern += rf"|\bfrom {parent} import [^\n]*\b{re.escape(parts[-1])}\b"
+    else:
+        pattern = rf"\b{re.escape(path.name)}\b"
+    tests = [
+        *(root / "tests/unit").rglob("test_*.py"),
+        *(root / "tests/integration").rglob("test_*.py"),
+    ]
+    found = re.compile(pattern)
+    return {t for t in tests if found.search(t.read_text(encoding="utf-8", errors="replace"))}
+
+
 def related_tests(root: Path, files: Iterable[str]) -> tuple[list[str], list[str]]:
-    """Tests for the changed files, and the changed package files without any.
+    """Tests for the changed files, and the changed package and test support files without any.
 
     The naming convention of ``tests/unit`` comes first; a file without a test of that name gets
     the tests that mention it.
@@ -412,13 +442,18 @@ def related_tests(root: Path, files: Iterable[str]) -> tuple[list[str], list[str
         is_test = name.startswith(("tests/unit/", "tests/integration/"))
         if is_test and re.fullmatch(r"test_.*\.py", path.name):
             found.add(root / name)
+        elif path.parts[0] == "tests":
+            tests = tests_for_support(root, path)
+            found |= tests
+            if not tests:
+                untested.append(name)
         elif path.parts[0] == PACKAGE:
             tests = {t for t in tests_for_source(unit, path) if t.is_file()}
             tests = tests or tests_naming(root, path)
             found |= tests
             if not tests and path.suffix == ".py":
                 untested.append(name)
-    return sorted(p.relative_to(root).as_posix() for p in found if p.is_file()), untested
+    return sorted(p.relative_to(root).as_posix() for p in found if p.exists()), untested
 
 
 # --- Hooks ---------------------------------------------------------------------------------
