@@ -10,7 +10,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BUILD="${TMPDIR:-${TEMP:-/tmp}}/render-tb-html"
 mkdir -p "$BUILD"
 
-case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) SEP=';' ;; *) SEP=':' ;; esac
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*)
+    SEP=';'
+    # java gets the classpath as one string: MSYS converts no /c/... path inside it.
+    BUILD="$(cygpath -m "$BUILD")" ;;
+  *) SEP=':' ;;
+esac
 
 if [ ! -f "$BUILD/RenderTbHtml.class" ] || [ "$HERE/RenderTbHtml.java" -nt "$BUILD/RenderTbHtml.class" ]; then
   "$JDK_HOME/bin/javac" -nowarn -cp "$SFERYX_JAR" -d "$BUILD" "$HERE/RenderTbHtml.java"

@@ -721,6 +721,19 @@ class TestGuards:
         assert "frontend/src/screens/Jobs.tsx" in first["reason"]
         assert second is None
 
+    def test_files_in_an_entered_worktree_count_from_its_own_root(self, project, capsys):
+        worktree = project / ".claude" / "worktrees" / "wt"
+        worktree.mkdir(parents=True)
+        _git(worktree, "init", "-q")
+        adr = {"tool_name": "Write", "tool_input": {"file_path": str(worktree / "docs/adr/x.md")}}
+
+        denied = self._run(guards.guard_docs, adr, capsys)
+        self._edit(project, ".claude/worktrees/wt/frontend/src/screens/Jobs.tsx")
+        reminder = self._run(guards.stop, {"session_id": "s"}, capsys)
+
+        assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "frontend/src/screens/Jobs.tsx" in reminder["reason"]
+
     @pytest.mark.parametrize("path", ["docs/web-console/images/jobs.png", None])
     def test_updated_images_or_only_tests_need_no_reminder(self, project, capsys, path):
         self._edit(project, "frontend/src/screens/Jobs.test.tsx")

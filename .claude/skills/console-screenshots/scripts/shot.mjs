@@ -44,9 +44,12 @@ function loadPlaywright() {
   if (!existsSync(join(cache, 'node_modules', 'playwright-core'))) {
     mkdirSync(cache, { recursive: true })
     console.log(`installing playwright-core into ${cache} ...`)
-    execFileSync('npm', ['install', '--prefix', cache, '--no-audit', '--no-fund', 'playwright-core@1'], {
+    // npm is npm.cmd on Windows, which needs a shell; the shell joins the arguments unquoted.
+    const windows = process.platform === 'win32'
+    const prefix = windows ? `"${cache}"` : cache
+    execFileSync('npm', ['install', '--prefix', prefix, '--no-audit', '--no-fund', 'playwright-core@1'], {
       stdio: 'inherit',
-      shell: process.platform === 'win32', // npm is npm.cmd there; the arguments are fixed
+      shell: windows,
     })
   }
   return createRequire(join(cache, 'package.json'))('playwright-core')

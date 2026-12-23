@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -28,13 +29,25 @@ CONSOLE_SOURCE = re.compile(r"^frontend/src/(?!.*\.test\.)")
 CONSOLE_IMAGES = re.compile(r"^docs/web-console/images/")
 
 
-def project_dir(event: dict[str, Any]) -> Path:
-    return Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ".").resolve()
-
-
 def relative(event: dict[str, Any], file_path: str) -> str | None:
+    """*file_path* relative to the checkout it is in: a session that entered a worktree edits
+    files below ``.claude/worktrees/<name>`` of the folder it started in."""
+    if not file_path:
+        return None
+    path = Path(file_path).resolve()
+    folder = path.parent
+    while not folder.is_dir() and folder != folder.parent:  # a new file in a new folder
+        folder = folder.parent
+    top = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    root = Path(top or os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ".").resolve()
     try:
-        return Path(file_path).resolve().relative_to(project_dir(event)).as_posix()
+        return path.relative_to(root).as_posix()
     except ValueError:
         return None
 
