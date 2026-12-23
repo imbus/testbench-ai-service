@@ -213,5 +213,10 @@ testbench_ai_service/static/
 # Token usage counted by a locally running service
 usage.sqlite
 
+# Backups a locally running service writes next to its config: the console before it
+# saves (config.toml.bak) and the migration (config.toml.bak-<timestamp>), plus prompt dir copies
+config.toml.bak*
+prompts-bak-*/
+
 # Local runtime data (e.g. test planner embedding cache)
 /data/
