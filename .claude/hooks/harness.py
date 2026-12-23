@@ -1,6 +1,6 @@
 """Claude Code hooks of this project. Wired up in .claude/settings.json.
 
-Usage: python harness.py <guard-push | guard-docs | after-edit | stop>
+Usage: python harness.py <session-start | guard-push | guard-docs | after-edit | stop>
 Reads the hook event as JSON from stdin. Standard library only.
 """
 
@@ -24,6 +24,19 @@ DOCS_WORKING_DIRS = re.compile(
 )
 CONSOLE_SOURCE = re.compile(r"^frontend/src/(?!.*\.test\.)")
 CONSOLE_IMAGES = re.compile(r"^docs/web-console/images/")
+PRETTIER_FILES = re.compile(r"^frontend/src/.+\.(tsx?|jsx?|mjs|css|json|md)$")
+
+#: Run before every Bash command (CLAUDE_ENV_FILE). Inside .claude/worktrees/<name>, uv uses a
+#: venv on a short path per worktree: a nested .venv exceeds Windows MAX_PATH and silently
+#: loses deep files of the anthropic package. Shell logic, so the PowerShell tool ignores it.
+VENV_SNIPPET = """# tbai: short uv venv per worktree
+case "$PWD" in
+  */.claude/worktrees/*)
+    _tbai_wt="${PWD##*/.claude/worktrees/}"
+    export UV_PROJECT_ENVIRONMENT="${LOCALAPPDATA:-$HOME/.cache}/tbai-venvs/${_tbai_wt%%/*}"
+    unset VIRTUAL_ENV _tbai_wt ;;
+esac
+"""
 
 
 def project_dir(event: dict[str, Any]) -> Path:
@@ -66,6 +79,16 @@ def git_subcommand(segment: str) -> str | None:
         elif not word.startswith("-"):
             return word
     return None
+
+
+def session_start(event: dict[str, Any]) -> None:
+    env_file = os.environ.get("CLAUDE_ENV_FILE")
+    if not env_file:
+        return
+    path = Path(env_file)
+    if VENV_SNIPPET not in (path.read_text(encoding="utf-8") if path.exists() else ""):
+        with path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(VENV_SNIPPET)
 
 
 def guard_push(event: dict[str, Any]) -> None:
@@ -120,30 +143,80 @@ def ruff() -> list[str] | None:
     return None
 
 
+def prettier(project: Path) -> Path | None:
+    """Prettier of this checkout's frontend, else of the main checkout (worktrees lack node_modules)."""
+    roots = [project]
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if common:
+        roots.append(Path(common).parent)
+    for root in roots:
+        candidate = root / "frontend" / "node_modules" / "prettier" / "bin" / "prettier.cjs"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def format_python(project: Path, file_path: str) -> str | None:
+    if not (cmd := ruff()):
+        return None
+    run = {"cwd": project, "capture_output": True, "text": True, "timeout": 60}
+    subprocess.run([*cmd, "format", "--quiet", file_path], check=False, **run)
+    result = subprocess.run(
+        [*cmd, "check", "--output-format", "concise", file_path], check=False, **run
+    )
+    if result.returncode != 0 and result.stdout.strip():
+        return (
+            "ruff findings in the edited file (fix those your change introduced; "
+            "main has older ones):\n" + result.stdout.strip()
+        )
+    return None
+
+
+def format_frontend(project: Path, file_path: str) -> str | None:
+    node = shutil.which("node")
+    if not node or not (cli := prettier(project)):
+        return None
+    result = subprocess.run(
+        [node, str(cli), "--write", "--log-level", "warn", file_path],
+        cwd=project / "frontend",
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if result.returncode != 0:
+        return "prettier failed on the edited file:\n" + (result.stderr or result.stdout).strip()
+    return None
+
+
 def after_edit(event: dict[str, Any]) -> None:
     file_path = event.get("tool_input", {}).get("file_path") or ""
     rel = relative(event, file_path)
     if not rel:
         return
     note_console_edit(event, rel)
-    if not rel.endswith(".py") or not Path(file_path).exists() or not (cmd := ruff()):
+    if not Path(file_path).exists():
         return
-    cwd = project_dir(event)
-    run = {"cwd": cwd, "capture_output": True, "text": True, "timeout": 60}
-    subprocess.run([*cmd, "format", "--quiet", file_path], check=False, **run)
-    result = subprocess.run(
-        [*cmd, "check", "--output-format", "concise", file_path],
-        check=False,
-        **run,
-    )
-    if result.returncode != 0 and result.stdout.strip():
+    project = project_dir(event)
+    if rel.endswith(".py"):
+        context = format_python(project, file_path)
+    elif PRETTIER_FILES.match(rel):
+        context = format_frontend(project, file_path)
+    else:
+        return
+    if context:
         print(
             json.dumps(
                 {
                     "hookSpecificOutput": {
                         "hookEventName": "PostToolUse",
-                        "additionalContext": "ruff findings in the edited file (fix those your change introduced; main has older ones):\n"
-                        + result.stdout.strip(),
+                        "additionalContext": context,
                     }
                 }
             )
@@ -164,14 +237,15 @@ def stop(event: dict[str, Any]) -> None:
                     "decision": "block",
                     "reason": f"Console files changed this session ({files}) but no image in "
                     "docs/web-console/images/ was updated. If the change is visible in the "
-                    "console, recapture the affected images (CLAUDE.md, 'Changing the web "
-                    "console'); otherwise say in one line why none are affected.",
+                    "console, recapture the affected images with the console-screenshots skill; "
+                    "otherwise say in one line why none are affected.",
                 }
             )
         )
 
 
 HANDLERS = {
+    "session-start": session_start,
     "guard-push": guard_push,
     "guard-docs": guard_docs,
     "after-edit": after_edit,
