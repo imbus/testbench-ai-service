@@ -38,8 +38,10 @@ DETAIL_ATTRIBUTES: tuple[tuple[str, Callable[[Requirement], str | None]], ...] =
     ("owner", lambda requirement: requirement.owner),
 )
 
+#: An ideas block ``template.jinja`` wrote. Blocks written before 2026-12-23 have a
+#: ``<br/>`` between heading and ideas, which TestBench's editor shows as an empty line.
 GENERATED_IDEAS_BLOCK = re.compile(
-    r"<b>(?P<heading>[^<]*)</b>\s*<br\s*/?>\s*"
+    r"<b>(?P<heading>[^<]*)</b>\s*(?:<br\s*/?>\s*)?"
     r"<div style=[\"']white-space:\s*pre-wrap;?[\"']>(?P<ideas>.*?)</div>\s*"
     r"<div style=[\"']padding-top:\s*5px;?[\"']>\s*<div[^>]*>.*?</div>\s*</div>",
     re.DOTALL | re.IGNORECASE,

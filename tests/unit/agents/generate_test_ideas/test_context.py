@@ -1,5 +1,9 @@
 """Tests for rendering the context sent to the model."""
 
+import re
+
+import pytest
+
 from testbench_ai_service.agents.generate_test_ideas.context import (
     assemble_context,
     earlier_ideas,
@@ -15,6 +19,11 @@ from testbench_ai_service.agents.generate_test_ideas.model import (
     Theme,
     ThemeContext,
 )
+from testbench_ai_service.agents.generate_test_ideas.utils import AGENT_KEY
+from testbench_ai_service.config import TEMPLATES_DIR
+from testbench_ai_service.models.language import LanguageOption
+from testbench_ai_service.utils.html_utils import escape_html
+from testbench_ai_service.utils.template_utils import render_template, resolve_template_path
 
 #: A theme description as TestBench stores it after an earlier run: text written
 #: by a user, then the ideas block ``template.jinja`` rendered.
@@ -152,6 +161,15 @@ class TestStripGeneratedIdeas:
         assert "Discount of 0%" not in stripped
         assert "inaccurate" not in stripped
 
+    def test_removes_a_block_without_a_break_before_the_ideas(self):
+        html = (
+            "<p>Kept</p><b>AI Test Ideas - 1</b>"
+            "<div style='white-space: pre-wrap;'>1 Test case: A</div>"
+            "<div style='padding-top: 5px;'><div>AI</div></div>"
+        )
+
+        assert strip_generated_ideas(html) == "<p>Kept</p>"
+
     def test_leaves_a_description_without_ideas_alone(self):
         html = "<html><body><b>Scope</b><br/>Discounts only</body></html>"
 
@@ -178,6 +196,33 @@ class TestEarlierIdeas:
 
     def test_is_empty_for_a_description_without_ideas(self):
         assert earlier_ideas("<html><body><b>Scope</b><br/>Discounts only</body></html>") == []
+
+
+@pytest.mark.parametrize("language", list(LanguageOption))
+class TestRenderedIdeasBlock:
+    """What ``template.jinja`` writes is read back as an earlier ideas block."""
+
+    def _render(self, language: LanguageOption) -> str:
+        path = resolve_template_path(
+            "template.jinja", templates_dir=TEMPLATES_DIR, language=language, agent_key=AGENT_KEY
+        )
+        return render_template(
+            path,
+            {
+                "previous_description": "<p>Written by a tester.</p>",
+                "current_time": "2026-12-23 10:00:00",
+                "description": escape_html("1 Test case: A & B\n   Steps"),
+            },
+        )
+
+    def test_has_no_break_right_before_a_block(self, language):
+        """TestBench's editor shows a <br/> right before a block as an empty line."""
+        assert not re.search(r"<br\s*/?>\s*<(div|ul|ol|table)\b", self._render(language))
+
+    def test_is_found_as_an_earlier_ideas_block(self, language):
+        [block] = earlier_ideas(self._render(language))
+
+        assert block.endswith("2026-12-23 10:00:00\n1 Test case: A & B\n   Steps")
 
 
 class TestRenderExistingTests:
