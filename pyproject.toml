@@ -153,6 +153,8 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["PLR2004"]
+# Skill and hook scripts run as standalone files, not as a package.
+".claude/**/*.py" = ["INP001"]
 
 [tool.mypy]
 python_version = "3.11"
