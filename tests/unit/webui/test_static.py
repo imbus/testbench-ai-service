@@ -58,6 +58,15 @@ def test_missing_directory_serves_placeholder(tmp_path: Path):
     assert "not been built" in response.text
 
 
+def test_unknown_api_path_is_404_without_a_build(tmp_path: Path):
+    """The placeholder page must not answer for API paths that do not exist."""
+    app = FastAPI()
+    mount_spa(app, tmp_path / "does-not-exist", "/admin")
+    response = TestClient(app).get("/admin/api/nonexistent")
+    assert response.status_code == 404
+    assert "text/html" not in response.headers["content-type"]
+
+
 def test_unknown_api_path_is_404_not_html(client: TestClient):
     """An API path that matches no route must 404, not fall back to index.html.
 

@@ -21,6 +21,13 @@ STATIC_DIR = (Path(__file__).parent.parent / "static" / "admin").resolve()
 
 _NOT_FOUND = 404
 
+
+def _is_api_path(path: str) -> bool:
+    """Whether *path*, relative to the mount, belongs to the API and not to the console."""
+    parts = Path(path).parts
+    return bool(parts) and parts[0] == "api"
+
+
 _PLACEHOLDER = (
     "<!doctype html><meta charset=utf-8>"
     "<title>TestBench AI Service</title>"
@@ -42,8 +49,7 @@ class _SpaStaticFiles(StaticFiles):
                 raise
             if Path(path).suffix:
                 raise
-            parts = Path(path).parts
-            if parts and parts[0] == "api":
+            if _is_api_path(path):
                 raise
             return await super().get_response("index.html", scope)
 
@@ -65,8 +71,7 @@ def mount_spa(app: FastAPI, directory: Path = STATIC_DIR, path: str = "/admin") 
         @app.get(path, include_in_schema=False)
         @app.get(path + "/{_rest:path}", include_in_schema=False)
         async def _placeholder(_rest: str = "") -> HTMLResponse:
-            # Like the built console: an unknown API path is a 404, not a page.
-            if Path(_rest).parts[:1] == ("api",):
+            if _is_api_path(_rest):
                 raise StarletteHTTPException(status_code=_NOT_FOUND)
             return HTMLResponse(_PLACEHOLDER)
 

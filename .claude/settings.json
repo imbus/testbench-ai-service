@@ -2,19 +2,47 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
-      "Bash(uv run ruff check *)",
-      "Bash(uv run ruff format --check *)",
+      "Bash(uv sync *)",
+      "Bash(uv run pytest *)",
+      "Bash(uv run ruff *)",
+      "Bash(uv run mypy)",
+      "Bash(uv run mypy *)",
+      "Bash(npm ci)",
+      "Bash(npm test)",
+      "Bash(npm run test *)",
+      "Bash(npm run build)",
+      "Bash(npm run format:check *)",
+      "Bash(npx vitest run *)",
+      "Bash(npx tsc -b)",
+      "PowerShell(uv sync *)",
+      "PowerShell(uv run pytest *)",
+      "PowerShell(uv run ruff *)",
+      "PowerShell(uv run mypy)",
+      "PowerShell(uv run mypy *)",
+      "PowerShell(npm ci)",
+      "PowerShell(npm test)",
+      "PowerShell(npm run test *)",
+      "PowerShell(npm run build)",
+      "PowerShell(npm run format:check *)",
+      "PowerShell(npx vitest run *)",
+      "PowerShell(npx tsc -b)",
       "Bash(ruff check *)",
       "Bash(ruff format --check *)",
-      "Bash(npx tsc -b)",
-      "Bash(npx vitest run)",
-      "Bash(uv run mypy *)",
       "Bash(mypy *)",
       "Bash(npx prettier --check *)",
+      "Bash(npx vitest run)",
       "mcp__playwright__browser_take_screenshot",
       "mcp__playwright__browser_console_messages",
       "mcp__claude-artifacts__guide",
       "mcp__claude-artifacts__read_file"
+    ],
+    "deny": [
+      "Bash(git push)",
+      "Bash(git push *)",
+      "Bash(git -C * push *)",
+      "PowerShell(git push)",
+      "PowerShell(git push *)",
+      "PowerShell(git -C * push *)"
     ]
   },
   "hooks": {
@@ -23,8 +51,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/harness.py\" session-start",
-            "timeout": 10
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\"; [ ! -f \"$f\" ] || python -S \"$f\" session-start",
+            "timeout": 30
           }
         ]
       }
@@ -35,17 +63,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/harness.py\" guard-push",
-            "timeout": 10
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/review_gate.py\"; [ ! -f \"$f\" ] || python -S \"$f\"",
+            "timeout": 60
           }
         ]
       },
       {
-        "matcher": "Write|Edit|MultiEdit",
+        "matcher": "Write|Edit",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/harness.py\" guard-docs",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/guards.py\"; [ ! -f \"$f\" ] || python -S \"$f\" guard-docs",
             "timeout": 10
           }
         ]
@@ -53,12 +81,17 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Write|Edit|MultiEdit",
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/harness.py\" after-edit",
-            "timeout": 90
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\"; [ ! -f \"$f\" ] || python -S \"$f\" edit",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/guards.py\"; [ ! -f \"$f\" ] || python -S \"$f\" after-edit",
+            "timeout": 10
           }
         ]
       }
@@ -68,7 +101,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/harness.py\" stop",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/checks.py\"; [ ! -f \"$f\" ] || python -S \"$f\" stop",
+            "timeout": 900,
+            "statusMessage": "Checking changes (ruff, mypy, related tests)"
+          },
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/guards.py\"; [ ! -f \"$f\" ] || python -S \"$f\" stop",
             "timeout": 10
           }
         ]
